@@ -46,9 +46,17 @@ assert.match(adminApi, /cc_sessions/, "Customer Admin API must reuse the existin
 assert.match(adminApi, /role\s*!==\s*"Admin"/, "Customer channel configuration must remain Admin-only");
 assert.doesNotMatch(adminApi, /mwlathgxxzhgawtxreqa/, "Admin API must never reference Live");
 
-for (const path of ["styles.css?v=5.5.0", "app.js?v=5.5.1", "assets/logo.png", "assets/mockup/hero-food.png?v=5.5.0"]) {
+for (const path of ["styles.css?v=5.7.0", "app.js?v=5.7.0", "assets/logo.png", "assets/mockup/hero-food.png?v=5.7.0"]) {
   assert.ok(`${html}\n${app}`.includes(path), `Restored app must reference ${path}`);
 }
+
+for (const welcomeMarker of [
+  "cc_welcome_seen", "welcomePage", "welcome-active", 'data-action="get-started"',
+  'data-action="welcome-language"', "assets/welcome-ordering-illustration.png?v=5.6.1", "welcome-title-accent",
+]) assert.ok(combined.includes(welcomeMarker), `Welcome screen capability missing: ${welcomeMarker}`);
+assert.match(app, /if\(!state\.welcomeSeen\)[\s\S]*welcomePage\(\)/, "First-time visitors must see the welcome screen before the app");
+assert.match(app, /get-started[\s\S]*cc_welcome_seen[\s\S]*setHash\('home'\)/, "Get Started must remember completion and enter the Home page");
+assert.match(app, /sessionFromAuthRedirect[\s\S]*cc_welcome_seen/, "Authentication redirects must bypass first-visit onboarding");
 
 assert.match(app, /function homeProductLabel\(card\)[\s\S]*itemName\(card\.item\|\|card\)/, "Homepage products must display the selected product's real name");
 assert.doesNotMatch(app, /label_ar:\s*['"]|label_en:\s*['"]/, "Homepage product cards must not replace real names with fixed marketing labels");
@@ -57,8 +65,12 @@ for (const matcher of ["بركر.*دجاج", "شاورما.*دجاج", "كنتا
 }
 
 for (const originalDesignMarker of [
-  "exact-topbar", "exact-service", "exact-hero", "exact-bottom-nav", "exact-best-grid",
+  "kfc-home-header", "kfc-service-strip", "kfc-exclusive-scroll", "kfc-category-grid", "kfc-bottom-nav",
 ]) assert.ok(app.includes(originalDesignMarker), `Original design marker missing: ${originalDesignMarker}`);
+
+assert.match(app, /kfc-home-nav[\s\S]*data-view=\"\$\{x\.view\}\"/, "The raised center navigation control must link to Home");
+assert.match(app, /\{view:'home',[\s\S]*center:true\}/, "Home must remain the center navigation action");
+assert.match(app, /kfc-loyalty-banner[\s\S]*kfc-best-scroll[\s\S]*kfc-deal-scroll[\s\S]*kfc-favourites-banner[\s\S]*kfc-pickup-banner/, "Homepage sections must follow the supplied full-length reference order");
 
 assert.match(html, /<html lang="ar" dir="rtl">/);
 assert.match(manifest, /City Center Customer Web App/);
