@@ -1,0 +1,128 @@
+{
+  "source_project": "YOUR_SUPABASE_PROJECT_ID",
+  "exported_from_live": true,
+  "exported_on": "2026-08-29",
+  "functions": [
+    {
+      "slug": "city-center-android-ui-config",
+      "version": 1,
+      "status": "ACTIVE",
+      "verify_jwt": false,
+      "entrypoint_path": "index.ts",
+      "live_bundle_sha256": "321ed4264e002f67332452e69f5401b7b85495bd87876a467b9bd9be392439f4"
+    },
+    {
+      "slug": "city-center-branch-ops-api",
+      "version": 4,
+      "status": "ACTIVE",
+      "verify_jwt": false,
+      "entrypoint_path": "index.ts",
+      "live_bundle_sha256": "c0362d44c6cfd837ea6742ab744ead7471f7c7b1eb2b491796ec217e7e96ee52"
+    },
+    {
+      "slug": "city-center-call-companion-api",
+      "version": 2,
+      "status": "ACTIVE",
+      "verify_jwt": false,
+      "entrypoint_path": "index.ts",
+      "live_bundle_sha256": "10b33bd89b19001a84201b13e3554543ccfa7cfef59d1233ffdf55f5d60c866c"
+    },
+    {
+      "slug": "city-center-customer-api",
+      "version": 1,
+      "status": "ACTIVE",
+      "verify_jwt": true,
+      "entrypoint_path": "index.ts",
+      "live_bundle_sha256": "c68fc53b9f5b4c9e098c937c7d97badf6820ab4a7d91767798b28996c46fed73"
+    },
+    {
+      "slug": "city-center-customer-public-api",
+      "version": 1,
+      "status": "ACTIVE",
+      "verify_jwt": false,
+      "entrypoint_path": "index.ts",
+      "live_bundle_sha256": "2113e4222ba7eb81263d40289b695f7cc3e1f58b6ace24a3a240571b65eab0d5"
+    },
+    {
+      "slug": "city-center-device-health-api",
+      "version": 6,
+      "status": "ACTIVE",
+      "verify_jwt": false,
+      "entrypoint_path": "index.ts",
+      "live_bundle_sha256": "0eb098833ad4bf3cc07edd95e45687406afdd2e7febbcfea3a8da9c0ae2c49e8"
+    },
+    {
+      "slug": "city-center-legacy-app-api",
+      "version": 2,
+      "status": "ACTIVE",
+      "verify_jwt": false,
+      "entrypoint_path": "index.ts",
+      "live_bundle_sha256": "8a9c8171f137dd4ce714f8a70b88e564c33724feef0fe1e142f66c24f6540790"
+    },
+    {
+      "slug": "city-center-live-api",
+      "version": 5,
+      "status": "ACTIVE",
+      "verify_jwt": false,
+      "entrypoint_path": "index.ts",
+      "live_bundle_sha256": "657b465d685c4e8333d31a92b90af950a00af1b1d4d31282f8ea1fd0d4011f0d"
+    },
+    {
+      "slug": "city-center-live-api-v3",
+      "version": 4,
+      "status": "ACTIVE",
+      "verify_jwt": false,
+      "entrypoint_path": "index.ts",
+      "live_bundle_sha256": "ade8d82f5cf6f9627ff343550ebfeeefb83eebad3949116c01ae366cd01c9b61"
+    },
+    {
+      "slug": "city-center-live-web",
+      "version": 6,
+      "status": "ACTIVE",
+      "verify_jwt": false,
+      "entrypoint_path": "index.ts",
+      "live_bundle_sha256": "88acfce8140883de1e68dd446c4aabee3789c0d77f29b4e87fb063f906bf4a00"
+    },
+    {
+      "slug": "city-center-modifier-admin-api",
+      "version": 1,
+      "status": "ACTIVE",
+      "verify_jwt": false,
+      "entrypoint_path": "index.ts",
+      "live_bundle_sha256": "7f887464a8cdbf7ca8b42d28c38b243ef18b567dc478ea38b53ad813fb5db268"
+    },
+    {
+      "slug": "city-center-order-api",
+      "version": 11,
+      "status": "ACTIVE",
+      "verify_jwt": false,
+      "entrypoint_path": "index.ts",
+      "live_bundle_sha256": "45715c6e9c45e69c8e130a7167c4a40c396be94ac64ef979fda54db02cbf2cc5"
+    },
+    {
+      "slug": "city-center-self-password",
+      "version": 1,
+      "status": "ACTIVE",
+      "verify_jwt": false,
+      "entrypoint_path": "index.ts",
+      "live_bundle_sha256": "7a9e6ab299ceea4a0a47cff047f6a84d6dd3aaaa22b1e918ade0d76838ff2e17"
+    },
+    {
+      "slug": "city-center-session-persistence",
+      "version": 1,
+      "status": "ACTIVE",
+      "verify_jwt": false,
+      "entrypoint_path": "index.ts",
+      "live_bundle_sha256": "db77228575b6776dac113b20fe304d471545076048d47b8e6cc083864150124d"
+    },
+    {
+      "slug": "city-center-user-delete",
+      "version": 1,
+      "status": "ACTIVE",
+      "verify_jwt": false,
+      "entrypoint_path": "index.ts",
+      "live_bundle_sha256": "7d42b9f6f7e37d4fb86da0cfea1306a01592cb71c5a2147d1bee0681562888c9"
+    }
+  ]
+}
+

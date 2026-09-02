@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>City Center v10.59 UI verification</title>
+  <link rel="stylesheet" href="styles.css?v=10.59.0">
+  <link rel="stylesheet" href="dashboard_v10_56.css?v=10.59.0">
+  <link rel="stylesheet" href="agent_ui_v10_57.css?v=10.59.0">
+  <style>
+    body{margin:0}.preview-only{display:none!important}
+    body[data-view="dashboard"] #dashboardPage,
+    body[data-view="customer"] #customerPage,
+    body[data-view="menu"] #menuPage{display:block!important}
+    body[data-view="modal"] #branchDashboardModal{display:grid!important}
+    body[data-view="modal"] #dashboardPage{display:block!important}
+    .preview-page{padding:0 18px 26px}.preview-page>h1{margin:14px 0;font-size:22px}
+    #customerPage,#menuPage{max-width:none!important}
+    #customerPage .customer-layout{display:grid!important}
+    #menuPage{height:calc(100vh - 116px)!important}
+    #branchDashboardModal{position:fixed;inset:0;z-index:9999}
+  </style>
+</head>
+<body class="call-center-header-nav" data-view="dashboard">
+  <header class="topbar app-toolbar">
+    <div class="topbar-brand-wrap">
+      <button class="brand-home-link" type="button"><img class="topbar-logo" src="assets/city-center-logo.png" alt="City Center"></button>
+      <button class="session-chip brand-live-chip" type="button">متصل · LIVE</button>
+      <span class="global-last-update">آخر تحديث: 03:07 ص</span>
+    </div>
+    <nav class="call-center-nav" id="callCenterNav" aria-label="Call center">
+      <button class="call-nav-button active" type="button"><span class="call-nav-icon">⌂</span><span>لوحة التحكم</span></button>
+      <button class="call-nav-button call-nav-primary" type="button"><span class="call-nav-icon">＋</span><span>طلب جديد</span><kbd>F2</kbd></button>
+      <button class="call-nav-button" type="button"><span class="call-nav-icon">☎</span><span>الطلبات</span></button>
+      <button class="call-nav-button" type="button"><span class="call-nav-icon">!</span><span>الشكاوى</span><kbd>F4</kbd></button>
+    </nav>
+    <div class="top-controls">
+      <button class="secondary" type="button">تسجيل الخروج</button>
+      <button class="secondary" type="button">🌐 العربية</button>
+      <div class="session-chip user-session-card signed-in"><span class="user-session-avatar">AA</span><span class="user-session-copy"><b>موظف تجريبي</b><small>موظف مركز الاتصال</small></span></div>
+    </div>
+  </header>
+
+  <main id="callApp">
+    <section class="preview-only preview-page" id="dashboardPage">
+      <section class="call-branch-status card" id="callBranchStatusPanel">
+        <div class="call-branch-status-grid">
+          <button class="call-branch-tile offline" type="button">
+            <span class="call-branch-tile-top"><b>الحارثية</b><span class="branch-state offline">غير متصل</span></span>
+            <span class="call-branch-connection">آخر اتصال: 12:56 م · منذ 169 ساعة</span>
+            <span class="call-branch-tile-metrics"><span><small>الطلبات النشطة</small><strong>0</strong></span><span><small>الوقت الإضافي</small><strong>+30 دقيقة</strong></span></span>
+          </button>
+          <button class="call-branch-tile ready" type="button">
+            <span class="call-branch-tile-top"><b>النسيم</b><span class="branch-state ready">جاهز</span></span>
+            <span class="call-branch-connection">متصل الآن · آخر تحديث منذ 10 ثوانٍ</span>
+            <span class="call-branch-tile-metrics"><span><small>الطلبات النشطة</small><strong>2</strong></span><span><small>الوقت الإضافي</small><strong>0 دقيقة</strong></span></span>
+          </button>
+          <button class="call-branch-tile offline" type="button">
+            <span class="call-branch-tile-top"><b>مول المنصور</b><span class="branch-state offline">غير متصل</span></span>
+            <span class="call-branch-connection">لم يتصل جهاز الفرع بعد</span>
+            <span class="call-branch-tile-metrics"><span><small>الطلبات النشطة</small><strong>0</strong></span><span><small>الوقت الإضافي</small><strong>0 دقيقة</strong></span></span>
+          </button>
+          <button class="call-branch-tile busy" type="button">
+            <span class="call-branch-tile-top"><b>بغداد مول</b><span class="branch-state busy">مشغول</span></span>
+            <span class="call-branch-connection">متصل الآن · آخر تحديث منذ 18 ثانية</span>
+            <span class="call-branch-tile-metrics"><span><small>الطلبات النشطة</small><strong>5</strong></span><span><small>الوقت الإضافي</small><strong>+15 دقيقة</strong></span></span>
+          </button>
+          <button class="call-branch-tile offline" type="button">
+            <span class="call-branch-tile-top"><b>بابليون مول</b><span class="branch-state offline">غير متصل</span></span>
+            <span class="call-branch-connection">لم يتصل جهاز الفرع بعد</span>
+            <span class="call-branch-tile-metrics"><span><small>الطلبات النشطة</small><strong>0</strong></span><span><small>الوقت الإضافي</small><strong>0 دقيقة</strong></span></span>
+          </button>
+          <button class="call-branch-tile offline" type="button">
+            <span class="call-branch-tile-top"><b>مول الجادرية</b><span class="branch-state offline">غير متصل</span></span>
+            <span class="call-branch-connection">لم يتصل جهاز الفرع بعد</span>
+            <span class="call-branch-tile-metrics"><span><small>الطلبات النشطة</small><strong>0</strong></span><span><small>الوقت الإضافي</small><strong>0 دقيقة</strong></span></span>
+          </button>
+        </div>
+      </section>
+
+      <section class="dashboard-command-row">
+        <div class="dashboard-quick-actions">
+          <button class="dashboard-action dashboard-new"><span class="dashboard-icon">＋</span><span><b>طلب جديد</b><small>بدء طلب جديد</small></span></button>
+          <button class="dashboard-action dashboard-complaint"><span class="dashboard-icon">!</span><span><b>تسجيل شكوى</b><small>شكوى زبون</small></span></button>
+        </div>
+        <div class="dashboard-kpis">
+          <button class="dashboard-kpi waiting"><span>بانتظار قبول الفرع</span><strong>1</strong><small>يحتاج إجراء</small></button>
+          <button class="dashboard-kpi active"><span>الطلبات النشطة</span><strong>2</strong><small>مقبولة أو مرسلة</small></button>
+          <button class="dashboard-kpi delivered"><span>تم توصيلها اليوم</span><strong>3</strong><small>مكتملة اليوم</small></button>
+          <button class="dashboard-kpi cancelled"><span>ألغيت اليوم</span><strong>2</strong><small>ملغاة اليوم</small></button>
+        </div>
+      </section>
+
+      <div class="call-dashboard dashboard-order-columns">
+        <section class="dashboard-order-list card">
+          <div class="section-head"><div><h2>الطلبات النشطة</h2><p>مقبولة أو قيد التحضير أو مرسلة.</p></div><span class="pending-count">1</span></div>
+          <div class="dashboard-status-list"><article class="dashboard-order-mini"><div class="dashboard-order-mini-main"><div class="dashboard-order-identity"><div class="mini-customer">عميل تجريبي</div><b class="mini-order-number">#00014</b><span>00000000000</span></div><div class="dashboard-order-timeline"><span class="status accepted">قيد التحضير</span><span class="dashboard-time-line"><small>وقت الطلب: <b>03:07 ص</b></small></span></div></div><div class="dashboard-order-total"><b>7,000 د.ع</b></div></article></div>
+        </section>
+        <section class="dashboard-order-list card">
+          <div class="section-head"><div><h2>طلبات اليوم الموصلة</h2><p>الطلبات المكتملة اليوم.</p></div><span class="pending-count">3</span></div>
+          <div class="dashboard-status-list"><article class="dashboard-order-mini"><div class="dashboard-order-mini-main"><div class="dashboard-order-identity"><div class="mini-customer">عميل تجريبي</div><b class="mini-order-number">#00011</b><span>00000000000</span></div><div class="dashboard-order-timeline"><span class="status delivered">تم التوصيل</span><span class="dashboard-time-line"><small>وقت الطلب: <b>12:30 ص</b></small></span><span class="dashboard-time-line"><small>مدة التنفيذ: <b>تم التوصيل خلال 44 دقيقة</b></small></span></div></div><div class="dashboard-order-total"><b>7,000 د.ع</b></div></article></div>
+        </section>
+        <section class="dashboard-order-list card">
+          <div class="section-head"><div><h2>طلبات اليوم الملغاة</h2><p>الطلبات الملغاة اليوم.</p></div><span class="pending-count">2</span></div>
+          <div class="dashboard-status-list"><article class="dashboard-order-mini"><div class="dashboard-order-mini-main"><div class="dashboard-order-identity"><div class="mini-customer">عميل تجريبي</div><b class="mini-order-number">#00013</b><span>00000000000</span></div><div class="dashboard-order-timeline"><span class="status cancelled">ملغى</span><span class="dashboard-time-line"><small>وقت الطلب: <b>11:26 ص</b></small></span><span class="dashboard-time-line"><small>مدة التنفيذ: <b>تم الإلغاء بعد 14 دقيقة</b></small></span></div></div><div class="dashboard-cancel-meta"><span><b>السبب:</b> طلب مكرر</span><span><b>تم بواسطة:</b> موظف تجريبي</span></div><div class="dashboard-order-total"><b>71,000 د.ع</b></div></article></div>
+        </section>
+      </div>
+    </section>
+
+    <section class="preview-only preview-page" id="customerPage">
+      <div class="page-head customer-page-head"><div><h1>بيانات الزبون</h1><p>ابدأ برقم الهاتف ثم أكمل بيانات الطلب.</p></div><div class="customer-page-actions"><button class="primary important-action">التالي: قائمة البيع ←</button><button class="secondary">تكرار آخر طلب</button></div></div>
+      <div class="card customer-phone-card"><label>رقم الهاتف</label><div class="phone-lookup-wrap"><input class="big customer-phone-input" value="00000000000"></div><div class="helper customer-phone-message">تم تحميل الزبون الموجود.</div></div>
+      <div class="two-col customer-layout">
+        <div class="card customer-profile-card">
+          <div class="two"><div><label>الاسم الأول</label><input value="محضر"></div><div><label>اسم العائلة</label><input value="الصافي"></div></div>
+          <div class="customer-history-block"><div class="metrics customer-key-metrics"><div><span>الطلبات</span><b>58</b></div><div><span>إجمالي الإنفاق</span><b>1,083,500 د.ع</b></div><div><span>الإلغاءات</span><b>21</b></div><div><span>تعذر التوصيل</span><b>0</b></div></div>
+            <div class="customer-history-summary"><div class="info-box customer-last-order has-order"><span class="customer-last-order-copy"><span><b>آخر طلب:</b> #00013 · 26/8/2026، 11:26 ص</span><span><b>المفضل:</b> بوكس شاورما</span></span><span class="customer-last-order-open">←</span></div><div class="customer-flag-controls"><label class="customer-flag-card vip-flag"><input checked type="checkbox"><span class="customer-flag-switch"></span><span class="customer-flag-copy"><b>عميل مميز</b><small>زبون ذو أولوية</small></span></label><label class="customer-flag-card blacklist-flag"><input type="checkbox"><span class="customer-flag-switch"></span><span class="customer-flag-copy"><b>القائمة السوداء</b><small>زبون مقيّد</small></span></label></div></div>
+          </div>
+          <label>ملاحظات دائمة للزبون</label><textarea rows="3">الاتصال قبل الوصول.</textarea>
+        </div>
+        <div class="card"><h2>عنوان التوصيل</h2><p>العنوان المحدد للطلب يظهر هنا.</p></div>
+      </div>
+    </section>
+
+    <section class="page preview-only" id="menuPage">
+      <div class="page-head"><div><h1>قائمة البيع</h1><p>عميل تجريبي · فرع النسيم</p></div><button class="secondary">الزبون ←</button></div>
+      <div class="pos">
+        <aside class="categories"><div class="panel-title">التصنيفات</div><div id="categoryList"><button class="category-btn active">الهمبرغر</button><button class="category-btn">السكالوب</button><button class="category-btn">الشاورما</button><button class="category-btn">كنتاكي</button><button class="category-btn">كرسبي</button><button class="category-btn">بيتزا</button><button class="category-btn">الإيطالي</button><button class="category-btn">ساندويشات</button><button class="category-btn">الرز</button></div></aside>
+        <section class="products"><div class="search pos-search-row"><input id="searchProduct" placeholder="ابحث عن مادة"><span class="pos-branch-chip">الفرع: النسيم</span><span>14 مادة</span></div><div class="product-grid"><button class="product product-btn in-cart" style="background:#8f1d20;color:#fff"><span class="product-qty-badge">2</span><span class="pname">بركر دجاج دبل بالجبن</span><span class="price">6,500 د.ع</span></button><button class="product product-btn" style="background:#8f1d20;color:#fff"><span class="pname">بركر دجاج بالجبن</span><span class="price">5,500 د.ع</span></button><button class="product product-btn" style="background:#8f1d20;color:#fff"><span class="pname">وجبة بركر عائلية كبيرة</span><span class="price">12,000 د.ع</span></button><button class="product product-btn" style="background:#8f1d20;color:#fff"><span class="pname">بيف بركر</span><span class="price">5,000 د.ع</span></button></div></section>
+        <aside class="cart"><div class="panel-title">الطلب الحالي</div><div class="cart-lines"><div class="cart-line"><div class="cart-line-top"><div class="cart-item-name"><b>مشروب بركر</b><span>× 2</span></div><div class="cart-line-price"><small>إجمالي المادة</small><b>12,000 د.ع</b></div></div><div class="cart-meta"><div class="cart-modifier-list"><span>جبن إضافي</span><span>بدون بصل</span></div><div class="cart-item-note">ملاحظة: بدون ثلج</div></div><div class="cart-actions"><div class="cart-qty-control"><button>−</button><output>2</output><button>＋</button></div><button class="secondary">تعديل</button><button class="secondary">حذف</button></div></div></div><div class="cart-foot"><div class="sum"><span>المواد</span><b>2</b></div><div class="sum"><span>المجموع الفرعي</span><b>12,000 د.ع</b></div><button class="primary full important-action">مراجعة الطلب ←</button></div></aside>
+      </div>
+    </section>
+
+    <section class="modal preview-only" id="branchDashboardModal"><div class="modal-card dashboard-info-modal-card"><div class="section-head"><div><h2 id="branchDashboardTitle">الحارثية</h2><div class="helper">غير متصل · آخر اتصال 12:56 م · منذ 169 ساعة</div></div><button class="icon" id="closeBranchDashboard">×</button></div><div><div class="dashboard-info-metrics"><div class="dashboard-info-metric"><span>الطلبات النشطة</span><strong>0</strong></div><div class="dashboard-info-metric extra-time"><span>الوقت الإضافي للفرع</span><strong class="dashboard-duration-value"><bdi>+30</bdi><span>دقيقة</span></strong></div><div class="dashboard-info-metric"><span>المناطق المغلقة</span><strong>0</strong></div><div class="dashboard-info-metric"><span>مناطق بوقت إضافي</span><strong>0</strong></div><div class="dashboard-info-metric"><span>المواد غير المتوفرة</span><strong>0</strong></div><div class="dashboard-info-metric"><span>الإضافات غير المتوفرة</span><strong>0</strong></div></div><div class="dashboard-info-sections"><section><h3>اتصال جهاز الفرع</h3><p class="dashboard-connection-line offline"><span class="dashboard-connection-state">غير متصل</span><span>آخر اتصال 12:56 م · منذ 169 ساعة</span></p></section><section><h3>تنبيهات التشغيل</h3><p>لا توجد تنبيهات تشغيلية حالياً.</p></section></div></div><div class="dashboard-info-actions"><button class="secondary">إغلاق</button><button class="primary" id="showBranchDashboardOrders">عرض طلبات الفرع</button></div></div></section>
+  </main>
+  <script>document.body.dataset.view=new URLSearchParams(location.search).get('view')||'dashboard';</script>
+</body>
+</html>

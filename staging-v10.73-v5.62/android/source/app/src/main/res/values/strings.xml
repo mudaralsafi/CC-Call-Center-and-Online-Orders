@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">City Center Branch STAGING</string>
+    <string name="receiver_channel_name">استقبال طلبات الفرع</string>
+</resources>

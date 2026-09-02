@@ -1,0 +1,40 @@
+/* City Center LIVE v10.56 — branch details modal correction */
+#branchDashboardModal{--branch-modal-red:#f1121f;--branch-modal-ink:#111827;--branch-modal-muted:#667085;--branch-modal-line:#e3e8ef}
+#branchDashboardModal .dashboard-info-modal-card{width:min(820px,95vw);max-height:90vh;overflow:auto;padding:22px;border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.24)}
+#branchDashboardModal .dashboard-info-modal-card>.section-head{align-items:flex-start;margin-bottom:16px}
+#branchDashboardModal .dashboard-info-modal-card>.section-head>div{display:grid;gap:4px}
+#branchDashboardModal #branchDashboardTitle{margin:0;font-size:24px;line-height:1.35;font-weight:950;color:var(--branch-modal-ink)}
+#branchDashboardModal #branchDashboardSubtitle{font-size:12px;line-height:1.6;color:#7c8798;font-weight:750}
+#branchDashboardModal #closeBranchDashboard{width:42px;height:42px;padding:0;border:1px solid var(--branch-modal-line);border-radius:10px;background:#f8fafc;color:#111827;font-size:0;display:grid;place-items:center}
+#branchDashboardModal #closeBranchDashboard::before{content:'';width:20px;height:20px;background-color:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='m6 6 12 12M18 6 6 18'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='m6 6 12 12M18 6 6 18'/%3E%3C/svg%3E") center/contain no-repeat}
+#branchDashboardModal #closeBranchDashboard:hover{background:#f1f5f9;border-color:#cbd5e1}
+#branchDashboardModal .dashboard-info-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#branchDashboardModal .dashboard-info-metric{min-height:86px;padding:14px 16px;border:1px solid var(--branch-modal-line);border-radius:11px;background:#f8fafc;display:grid;align-content:center;gap:6px}
+#branchDashboardModal .dashboard-info-metric span{font-size:12px;line-height:1.35;color:var(--branch-modal-muted);font-weight:850}
+#branchDashboardModal .dashboard-info-metric strong{font-size:26px;line-height:1.15;color:var(--branch-modal-ink);font-weight:950}
+#branchDashboardModal .dashboard-info-metric.warning{border-color:#f7d28f;background:#fffbeb}
+#branchDashboardModal .dashboard-info-metric.danger{border-color:#fecaca;background:#fff7f7}
+#branchDashboardModal .dashboard-duration-value{display:inline-flex;align-items:baseline;gap:7px;direction:ltr;unicode-bidi:isolate}
+#branchDashboardModal .dashboard-duration-value bdi{font:inherit;font-variant-numeric:tabular-nums}
+#branchDashboardModal .dashboard-duration-value span{font-size:.62em;color:inherit;font-weight:900}
+#branchDashboardModal .dashboard-info-sections{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:11px}
+#branchDashboardModal .dashboard-info-sections section{min-height:92px;padding:14px 15px;border:1px solid var(--branch-modal-line);border-radius:11px;background:#fff;display:grid;align-content:start;gap:7px}
+#branchDashboardModal .dashboard-info-sections h3{margin:0;font-size:15px;line-height:1.35;color:var(--branch-modal-ink);font-weight:950}
+#branchDashboardModal .dashboard-info-sections p,#branchDashboardModal .dashboard-info-sections li{margin:0;font-size:12px;line-height:1.65;color:#6b7280;font-weight:700}
+#branchDashboardModal .dashboard-info-sections ul{margin:0;padding-inline-start:18px;display:grid;gap:3px}
+#branchDashboardModal .dashboard-connection-line{color:#16803c;font-weight:900}
+#branchDashboardModal .dashboard-connection-line.offline{color:#d92d20}
+#branchDashboardModal .dashboard-info-actions{display:flex;direction:rtl;justify-content:flex-start;gap:9px;margin-top:14px;padding-top:13px;border-top:1px solid var(--branch-modal-line)}
+#branchDashboardModal .dashboard-info-actions button{min-height:46px;border-radius:10px;padding:0 22px;font-size:14px;line-height:1;font-weight:950}
+#branchDashboardModal #showBranchDashboardOrders{order:0;background:var(--branch-modal-red);border-color:var(--branch-modal-red);color:#fff;min-width:170px}
+#branchDashboardModal #showBranchDashboardOrders:hover{background:#d90f1b;border-color:#d90f1b}
+#branchDashboardModal #cancelBranchDashboard{order:1;background:#fff;border:1px solid #d5dce5;color:var(--branch-modal-ink);min-width:82px}
+#branchDashboardModal #cancelBranchDashboard:hover{background:#f8fafc;border-color:#b8c2cf}
+@media(max-width:760px){
+ #branchDashboardModal{padding:12px}
+ #branchDashboardModal .dashboard-info-modal-card{padding:16px}
+ #branchDashboardModal .dashboard-info-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #branchDashboardModal .dashboard-info-sections{grid-template-columns:1fr}
+ #branchDashboardModal .dashboard-info-actions button{flex:1;min-width:0}
+}
+@media(max-width:460px){#branchDashboardModal .dashboard-info-metrics{grid-template-columns:1fr}}

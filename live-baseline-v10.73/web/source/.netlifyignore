@@ -1,0 +1,6 @@
+.appdata/
+.netlify-cli/
+.npm-cache/
+.netlify/
+node_modules/
+

@@ -1,0 +1,281 @@
+{
+  "generated_from_local_files_only": true,
+  "cloud_contacted": false,
+  "corrected_package_validation_date": "2026-09-02",
+  "remote_parity_claimed": false,
+  "environment_scope": "staging-v10.73-v5.62",
+  "function_directory_count": 15,
+  "staging_deployment_versions_captured_locally": false,
+  "functions": [
+    {
+      "function_name": "city-center-android-ui-config",
+      "slug": "city-center-android-ui-config",
+      "local_source_path": "functions/city-center-android-ui-config",
+      "entrypoint": "index.ts",
+      "verify_jwt": false,
+      "recorded_deployed_version": null,
+      "recorded_sha256_deployment_hash": null,
+      "reference_live_bundle_record": {
+        "version": 1,
+        "sha256": "321ed4264e002f67332452e69f5401b7b85495bd87876a467b9bd9be392439f4",
+        "provenance": "pre-existing sanitized Live reference record; not Staging deployment evidence"
+      },
+      "packaged_local_source_sha256": "46c4f9d3b6cde1a5932082bbd912d13e51a09e87394d7b5792e7faa3403f6ca6",
+      "referenced_relative_dependencies": [],
+      "all_referenced_local_dependencies_present": true,
+      "dependency_note": "Standalone index.ts; no relative local imports detected. External imports remain declared in source."
+    },
+    {
+      "function_name": "city-center-branch-ops-api",
+      "slug": "city-center-branch-ops-api",
+      "local_source_path": "functions/city-center-branch-ops-api",
+      "entrypoint": "index.ts",
+      "verify_jwt": false,
+      "recorded_deployed_version": null,
+      "recorded_sha256_deployment_hash": null,
+      "reference_live_bundle_record": {
+        "version": 4,
+        "sha256": "c0362d44c6cfd837ea6742ab744ead7471f7c7b1eb2b491796ec217e7e96ee52",
+        "provenance": "pre-existing sanitized Live reference record; not Staging deployment evidence"
+      },
+      "packaged_local_source_sha256": "ace26ab182d33a54a363085dae9732fe4d918ef1f0db6e9c04a009a8fccb894d",
+      "referenced_relative_dependencies": [],
+      "all_referenced_local_dependencies_present": true,
+      "dependency_note": "Standalone index.ts; no relative local imports detected. External imports remain declared in source."
+    },
+    {
+      "function_name": "city-center-call-companion-api",
+      "slug": "city-center-call-companion-api",
+      "local_source_path": "functions/city-center-call-companion-api",
+      "entrypoint": "index.ts",
+      "verify_jwt": false,
+      "recorded_deployed_version": null,
+      "recorded_sha256_deployment_hash": null,
+      "reference_live_bundle_record": {
+        "version": 2,
+        "sha256": "10b33bd89b19001a84201b13e3554543ccfa7cfef59d1233ffdf55f5d60c866c",
+        "provenance": "pre-existing sanitized Live reference record; not Staging deployment evidence"
+      },
+      "packaged_local_source_sha256": "6f5249e26db9e129d6be610f03c74b313274d5f38368328c4c5a8cc14e5e83ad",
+      "referenced_relative_dependencies": [],
+      "all_referenced_local_dependencies_present": true,
+      "dependency_note": "Standalone index.ts; no relative local imports detected. External imports remain declared in source."
+    },
+    {
+      "function_name": "city-center-customer-api",
+      "slug": "city-center-customer-api",
+      "local_source_path": "functions/city-center-customer-api",
+      "entrypoint": "index.ts",
+      "verify_jwt": true,
+      "recorded_deployed_version": null,
+      "recorded_sha256_deployment_hash": null,
+      "reference_live_bundle_record": {
+        "version": 1,
+        "sha256": "c68fc53b9f5b4c9e098c937c7d97badf6820ab4a7d91767798b28996c46fed73",
+        "provenance": "pre-existing sanitized Live reference record; not Staging deployment evidence"
+      },
+      "packaged_local_source_sha256": "be97c96603d17394ce81481a38dc7b0f50186e08751cfca5ad57ff650c62cb73",
+      "referenced_relative_dependencies": [],
+      "all_referenced_local_dependencies_present": true,
+      "dependency_note": "Standalone index.ts; no relative local imports detected. External imports remain declared in source."
+    },
+    {
+      "function_name": "city-center-customer-public-api",
+      "slug": "city-center-customer-public-api",
+      "local_source_path": "functions/city-center-customer-public-api",
+      "entrypoint": "index.ts",
+      "verify_jwt": false,
+      "recorded_deployed_version": null,
+      "recorded_sha256_deployment_hash": null,
+      "reference_live_bundle_record": {
+        "version": 1,
+        "sha256": "2113e4222ba7eb81263d40289b695f7cc3e1f58b6ace24a3a240571b65eab0d5",
+        "provenance": "pre-existing sanitized Live reference record; not Staging deployment evidence"
+      },
+      "packaged_local_source_sha256": "fe6309ab188d3724c5936f0b40400deb4b917f438edcf8598929898e2308851f",
+      "referenced_relative_dependencies": [],
+      "all_referenced_local_dependencies_present": true,
+      "dependency_note": "Standalone index.ts; no relative local imports detected. External imports remain declared in source."
+    },
+    {
+      "function_name": "city-center-device-health-api",
+      "slug": "city-center-device-health-api",
+      "local_source_path": "functions/city-center-device-health-api",
+      "entrypoint": "index.ts",
+      "verify_jwt": false,
+      "recorded_deployed_version": null,
+      "recorded_sha256_deployment_hash": null,
+      "reference_live_bundle_record": {
+        "version": 6,
+        "sha256": "0eb098833ad4bf3cc07edd95e45687406afdd2e7febbcfea3a8da9c0ae2c49e8",
+        "provenance": "pre-existing sanitized Live reference record; not Staging deployment evidence"
+      },
+      "packaged_local_source_sha256": "f6713af48f6a20c936fa19bd4d785915e3386a7536c1ce5344350cc20566ea2a",
+      "referenced_relative_dependencies": [],
+      "all_referenced_local_dependencies_present": true,
+      "dependency_note": "Standalone index.ts; no relative local imports detected. External imports remain declared in source."
+    },
+    {
+      "function_name": "city-center-legacy-app-api",
+      "slug": "city-center-legacy-app-api",
+      "local_source_path": "functions/city-center-legacy-app-api",
+      "entrypoint": "index.ts",
+      "verify_jwt": false,
+      "recorded_deployed_version": null,
+      "recorded_sha256_deployment_hash": null,
+      "reference_live_bundle_record": {
+        "version": 2,
+        "sha256": "8a9c8171f137dd4ce714f8a70b88e564c33724feef0fe1e142f66c24f6540790",
+        "provenance": "pre-existing sanitized Live reference record; not Staging deployment evidence"
+      },
+      "packaged_local_source_sha256": "49f5d9320cd89aa723be5a24414ffa7fa91f911868ecb534b3964f8756cfc4cd",
+      "referenced_relative_dependencies": [],
+      "all_referenced_local_dependencies_present": true,
+      "dependency_note": "Standalone index.ts; no relative local imports detected. External imports remain declared in source."
+    },
+    {
+      "function_name": "city-center-live-api",
+      "slug": "city-center-live-api",
+      "local_source_path": "functions/city-center-live-api",
+      "entrypoint": "index.ts",
+      "verify_jwt": false,
+      "recorded_deployed_version": null,
+      "recorded_sha256_deployment_hash": null,
+      "reference_live_bundle_record": {
+        "version": 5,
+        "sha256": "657b465d685c4e8333d31a92b90af950a00af1b1d4d31282f8ea1fd0d4011f0d",
+        "provenance": "pre-existing sanitized Live reference record; not Staging deployment evidence"
+      },
+      "packaged_local_source_sha256": "c4aa9c0a3ea4f1a0d0258009e0c730fd8640beacae8d60163a42a48372255190",
+      "referenced_relative_dependencies": [],
+      "all_referenced_local_dependencies_present": true,
+      "dependency_note": "Standalone index.ts; no relative local imports detected. External imports remain declared in source."
+    },
+    {
+      "function_name": "city-center-live-api-v3",
+      "slug": "city-center-live-api-v3",
+      "local_source_path": "functions/city-center-live-api-v3",
+      "entrypoint": "index.ts",
+      "verify_jwt": false,
+      "recorded_deployed_version": null,
+      "recorded_sha256_deployment_hash": null,
+      "reference_live_bundle_record": {
+        "version": 4,
+        "sha256": "ade8d82f5cf6f9627ff343550ebfeeefb83eebad3949116c01ae366cd01c9b61",
+        "provenance": "pre-existing sanitized Live reference record; not Staging deployment evidence"
+      },
+      "packaged_local_source_sha256": "2ce9a6d8802df0e62498cdcf5bb49e27b399e212e765fbc58f3c7693b7493135",
+      "referenced_relative_dependencies": [],
+      "all_referenced_local_dependencies_present": true,
+      "dependency_note": "Standalone index.ts; no relative local imports detected. External imports remain declared in source."
+    },
+    {
+      "function_name": "city-center-live-web",
+      "slug": "city-center-live-web",
+      "local_source_path": "functions/city-center-live-web",
+      "entrypoint": "index.ts",
+      "verify_jwt": false,
+      "recorded_deployed_version": null,
+      "recorded_sha256_deployment_hash": null,
+      "reference_live_bundle_record": {
+        "version": 6,
+        "sha256": "88acfce8140883de1e68dd446c4aabee3789c0d77f29b4e87fb063f906bf4a00",
+        "provenance": "pre-existing sanitized Live reference record; not Staging deployment evidence"
+      },
+      "packaged_local_source_sha256": "1ab6359954b91a50565e6e039178a38c77f9708f33dfb8df45509726f726e4c2",
+      "referenced_relative_dependencies": [],
+      "all_referenced_local_dependencies_present": true,
+      "dependency_note": "Standalone index.ts; no relative local imports detected. External imports remain declared in source."
+    },
+    {
+      "function_name": "city-center-modifier-admin-api",
+      "slug": "city-center-modifier-admin-api",
+      "local_source_path": "functions/city-center-modifier-admin-api",
+      "entrypoint": "index.ts",
+      "verify_jwt": false,
+      "recorded_deployed_version": null,
+      "recorded_sha256_deployment_hash": null,
+      "reference_live_bundle_record": {
+        "version": 1,
+        "sha256": "7f887464a8cdbf7ca8b42d28c38b243ef18b567dc478ea38b53ad813fb5db268",
+        "provenance": "pre-existing sanitized Live reference record; not Staging deployment evidence"
+      },
+      "packaged_local_source_sha256": "b3a4e61d2771e515799175995b644df93edf77c75cb59403277b57b933874d73",
+      "referenced_relative_dependencies": [],
+      "all_referenced_local_dependencies_present": true,
+      "dependency_note": "Standalone index.ts; no relative local imports detected. External imports remain declared in source."
+    },
+    {
+      "function_name": "city-center-order-api",
+      "slug": "city-center-order-api",
+      "local_source_path": "functions/city-center-order-api",
+      "entrypoint": "index.ts",
+      "verify_jwt": false,
+      "recorded_deployed_version": null,
+      "recorded_sha256_deployment_hash": null,
+      "reference_live_bundle_record": {
+        "version": 11,
+        "sha256": "45715c6e9c45e69c8e130a7167c4a40c396be94ac64ef979fda54db02cbf2cc5",
+        "provenance": "pre-existing sanitized Live reference record; not Staging deployment evidence"
+      },
+      "packaged_local_source_sha256": "d5ed8d55a7955df6daca8a45278c6c7a28416db7c2d3b98f5c2f21529d40f739",
+      "referenced_relative_dependencies": [],
+      "all_referenced_local_dependencies_present": true,
+      "dependency_note": "Standalone index.ts; no relative local imports detected. External imports remain declared in source."
+    },
+    {
+      "function_name": "city-center-self-password",
+      "slug": "city-center-self-password",
+      "local_source_path": "functions/city-center-self-password",
+      "entrypoint": "index.ts",
+      "verify_jwt": false,
+      "recorded_deployed_version": null,
+      "recorded_sha256_deployment_hash": null,
+      "reference_live_bundle_record": {
+        "version": 1,
+        "sha256": "7a9e6ab299ceea4a0a47cff047f6a84d6dd3aaaa22b1e918ade0d76838ff2e17",
+        "provenance": "pre-existing sanitized Live reference record; not Staging deployment evidence"
+      },
+      "packaged_local_source_sha256": "2c237149a1d4714cb126ec1b5e45559d9e7789fd936ad33e83742a9fa6cc1890",
+      "referenced_relative_dependencies": [],
+      "all_referenced_local_dependencies_present": true,
+      "dependency_note": "Standalone index.ts; no relative local imports detected. External imports remain declared in source."
+    },
+    {
+      "function_name": "city-center-session-persistence",
+      "slug": "city-center-session-persistence",
+      "local_source_path": "functions/city-center-session-persistence",
+      "entrypoint": "index.ts",
+      "verify_jwt": false,
+      "recorded_deployed_version": null,
+      "recorded_sha256_deployment_hash": null,
+      "reference_live_bundle_record": {
+        "version": 1,
+        "sha256": "db77228575b6776dac113b20fe304d471545076048d47b8e6cc083864150124d",
+        "provenance": "pre-existing sanitized Live reference record; not Staging deployment evidence"
+      },
+      "packaged_local_source_sha256": "c45c95aae5b534b7c013f11685f0542e0d2d7d18c4040705d41e062f6f218cd1",
+      "referenced_relative_dependencies": [],
+      "all_referenced_local_dependencies_present": true,
+      "dependency_note": "Standalone index.ts; no relative local imports detected. External imports remain declared in source."
+    },
+    {
+      "function_name": "city-center-user-delete",
+      "slug": "city-center-user-delete",
+      "local_source_path": "functions/city-center-user-delete",
+      "entrypoint": "index.ts",
+      "verify_jwt": false,
+      "recorded_deployed_version": null,
+      "recorded_sha256_deployment_hash": null,
+      "reference_live_bundle_record": {
+        "version": 1,
+        "sha256": "7d42b9f6f7e37d4fb86da0cfea1306a01592cb71c5a2147d1bee0681562888c9",
+        "provenance": "pre-existing sanitized Live reference record; not Staging deployment evidence"
+      },
+      "packaged_local_source_sha256": "e02d340fce069aba87e22c4371901f072e53ff0b54dd4b876df0e893ba07eb77",
+      "referenced_relative_dependencies": [],
+      "all_referenced_local_dependencies_present": true,
+      "dependency_note": "Standalone index.ts; no relative local imports detected. External imports remain declared in source."
+    }
+  ]
+}

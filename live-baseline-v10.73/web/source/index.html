@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+
+<html dir="rtl" lang="ar"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/>
+<title>City Center Call Center — LIVE v10.73.0</title>
+<link href="assets/city-center-logo.png" rel="icon" type="image/png"/>
+<link href="styles.css?v=10.73.0" rel="stylesheet"/><link href="dashboard_v10_56.css?v=10.73.0" rel="stylesheet"/><link href="agent_ui_v10_57.css?v=10.73.0" rel="stylesheet"/></head><body data-admin-ui-version="10.73.0" class="login-view">
+<div class="topbar app-toolbar"><div class="topbar-brand-wrap"><button aria-label="Dashboard" class="brand-home-link" id="brandHomeButton" type="button"><img alt="City Center" class="topbar-logo" src="assets/city-center-logo.png"/></button><button aria-label="Device connection overview" class="session-chip brand-live-chip" id="liveChip" type="button">LIVE · offline</button><span class="global-last-update" id="globalLastUpdate">آخر تحديث: الآن</span></div>
+<nav aria-hidden="true" aria-label="Call center" class="call-center-nav hidden" id="callCenterNav">
+<button class="call-nav-button active" data-call-nav="dashboard" type="button"><span class="call-nav-icon">⌂</span><span>Dashboard</span></button>
+<button class="call-nav-button call-nav-primary" data-call-nav="new-order" type="button"><span class="call-nav-icon">＋</span><span>New Order</span><kbd>F2</kbd></button>
+<button class="call-nav-button" data-call-nav="orders" type="button"><span class="call-nav-icon">☎</span><span>Orders</span></button>
+<button class="call-nav-button" data-call-nav="complaints" type="button"><span class="call-nav-icon">!</span><span>Complaints</span><kbd>F4</kbd></button>
+</nav>
+<div class="top-controls"><button class="hidden" id="navCall">Call Center</button><button class="hidden" id="navBranch">Branch</button><button class="hidden" id="navAdmin">Admin</button><div class="language-control" id="languageControl"></div><div class="session-account-wrap"><div aria-live="polite" class="session-chip user-session-card signed-out" id="sessionChip"><span class="user-session-avatar">?</span><span class="user-session-copy"><b>Not signed in</b><small>Offline</small></span></div><div aria-hidden="true" class="session-account-menu hidden" id="sessionAccountMenu" role="menu"><div class="session-account-summary" id="sessionAccountSummary"></div><button id="sessionMenuChangePassword" role="menuitem" type="button">Change password</button></div></div><button class="secondary hidden" id="logoutBtn">Log out</button></div></div>
+<main>
+<section class="access-home" id="accessHome">
+<div class="access-panel account-login-panel">
+<img alt="City Center" class="login-brand-logo" src="assets/city-center-logo.png"/>
+<h1>Sign in</h1>
+<div class="account-login-form">
+<label>Username</label><input autocomplete="username" id="homeUsername" placeholder="Username"/>
+<label>Password</label><input autocomplete="current-password" id="homePassword" placeholder="Password" type="password"/>
+<label class="keep-signed-in-option"><input id="homeKeepSignedIn" type="checkbox"/><span>Keep me signed in</span></label>
+<div class="helper hidden" id="deviceBranchLoginNote"></div>
+<div aria-live="polite" class="login-error" id="homeLoginError"></div>
+<button class="primary full" id="homeLoginSubmit">SIGN IN</button>
+</div>
+</div>
+</section>
+<div aria-live="polite" class="login-loading-overlay hidden" id="loginLoadingOverlay" role="status">
+<div class="login-loading-card">
+<img alt="City Center" class="login-loading-brand-logo" src="assets/city-center-logo.png"/>
+<div aria-hidden="true" class="login-spinner"></div>
+<h2>Signing you in</h2>
+<p>Checking your account and loading your dashboard…</p>
+<div class="login-progress"><span></span><span></span><span></span></div>
+</div>
+</div>
+<section class="hidden" id="callApp">
+<section class="page" id="dashboardPage">
+<div class="page-head dashboard-page-head"><div class="dashboard-page-intro"><h1>Call Center Dashboard</h1><p>Start a new order, log a complaint, or monitor every active order.</p></div></div>
+<section aria-label="Branch operating status" class="call-branch-status card" id="callBranchStatusPanel"><div class="call-branch-status-grid" id="callBranchStatusGrid"></div></section>
+<section class="dashboard-command-row" aria-label="Dashboard shortcuts and totals">
+<div class="dashboard-quick-actions">
+<button class="dashboard-action dashboard-new" id="dashboardNewOrder"><span class="dashboard-icon">＋</span><span><b>New Order</b><small>Start customer order</small></span></button>
+<button class="dashboard-action dashboard-complaint" id="dashboardComplaint"><span class="dashboard-icon">!</span><span><b>Log Complaint</b><small>Customer or order complaint</small></span></button>
+</div>
+<div class="dashboard-kpis">
+<button class="dashboard-kpi waiting" id="dashboardViewAllOrders" type="button"><span>Awaiting Branch Acceptance</span><strong id="dashboardPendingCount">0</strong><small>Needs branch action</small></button>
+<button class="dashboard-kpi active" id="dashboardActiveKpi" type="button"><span>Active Orders</span><strong id="dashboardActiveKpiCount">0</strong><small>Waiting, accepted, or dispatched</small></button>
+<button class="dashboard-kpi delivered" id="dashboardDeliveredKpi" type="button"><span>Delivered Today</span><strong id="dashboardDeliveredKpiCount">0</strong><small>Completed today</small></button>
+<button class="dashboard-kpi cancelled" id="dashboardCancelledKpi" type="button"><span>Cancelled Today</span><strong id="dashboardCancelledKpiCount">0</strong><small>Cancelled today</small></button>
+</div>
+</section>
+<div class="dashboard-branch-filter hidden" id="dashboardBranchFilterBar"><span id="dashboardBranchFilterText"></span><button id="clearDashboardBranchFilter" type="button">Clear filter</button></div>
+<div class="hidden" id="dashboardPendingOrders" aria-hidden="true"></div>
+<div class="call-dashboard dashboard-order-columns">
+<section class="dashboard-order-list card" id="dashboardTodayLiveCard">
+<div class="section-head"><div><h2>Active Orders</h2><p>Waiting, accepted, preparing, or dispatched.</p></div><span class="pending-count" id="todayLiveCount">0</span></div>
+<div class="dashboard-status-list" id="todayLiveOrders"></div>
+<button class="secondary full" id="viewLiveOrdersPage">View Active Orders</button>
+</section>
+<section class="dashboard-order-list card" id="dashboardTodayDeliveredCard">
+<div class="section-head"><div><h2>Today Delivered</h2><p>Orders delivered today.</p></div><span class="pending-count" id="todayDeliveredCount">0</span></div>
+<div class="dashboard-status-list" id="todayDeliveredOrders"></div>
+<button class="secondary full" id="viewDeliveredOrdersPage">View Delivered Orders</button>
+</section>
+<section class="dashboard-order-list card" id="dashboardTodayCancelledCard">
+<div class="section-head"><div><h2>Today Cancelled</h2><p>Orders cancelled today.</p></div><span class="pending-count" id="todayCancelledCount">0</span></div>
+<div class="dashboard-status-list" id="todayCancelledOrders"></div>
+<button class="secondary full" id="viewCancelledOrdersPage">View Cancelled Orders</button>
+</section>
+</div>
+</section>
+<section class="page hidden" id="complaintPage">
+<div class="page-head"><div><h1>Log Customer Complaint</h1><p>Enter the customer phone number, choose the affected order or Something else, then record the complaint.</p></div><button class="secondary" id="complaintBackDashboard">← Dashboard</button></div>
+<div class="complaint-progress" id="complaintProgress" aria-label="Complaint progress"><span class="active"><bdi>1</bdi>. <em>Customer</em></span><span><bdi>2</bdi>. <em>Order</em></span><span><bdi>3</bdi>. <em>Details</em></span><span><bdi>4</bdi>. <em>Save</em></span></div>
+<div class="complaint-grid complaint-grid-v10 complaint-grid-v104">
+<div class="card complaint-column complaint-customer-column">
+<h2>1. Customer</h2>
+<label>Customer Phone Number</label>
+<div class="complaint-search-row"><input id="complaintCustomerSearch" inputmode="tel" placeholder="07XXXXXXXXX"/><button class="primary" id="complaintSearchBtn">Search</button></div>
+<div class="complaint-results" id="complaintCustomerResults"></div>
+<div class="info-box hidden" id="complaintCustomerDetails"></div>
+</div>
+<div class="card complaint-column complaint-orders-column">
+<h2>2. Select Order</h2>
+<div class="complaint-order-matches" id="complaintOrderMatches"></div>
+</div>
+<div class="card complaint-column complaint-details-column">
+<h2>3. Order Details</h2>
+<div class="complaint-details-empty" id="complaintOrderDetailsEmpty">Select an order to see its details here.</div>
+<div class="complaint-order-details hidden" id="complaintOrderDetails">
+<div class="two"><div><label>Order Date</label><input id="complaintOrderDate" type="date"/></div><div><label>Order Time</label><input id="complaintOrderTime" type="time"/></div></div>
+<label>Branch</label><select id="complaintBranch"></select>
+<div class="complaint-items" id="complaintProblemItems"></div>
+<div class="hidden" id="complaintManualItemsWrap">
+<label>Problem Items / Details</label>
+<textarea id="complaintManualItems" placeholder="Enter the affected item or issue manually" rows="3"></textarea>
+</div>
+</div>
+</div>
+<div class="card complaint-column complaint-text-card complaint-submit-column">
+<h2>4. Complaint</h2>
+<label>Type of Complaint</label>
+<select id="complaintType"><option value="">Select complaint type...</option></select>
+<label>Complaint Details</label>
+<textarea id="complaintText" placeholder="Describe exactly what the customer is complaining about..." rows="8"></textarea>
+<button class="primary full" id="saveComplaint">SAVE COMPLAINT</button>
+<div aria-live="polite" class="complaint-save-msg" id="complaintSaveMsg"></div>
+</div>
+</div>
+</section>
+<div class="steps hidden order-flow-steps" id="orderStepper"><button class="step step-home" data-page="dashboard">← Dashboard</button><button class="step" data-page="customer"><span>1</span> Customer</button><button class="step" data-page="menu"><span>2</span> POS Menu</button><button class="step" data-page="review"><span>3</span> Review</button></div>
+<nav aria-label="Order status" class="order-status-tabs hidden" id="orderStatusTabs"><button data-order-status="waiting" type="button">Awaiting Branch Acceptance</button><button class="active" data-order-status="active" type="button">Active Orders</button><button data-order-status="delivered" id="deliveredOrdersNav" type="button">Delivered Orders</button><button data-order-status="cancelled" id="cancelledOrdersNav" type="button">Cancelled Orders</button></nav>
+<section class="page" id="customerPage">
+<div class="page-head customer-page-head"><div><h1>Customer Details</h1><p>Start with the phone number. Customer details and delivery addresses appear only when they are needed.</p></div><div class="customer-page-actions"><div class="hidden customer-next-bar" id="customerNextBar"><button class="primary important-action" disabled="" id="toMenu">Next: POS Menu →</button></div></div></div>
+<div aria-live="polite" class="flow-validation hidden customer-page-validation" id="customerValidationMsg"></div>
+<div class="card customer-phone-card" id="customerPhoneCard">
+<label>Phone Number</label>
+<div class="phone-lookup-wrap"><input autocomplete="off" class="big customer-phone-input" id="phone" inputmode="numeric" maxlength="11" pattern="07[0-9]{9}" placeholder="07XXXXXXXXX" title="Enter 11 digits in the format 07XXXXXXXXX"/><div class="phone-suggestions hidden" id="customerPhoneSuggestions"></div></div>
+<div class="helper customer-phone-message" id="lookupMsg"></div>
+</div>
+<div class="two-col customer-layout address-hidden hidden" id="customerDetailsGrid">
+<div class="card customer-profile-card" id="customerProfileCard">
+<div class="two"><div><label>First Name</label><input autocomplete="given-name" id="firstName"/></div><div><label>Last Name <span class="helper">(Optional)</span></label><input autocomplete="family-name" id="lastName"/></div></div>
+<div class="customer-history-block" id="customerHistoryBlock"><div class="metrics customer-key-metrics"><div><span>Orders</span><b id="metricOrders">0</b></div><div><span>Lifetime Spend</span><b id="metricSpend">0</b></div><div><span>Cancellations</span><b id="metricCancels">0</b></div><div><span>Failed Deliveries</span><b id="metricFailed">0</b></div></div>
+<div class="customer-history-summary"><div class="info-box customer-last-order" id="lastOrderInfo"></div><div aria-label="Customer controls" class="customer-flag-controls"><label class="customer-flag-card vip-flag"><input id="vip" type="checkbox"/><span class="customer-flag-switch" aria-hidden="true"></span><span class="customer-flag-icon" aria-hidden="true">★</span><span class="customer-flag-copy"><b>VIP Customer</b></span></label><label class="customer-flag-card blacklist-flag"><input id="blacklist" type="checkbox"/><span class="customer-flag-switch" aria-hidden="true"></span><span class="customer-flag-icon" aria-hidden="true">!</span><span class="customer-flag-copy"><b>Blacklist</b></span></label></div></div></div>
+<div class="conditional-controls hidden" id="blacklistControls">
+<label>Blacklist Reason</label>
+<select id="blacklistReasonType">
+<option value="">Select reason...</option>
+<option>Repeated fake / prank orders</option>
+<option>Repeated refusal to receive or pay</option>
+<option>Abusive behavior toward staff or driver</option>
+<option>Fraud or payment issue</option>
+<option>Excessive unjustified complaints / refunds</option>
+<option>Address or delivery safety issue</option>
+<option>Management decision</option>
+<option value="Other">Other</option>
+</select>
+<div class="hidden" id="blacklistOtherWrap"><label>Other Blacklist Reason</label><input id="blacklistOtherReason" placeholder="Type the blacklist reason"/></div>
+</div>
+<label>Permanent Customer Notes</label><textarea id="customerNotes" rows="3"></textarea><div aria-live="polite" class="flow-validation hidden" id="profileValidationMsg"></div><button class="secondary full hidden important-action" id="saveProfile">Save Customer Profile</button>
+</div>
+<div class="card hidden" id="deliveryAddressCard">
+<div class="section-head address-main-head"><div><h2>Delivery Address</h2><p>Choose a saved address. View, add or edit its details in the Address Details area.</p></div></div>
+<div class="address-workspace" id="addressWorkspace">
+<section class="address-zone address-list-zone" id="savedAddressSection">
+<div class="address-zone-head">
+<div><span class="address-section-kicker">SAVED</span><h3>Saved Addresses</h3><p>Choose the delivery address for this order.</p></div>
+<button class="primary address-zone-add" id="newAddress" type="button">+ Add Address</button>
+</div>
+<div class="saved-address-list" id="savedAddresses"></div>
+</section>
+<section class="address-zone address-detail-zone" id="addressDetailZone">
+<div class="address-details-pane" id="addressDetailsPane"></div>
+<div class="address-editor hidden" id="addressForm">
+<div class="address-editor-head">
+<div><span class="address-section-kicker address-editor-kicker" id="addressFormBadge">NEW ADDRESS</span><h3 id="addressFormTitle">New Delivery Address</h3><p id="addressFormHint">Enter the new address here. Saved addresses remain available in Saved Addresses.</p></div>
+</div>
+<div class="two"><div><label>City</label><input disabled="" value="Baghdad"/></div><div><label>Area</label><select id="area"><option value="">Select configured area...</option></select><div class="helper" id="areaSelectHelp"></div></div></div>
+<label>Street</label><input id="street"/>
+<label>More Details</label><textarea id="addressDetails" rows="3"></textarea>
+<label>Label</label><input id="addressLabel" placeholder="Home / Office"/>
+<div class="zone-preview" id="zonePreview"></div>
+<div aria-live="polite" class="flow-validation hidden" id="addressValidationMsg"></div>
+<div class="address-form-actions"><button class="secondary" id="cancelAddress" type="button">Cancel</button><button class="primary important-action" id="saveAddress" type="button">Save New Address</button></div>
+</div>
+</section>
+</div>
+</div></div>
+<div aria-live="polite" class="repeat-address-confirm hidden" id="repeatAddressConfirm"><div><b>Last-order items loaded</b><span id="repeatAddressConfirmText">Confirm the delivery address before continuing.</span></div><button class="primary" id="confirmRepeatAddress" type="button">Confirm Selected Address</button></div>
+ </section>
+<section class="page hidden" id="menuPage">
+<div class="pos pos-call-center-layout"><section class="products pos-catalog"><div class="search pos-search-row"><input id="searchProduct" placeholder="Search for an item"/><span class="pos-branch-chip" id="posBranchChip"></span></div><nav aria-label="Categories" class="categories pos-category-strip"><div id="categoryList"></div></nav><div class="pos-catalog-heading"><strong id="posCategoryTitle"></strong><span id="itemCount"></span></div><div class="product-grid" id="productGrid"></div></section><aside class="cart"><div class="panel-title">Current Order</div><div class="cart-lines" id="cartLines"></div><div class="cart-foot"><div class="sum"><span>Items</span><b id="qtyTotal">0</b></div><div class="sum"><span>Subtotal</span><b id="subtotal">0 IQD</b></div><label>General Order Notes</label><textarea id="generalNotes" rows="2"></textarea><div aria-live="polite" class="flow-validation hidden" id="posValidationMsg"></div><button class="primary full important-action" disabled="" id="toReview">Review Order →</button></div></aside></div></section>
+<section class="page hidden" id="reviewPage"><div class="page-head"><div><h1>Review &amp; Confirm</h1><p>Check customer, address, items, notes, pricing and dispatch details before sending.</p></div><button class="secondary" id="backMenu">← Back to Menu</button></div><div class="review-grid"><div class="card"><h2>Customer &amp; Address</h2><div id="reviewCustomer"></div></div><div class="card"><h2>Order Summary</h2><div id="reviewItems"></div><div class="pricing"><div><span>Subtotal</span><b id="reviewSubtotal"></b></div><div><span>Delivery Fee</span><b id="deliveryFee"></b></div><div class="grand"><span>Final Total</span><b id="finalTotal"></b></div></div></div><div class="card"><h2>Dispatch</h2><div class="info-box" id="zoneAssignment"></div><label>Assigned Branch</label><select id="reviewBranch"></select><div class="info-box branch-override-summary hidden" id="branchOverrideSummary"></div><div class="branch-override-reason-wrap hidden" id="branchOverrideReasonWrap"><label>Manual Branch Change Reason *</label><select id="branchOverrideReasonSelect"><option value="">Select reason...</option><option value="__other__">Other</option></select><div class="hidden" id="branchOverrideOtherWrap"><label>Other Reason *</label><input id="branchOverrideOther" maxlength="300" placeholder="Type the reason for changing the branch"/></div></div><label>Payment</label><select id="payment"><option>Cash</option><option>Card on Delivery</option><option>Paid Online</option></select><div id="cashChangeWrap"><label>Customer Needs Change For</label><select id="cashChange"><option value="">No special change</option><option>25000</option><option>50000</option><option>100000</option></select></div><input checked="" class="hidden" name="deliveryWhen" type="radio" value="now"/><div class="hidden" id="scheduleWrap"><input id="scheduledAt" type="datetime-local"/></div><input id="discountType" type="hidden" value="none"/><input id="manualDiscount" type="hidden" value="0"/><div class="hidden" id="manualDiscountWrap"><input id="managerPin" type="hidden" value=""/></div><div aria-live="polite" class="flow-validation hidden" id="reviewValidationMsg"></div><button class="primary full confirm important-action" id="confirmOrder">Confirm &amp; Send</button></div></div></section>
+<section class="page hidden" id="ordersPage"><div class="page-head"><div><h1>Live Orders</h1><p>New, accepted and dispatched orders only.</p></div></div><div id="liveOrders"></div></section>
+<section class="page hidden" id="deliveredOrdersPage"><div class="page-head"><div><h1>Delivered Orders</h1><p>Completed orders are kept separately from live operations.</p></div></div><div id="deliveredOrders"></div></section>
+<section class="page hidden" id="cancelledOrdersPage"><div class="page-head"><div><h1>Cancelled Orders</h1><p>Cancelled orders are kept separately from live operations.</p></div></div><div id="cancelledOrders"></div></section>
+</section>
+<section class="hidden" id="branchApp"><div class="page-head"><div><h1>Branch Operations</h1><p id="branchLockText"></p></div><div class="branch-session-badge" id="branchSessionBadge"></div><select class="hidden" id="branchScreenSelect"></select></div><div class="branch-load-bar" id="branchLoadBar"></div><div class="branch-tabs"><button class="active" data-btab="active">Active</button><button data-btab="availability">Availability</button></div><div id="branchContent"></div></section>
+<section class="hidden" id="adminApp">
+<div class="cc-admin-shell">
+  <aside class="cc-admin-sidebar">
+    <div class="cc-admin-brand">
+      <div class="cc-admin-logo-wrap"><img src="assets/city-center-logo.png" alt="City Center"/></div>
+      <div class="cc-admin-brand-copy"><strong>Admin</strong><span>Management</span></div>
+    </div>
+    <nav class="admin-tabs cc-admin-nav" aria-label="Admin navigation">
+      <button class="active" data-atab="branch"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V6l8-3 8 3v15M8 10h2m4 0h2M8 14h2m4 0h2M9 21v-3h6v3"/></svg></span><span>Branches</span></button>
+      <button data-atab="areas"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-5.2 7-12A7 7 0 0 0 5 9c0 6.8 7 12 7 12Z"/><circle cx="12" cy="9" r="2.4"/></svg></span><span>Areas</span></button>
+      <button data-atab="pos"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg></span><span>Menu</span></button>
+      <button data-atab="modifiers"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6"/></svg></span><span>Modifiers</span></button>
+      <button data-atab="users"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 20c.5-4 2.3-6 5.5-6s5 2 5.5 6M16 8h5M18.5 5.5v5"/></svg></span><span>Users</span></button>
+      <button data-atab="audit"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.5M4 4v4.5h4.5M12 8v5l3 2"/></svg></span><span>Order History</span></button>
+      <button data-atab="settings"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.8-1L14.4 3h-4.8L9.3 6a7 7 0 0 0-1.8 1L5.1 6 3 9.4 5 11a7 7 0 0 0 0 2l-2 1.6L5.1 18l2.4-1a7 7 0 0 0 1.8 1l.3 3h4.8l.3-3a7 7 0 0 0 1.8-1l2.4 1 2-3.4-2-1.6a7 7 0 0 0 .1-1Z"/></svg></span><span>Settings</span></button>
+    </nav>
+    <div class="cc-admin-sidebar-foot"><span class="cc-env-dot"></span><span>LIVE</span></div>
+  </aside>
+
+  <div class="cc-admin-workspace">
+    <div class="cc-admin-mobile-title"><img src="assets/city-center-logo.png" alt="City Center"/><strong>Admin</strong></div>
+
+    <section class="cc-admin-page" id="adminBranch">
+      <header class="cc-admin-page-head">
+        <div><h1>Branches</h1></div>
+        <button class="cc-btn cc-btn-secondary" id="manageBranchesBtn">Manage Branches</button>
+      </header>
+      <div class="cc-context-bar">
+        <label class="cc-field compact"><span>Branch</span><select id="branchMgmtSelect"></select></label>
+        <div class="cc-summary-strip" id="branchMgmtSummary"></div>
+      </div>
+      <div class="cc-segmented admin-subtabs" role="tablist" aria-label="Branch settings">
+        <button class="active" data-bmstep="load">Operations</button>
+        <button data-bmstep="availability">Availability</button>
+        <button data-bmstep="hours">Hours</button>
+      </div>
+      <div id="adminLoad" class="cc-admin-content-block"><div id="branchLoadAdmin"></div></div>
+      <div class="hidden cc-admin-content-block" id="adminAvailability"><div id="adminAvailabilityContent"></div></div>
+      <div class="hidden cc-admin-content-block" id="adminHours">
+        <select class="hidden" id="hoursBranch"></select>
+        <div class="cc-inline-toolbar cc-hours-tools">
+          <button class="cc-btn cc-btn-quiet" id="hoursAllDayBtn" type="button">24 Hours</button>
+          <button class="cc-btn cc-btn-quiet" id="hoursCopyMondayBtn" type="button">Copy Monday to All</button>
+          <button class="cc-btn cc-btn-quiet" id="hoursCloseAllBtn" type="button">Close All Days</button>
+        </div>
+        <div class="weekly-hours cc-hours-table" id="hoursTable"></div>
+        <div class="cc-sticky-savebar"><span class="helper" id="hoursSaveMsg"></span><button class="cc-btn cc-btn-primary" id="saveHours">Save Weekly Hours</button></div>
+      </div>
+    </section>
+
+    <section class="hidden cc-admin-page" id="adminAreas">
+      <header class="cc-admin-page-head">
+        <div><h1>Areas</h1></div>
+        <div class="cc-page-actions">
+          <details class="admin-action-menu"><summary>Import / Export</summary><div class="admin-action-menu-pop"><button id="importAreasBtn">Import Areas</button><button id="downloadAreaTemplateBtn">Download Template</button></div></details>
+          <button class="cc-btn cc-btn-primary" id="newAreaBtn">+ New Area</button>
+        </div>
+      </header>
+      <div class="cc-filterbar">
+        <div class="cc-searchbox"><span>⌕</span><input id="areaManagementSearch" placeholder="Search area or branch..."/></div>
+        <select id="areaManagementBranchFilter"><option value="">All Branches</option></select>
+        <button class="cc-btn cc-btn-quiet" id="areaResetFilters" type="button">Reset</button>
+        <span class="cc-result-count" id="areaManagementCount"></span>
+      </div>
+      <div id="adminZones" class="cc-table-surface">
+        <div class="cc-table cc-area-table">
+          <div class="cc-table-head"><span>Area</span><span>Primary Branch</span><span>Backups</span><span>Fee</span><span>ETA</span><span>Routing</span><span>Actions</span></div>
+          <div id="zoneList" class="cc-table-body"></div>
+        </div>
+      </div>
+      <div aria-hidden="true" class="admin-side-drawer hidden" id="areaEditorDrawer">
+        <button aria-label="Close" class="admin-side-drawer-backdrop" id="areaDrawerBackdrop"></button>
+        <aside class="admin-side-drawer-panel">
+          <div class="admin-drawer-head"><div><span class="admin-card-kicker">DELIVERY AREA</span><h2 id="areaDrawerTitle">Area Details</h2></div><button class="icon" id="closeAreaDrawer" type="button">×</button></div>
+          <div class="cc-drawer-content" id="areaDrawerBody">
+            <label class="cc-field"><span>Area Name *</span><input id="zoneName" placeholder="e.g. Mansour"/></label>
+            <label class="cc-field"><span>Primary Branch *</span><select id="zoneBranch"></select></label>
+            <div class="cc-form-grid two"><label class="cc-field"><span>Delivery Fee IQD *</span><input id="zoneFee" type="number" value="2000"/></label><label class="cc-field"><span>ETA Minutes *</span><input id="zoneEta" type="number" value="45"/></label></div>
+            <label class="cc-field"><span>Backup Routing</span><select id="zoneBackupMode"><option value="auto">Automatic — Least Busy Available Branch</option><option value="manual">Manual Priority</option></select></label>
+            <div class="cc-route-flow"><div class="cc-route-node primary">Primary</div><div class="cc-route-arrow">→</div><div class="cc-route-node">Backup 1</div><div class="cc-route-arrow">→</div><div class="cc-route-node">Backup 2+</div></div>
+            <div class="backup-branch-config" id="backupBranchConfig"></div>
+            <div class="helper" id="areaRouteMsg"></div>
+          </div>
+          <div class="cc-drawer-footer"><button class="cc-btn cc-btn-quiet hidden" id="cancelAreaEdit">Cancel Edit</button><button class="cc-btn cc-btn-primary" id="saveAreaRoute">Save Area Routing</button></div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="hidden cc-admin-page" id="adminPos">
+      <header class="cc-admin-page-head">
+        <div><h1>Menu</h1><div class="menu-draft-status no-draft" id="menuDraftStatus"></div></div>
+        <div class="cc-page-actions admin-menu-actions">
+          <details class="admin-action-menu"><summary>Import / Export</summary><div class="admin-action-menu-pop"><button id="menuImportBtn">Import Excel / CSV</button><button id="downloadLiveMenuBackupBtn">Download Backup</button></div></details>
+          <details class="admin-action-menu"><summary>More</summary><div class="admin-action-menu-pop"><button id="bulkMenuManageBtn">Bulk Manage</button><button id="bulkModifierAssignBtn">Assign Modifier Groups</button><button id="manageMenuDraftBtn">Manage Draft</button><button id="manageCategoriesBtn">Manage Categories</button></div></details>
+          <button class="cc-btn cc-btn-primary" id="addMenuItemBtn">+ Add Menu Item</button>
+        </div>
+      </header>
+      <div class="admin-menu-bulk-summary" id="adminMenuBulkSummary"></div>
+      <div class="cc-filterbar cc-menu-filterbar">
+        <div class="cc-searchbox"><span>⌕</span><input id="adminProductSearch" placeholder="Search item, SKU or category..."/></div>
+        <div class="cc-category-chips" id="adminCategoryList"></div>
+        <span class="cc-result-count" id="adminItemCount"></span>
+      </div>
+      <div class="cc-table-surface"><div class="cc-table cc-menu-table">
+        <div class="cc-table-head"><span>Item</span><span>Category</span><span>Price</span><span>SKU</span><span>Modifiers</span><span>Status</span><span>Actions</span></div>
+        <div class="cc-table-body" id="adminProductGrid"></div>
+      </div></div>
+    </section>
+
+    <section class="hidden cc-admin-page modifier-admin-shell" id="adminModifiers">
+      <header class="cc-admin-page-head">
+        <div><h1>Modifiers</h1></div>
+        <div class="cc-page-actions modifier-head-actions"><button class="cc-btn cc-btn-icon" id="refreshModifierCatalogBtn" title="Refresh">↻</button><details class="admin-action-menu"><summary>Import / Export</summary><div class="admin-action-menu-pop"><button id="importModifierExcelBtn">Import Excel</button><button id="downloadModifierTemplateBtn">Download Excel Template</button></div></details><button class="cc-btn cc-btn-primary" id="newModifierGroupBtn">+ New Modifier Group</button></div>
+      </header>
+      <div class="modifier-admin-summary cc-summary-strip" id="modifierAdminSummary"></div>
+      <div class="modifier-admin-layout cc-split-view">
+        <aside class="modifier-groups-pane"><div class="cc-searchbox"><span>⌕</span><input id="modifierGroupSearch" placeholder="Search modifier groups..."/></div><div class="modifier-group-list" id="modifierGroupList"></div></aside>
+        <section class="modifier-group-editor-panel" id="modifierGroupEditorPanel"></section>
+      </div>
+    </section>
+
+    <section class="hidden cc-admin-page" id="adminUsers">
+      <header class="cc-admin-page-head"><div><h1>User Management</h1></div><div class="cc-page-actions"><button class="cc-btn cc-btn-icon" id="refreshUsersBtn" title="Refresh">↻</button><button class="cc-btn cc-btn-primary" id="addUserBtn">+ Add New User</button></div></header>
+      <div class="user-summary cc-summary-strip"><div><b id="userCountAll">0</b><span>Total Users</span></div><div><b id="userCountActive">0</b><span>Active</span></div><div><b id="userCountDisabled">0</b><span>Disabled</span></div><div><b id="userCountAdmins">0</b><span>Admins</span></div></div>
+      <div class="cc-filterbar"><div class="cc-searchbox"><span>⌕</span><input autocomplete="off" id="userSearch" placeholder="Search by name, username, role or branch"/></div><select id="userStatusFilter"><option value="all">All Users</option><option value="active">Active</option><option value="disabled">Disabled</option></select><button class="cc-btn cc-btn-quiet" id="userResetFilters" type="button">Reset</button><span aria-live="polite" class="helper user-mgmt-message" id="userMgmtMsg"></span></div>
+      <div class="cc-table-surface"><div class="cc-table cc-user-table"><div class="cc-table-head"><span>User</span><span>Role</span><span>Branch</span><span>Status</span><span>Last Login</span><span>Actions</span></div><div class="cc-table-body user-list" id="userList"></div></div></div>
+    </section>
+
+    <section class="hidden cc-admin-page" id="adminAudit">
+      <header class="cc-admin-page-head"><div><h1>Order History</h1></div></header>
+      <div class="cc-filterbar cc-history-filterbar"><div class="cc-searchbox"><span>⌕</span><input id="auditSearch" placeholder="Search order number, action or details"/></div><select id="auditBranchFilter"><option value="">All Branches</option></select><select id="auditUserFilter"><option value="">All Users</option></select><input aria-label="From date" id="auditDateFrom" type="date"/><input aria-label="To date" id="auditDateTo" type="date"/><button class="cc-btn cc-btn-quiet" id="auditResetFilters" type="button">Reset</button></div>
+      <div class="cc-table-surface"><div class="cc-table cc-audit-table"><div class="cc-table-head"><span>Date / Time</span><span>User</span><span>Action</span><span>Order</span><span>Details</span></div><div class="cc-table-body" id="auditLog"></div></div></div>
+    </section>
+
+    <section class="hidden cc-admin-page" id="adminSettings">
+      <header class="cc-admin-page-head"><div><h1>Settings</h1></div></header>
+      <div class="cc-segmented cc-settings-tabs"><button class="active" data-settings-tab="complaints">Complaint Types</button><button data-settings-tab="reasons">Branch Change Reasons</button><button data-settings-tab="order-rejections">Order Rejection Reasons</button><button data-settings-tab="modification-rejections">Modification Rejection Reasons</button><button data-settings-tab="failed-deliveries">Failed Delivery Reasons</button></div>
+      <div id="adminComplaints" class="cc-settings-panel">
+        <div class="cc-inline-create"><input id="newComplaintType" placeholder="New complaint type"/><button class="cc-btn cc-btn-primary" id="addComplaintType">+ Add Type</button></div>
+        <div class="complaint-type-admin-list cc-simple-list" id="complaintTypeAdminList"></div><div class="helper" id="complaintTypeAdminMsg"></div>
+      </div>
+      <div id="adminBranchReasons" class="hidden cc-settings-panel">
+        <div class="cc-inline-create"><input id="newBranchOverrideReason" maxlength="120" placeholder="New branch change reason"/><button class="cc-btn cc-btn-primary" id="addBranchOverrideReason">+ Add Reason</button></div>
+        <div class="helper">The built-in Other option is always available and requires the agent to type an explanation.</div>
+        <div class="complaint-type-admin-list cc-simple-list" id="branchOverrideReasonAdminList"></div><div class="helper" id="branchOverrideReasonAdminMsg"></div>
+      </div>
+      <div id="adminOrderRejectionReasons" class="hidden cc-settings-panel">
+        <div class="cc-inline-create"><input id="newOrderRejectionReason" maxlength="120" placeholder="New order rejection reason"/><button class="cc-btn cc-btn-primary" id="addOrderRejectionReason">+ Add Reason</button></div>
+        <div class="helper">The branch must select one active reason when rejecting a new order. Free-text reasons are not allowed.</div>
+        <div class="complaint-type-admin-list cc-simple-list" id="orderRejectionReasonAdminList"></div><div class="helper" id="orderRejectionReasonAdminMsg"></div>
+      </div>
+      <div id="adminFailedDeliveryReasons" class="hidden cc-settings-panel">
+        <div class="cc-inline-create"><input id="newFailedDeliveryReason" maxlength="120" placeholder="New failed-delivery reason"/><button class="cc-btn cc-btn-primary" id="addFailedDeliveryReason">+ Add Reason</button></div>
+        <div class="helper">The branch must select one active reason after an order has gone out for delivery. Free-text reasons are not allowed.</div>
+        <div class="complaint-type-admin-list cc-simple-list" id="failedDeliveryReasonAdminList"></div><div class="helper" id="failedDeliveryReasonAdminMsg"></div>
+      </div>
+      <div id="adminModificationRejectionReasons" class="hidden cc-settings-panel">
+        <div class="cc-inline-create"><input id="newModificationRejectionReason" maxlength="120" placeholder="New modification rejection reason"/><button class="cc-btn cc-btn-primary" id="addModificationRejectionReason">+ Add Reason</button></div>
+        <div class="helper">The branch must select one active reason when rejecting a full order modification. Free-text reasons are not allowed.</div>
+        <div class="complaint-type-admin-list cc-simple-list" id="modificationRejectionReasonAdminList"></div><div class="helper" id="modificationRejectionReasonAdminMsg"></div>
+      </div>
+    </section>
+  </div>
+</div>
+</section>
+</main>
+<div class="modal hidden cc-admin-modal" id="userEditorModal"><div class="modal-card user-editor-modal cc-admin-modal-card">
+<div class="section-head"><div><div class="modal-eyebrow">ACCOUNT</div><h2 id="userEditorMode">New User</h2><p id="userEditorHelp">Create an account and assign its role and access.</p></div><button class="icon" id="closeUserEditor">×</button></div>
+<div class="two"><div><label>Full Name</label><input id="userFullName" placeholder="Employee name"/></div><div><label>Username</label><input autocomplete="off" id="userUsername" placeholder="e.g. ahmed.h"/></div></div>
+<div class="two"><div><label>Role</label><select id="userRole"><option>Call Center Agent</option><option>Branch Manager</option><option>Supervisor</option><option>Admin</option></select></div><div class="hidden" id="userBranchWrap"><label>Assigned Branch</label><select id="userBranch"></select></div></div>
+<label id="userPasswordLabel">Temporary Password</label><input autocomplete="new-password" id="userPassword" placeholder="Minimum 8 characters" type="password"/>
+<div class="helper" id="userPasswordHelp">Required for a new user. When editing, leave blank to keep the current password.</div>
+<label class="check hidden" id="userActiveWrap"><input checked="" id="userActive" type="checkbox"/> Active account</label>
+<div class="helper" id="userSaveMsg"></div>
+<div class="user-editor-actions"><button class="secondary" id="cancelUserEditBtn">Cancel</button><button class="primary" id="saveUserBtn">Create User</button></div>
+</div></div>
+<div class="modal hidden cc-admin-modal" id="branchManagerModal"><div class="modal-card branch-manager-modal cc-admin-modal-card">
+<div class="section-head"><div><div class="modal-eyebrow">BRANCHES</div><h2>Manage Branches</h2><p>Manage branch names and status.</p></div><button class="icon" id="closeBranchManager">×</button></div>
+<div class="branch-add-row"><input autocomplete="off" id="newBranchName" placeholder="New branch name"/><button class="primary" id="addBranchBtn">+ Add Branch</button></div>
+<div aria-live="polite" class="helper branch-manager-message" id="branchManagerMsg"></div>
+<div class="branch-directory-list" id="branchDirectoryList"></div>
+<div class="modal-foot"><div class="helper">Changes apply immediately.</div><button class="primary" id="doneBranchManager">DONE</button></div>
+</div></div>
+<div class="modal hidden" id="loginModal"><div class="modal-card login-card">
+<div class="section-head"><div><h2 id="loginTitle">Login</h2><p id="loginHelp">Enter password to continue.</p></div><button class="icon" id="closeLogin">×</button></div>
+<div class="hidden" id="loginBranchWrap"><label>Branch</label><select id="loginBranch"></select></div>
+<label>Password</label><input autocomplete="current-password" id="loginPassword" placeholder="Password" type="password"/>
+<div aria-live="polite" class="login-error" id="loginError"></div>
+<button class="primary full" id="loginSubmit">LOGIN</button>
+</div></div>
+<div class="modal hidden" id="itemModal"><div class="modal-card"><div class="section-head"><div><h2 id="modalName"></h2></div><button class="icon" id="closeItem">×</button></div><label>Quantity</label><div class="qty-row"><button id="qtyMinus">−</button><input id="modalQty" min="1" type="number" value="1"/><button id="qtyPlus">+</button></div><div id="modifierArea"></div><label>Item Note</label><textarea id="itemNote" rows="3"></textarea><div class="modal-foot"><div><small>Line total</small><b id="lineTotal"></b></div><button class="primary" id="addItem">Add to Order</button></div></div></div>
+<div class="modal hidden cc-admin-modal" id="categoryManagerModal">
+<div class="modal-card category-manager-card cc-admin-modal-card">
+<div class="section-head">
+<div>
+<h2>Manage Categories</h2>
+<p>Manage menu categories and their display order.</p>
+</div>
+<button class="icon" id="closeCategoryManager">×</button>
+</div>
+<div class="category-add-row">
+<input id="newCategoryName" placeholder="New category name"/>
+<button class="primary" id="addCategoryBtn">+ Add Category</button>
+</div>
+
+<div class="category-manager-list" id="categoryManagerList"></div>
+<div class="menu-editor-footer">
+<span></span><button class="primary" id="doneCategoryManager">DONE</button>
+</div>
+</div>
+</div>
+<div class="modal hidden cc-menu-editor-modal" id="menuEditorModal"><div class="modal-card menu-editor-card cc-menu-editor-card">
+<div class="cc-menu-editor-header">
+  <div class="cc-menu-editor-title-wrap">
+    <span class="cc-editor-eyebrow">MENU ITEM</span>
+    <h2 id="menuEditorTitle">Edit Menu Item</h2>
+    <p id="menuEditorSubtitle"></p>
+  </div>
+  <button class="cc-modal-close" id="closeMenuEditor" type="button" aria-label="Close">×</button>
+</div>
+<div class="cc-menu-editor-tabs" role="tablist">
+  <button class="active" type="button" data-menu-editor-tab="details">Item Details</button>
+  <button type="button" data-menu-editor-tab="appearance">Appearance</button>
+  <button type="button" data-menu-editor-tab="modifiers">Modifier Groups <span id="menuEditorModifierCount">0</span></button>
+</div>
+<div class="cc-menu-editor-body">
+  <section class="cc-menu-editor-panel active" data-menu-editor-panel="details">
+    <div class="cc-editor-section-head"><div><h3>Item Details</h3><p>Core menu information used throughout the Call Center and branch systems.</p></div><div class="cc-item-status-note"><span class="cc-status-dot"></span><b>Availability is managed by branch</b></div></div>
+    <div class="cc-menu-details-grid">
+      <label class="cc-editor-field cc-span-2"><span>Item Name</span><input id="editItemName" placeholder="Item name"/></label>
+      <label class="cc-editor-field"><span>SKU</span><input class="cc-ltr-field" id="editItemSku" placeholder="CC-1106"/></label>
+      <label class="cc-editor-field"><span>Price (IQD)</span><div class="cc-money-input"><input class="cc-ltr-field" id="editItemPrice" min="0" step="250" type="number"/><em>IQD</em></div></label>
+      <label class="cc-editor-field"><span>Category</span><select id="editItemCategory"></select></label>
+      <label class="cc-editor-field"><span>Position in Category</span><input class="cc-ltr-field" id="editItemPosition" min="1" type="number"/></label>
+    </div>
+    <div class="cc-editor-inline-help">Item availability is controlled from Branches → Availability. Editing this item does not change branch availability.</div>
+  </section>
+
+  <section class="cc-menu-editor-panel" data-menu-editor-panel="appearance">
+    <div class="cc-editor-section-head"><div><h3>POS Appearance</h3><p>Customize only how this item button appears on the Call Center POS.</p></div></div>
+    <div class="cc-appearance-layout">
+      <div class="cc-appearance-controls">
+        <label class="cc-editor-field"><span>Button Color</span><div class="cc-color-control"><input id="editItemBg" type="color"/><code id="editItemBgHex">#111827</code></div></label>
+        <label class="cc-editor-field"><span>Text Color</span><div class="cc-color-control"><input id="editItemFg" type="color"/><code id="editItemFgHex">#ffffff</code></div></label>
+        <label class="cc-editor-field"><span>Font Size</span><select id="editItemFont"><option value="12">12 px</option><option value="14">14 px</option><option value="16">16 px</option><option value="18">18 px</option><option value="20">20 px</option></select></label>
+        <button class="secondary cc-copy-appearance-btn" id="copyItemAppearance" type="button">Copy Appearance to Other Items</button>
+      </div>
+      <div class="cc-pos-preview-card">
+        <span>Live POS Preview</span>
+        <div class="cc-pos-preview-stage"><div class="cc-pos-preview-button" id="menuAppearanceLivePreview"><b id="menuAppearancePreviewName">Item</b><small id="menuAppearancePreviewPrice">0 IQD</small></div></div>
+        <small>Only button appearance is copied. Menu data, modifiers and availability stay unchanged.</small>
+      </div>
+    </div>
+  </section>
+
+  <section class="cc-menu-editor-panel" data-menu-editor-panel="modifiers">
+    <div class="cc-editor-section-head"><div><h3>Modifier Groups</h3><p>Attach reusable modifier groups to this menu item.</p></div><button class="secondary cc-manage-modifier-groups-btn" id="openModifierGroupsFromItem" type="button">Manage Modifier Groups</button></div>
+    <div class="cc-item-modifier-toolbar">
+      <div class="cc-searchbox"><span>⌕</span><input id="itemModifierGroupSearch" placeholder="Search modifier groups..."/></div>
+      <button class="secondary" id="showAssignedItemModifiers" type="button">Assigned First</button>
+      <span class="cc-selected-summary" id="itemModifierAssignedSummary">0 assigned</span>
+    </div>
+    <div class="item-modifier-group-picker cc-item-modifier-group-picker" id="itemModifierGroupPicker"></div>
+  </section>
+</div>
+<div class="cc-menu-editor-actionbar">
+  <button class="cc-btn-danger-quiet" id="deleteMenuItem" type="button">DELETE ITEM</button>
+  <div class="cc-menu-editor-action-spacer"></div>
+  <button class="secondary" id="cancelMenuEditor" type="button">Cancel</button>
+  <button class="primary cc-menu-save-btn" id="saveMenuItem" type="button">SAVE ITEM</button>
+</div>
+</div></div>
+<div class="modal hidden cc-admin-modal" id="appearanceCopyModal"><div class="modal-card appearance-copy-modal-card cc-admin-modal-card">
+<div class="section-head">
+<div><h2>Copy Item Appearance</h2><p id="appearanceCopySubtitle">Choose one or more items to receive the same appearance.</p></div>
+<button class="icon" id="closeAppearanceCopy">×</button>
+</div>
+<div class="appearance-source-preview" id="appearanceSourcePreview"></div>
+<div class="appearance-copy-toolbar">
+<input id="appearanceTargetSearch" placeholder="Search target item, SKU or category..."/>
+<select id="appearanceTargetCategory"></select>
+</div>
+<div class="appearance-select-actions">
+<button class="secondary" id="selectVisibleAppearanceTargets">Select Visible</button>
+<button class="secondary" id="clearAppearanceTargets">Clear Selection</button>
+<span class="helper" id="appearanceSelectedCount">0 selected</span>
+</div>
+<div class="appearance-target-list" id="appearanceTargetList"></div>
+<div class="menu-editor-footer appearance-copy-footer">
+<div class="helper">Only button color, text color and font size will be copied.</div>
+<div class="menu-editor-footer-right">
+<button class="secondary" id="cancelAppearanceCopy">Cancel</button>
+<button class="primary" id="applyAppearanceCopy">APPLY TO SELECTED</button>
+</div>
+</div>
+</div></div>
+<div class="modal hidden cc-admin-modal" id="areaImportModal"><div class="modal-card menu-import-modal-card cc-admin-modal-card">
+<div class="section-head"><div><h2>Import Delivery Areas</h2><p>Import Baghdad delivery routing from Excel or CSV. Validate and preview every change before saving.</p></div><button class="icon" id="closeAreaImport">×</button></div>
+<div class="menu-import-controls">
+<div><label>Import Mode</label><select id="areaImportMode"><option value="merge">Merge / Update by Area Name</option><option value="add">Add New Areas Only</option><option value="replace">Replace Entire Area List</option></select></div>
+<div><label>Area File</label><input accept=".xlsx,.xls,.xlsm,.xlsb,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" id="areaImportFile" type="file"/></div>
+</div>
+<div class="modifier-import-help"><b>Required columns:</b> Area Name · Primary Branch <span>Optional: Delivery Fee, ETA, Backup Mode and up to 5 backup branches/ranks.</span></div>
+<div class="menu-import-tools"><button class="secondary" id="downloadAreaExcelTemplate">Download Excel Template</button><button class="secondary" id="downloadAreaCsvTemplate">Download CSV Template</button><span class="helper" id="areaImportMsg"></span></div>
+<div class="menu-import-preview" id="areaImportPreview"></div>
+<div class="menu-editor-footer"><button class="secondary" id="cancelAreaImport">Cancel</button><button class="primary" disabled="" id="applyAreaImport">IMPORT AREAS</button></div>
+</div></div>
+<div class="modal hidden cc-admin-modal" id="menuImportModal"><div class="modal-card menu-import-modal-card cc-admin-modal-card">
+<div class="section-head"><div><h2>Bulk Menu Import &amp; Draft</h2><p>Build and validate a draft first. Nothing changes for agents or branches until you publish.</p></div><button class="icon" id="closeMenuImport">×</button></div>
+<div class="menu-import-controls">
+<div><label>Import Mode</label><select id="menuImportMode"><option value="replace">Replace Live Menu — archive items missing from file</option><option value="merge">Merge / Update by SKU</option><option value="add">Add New Items Only</option></select></div>
+<div><label>Menu File</label><input accept=".xlsx,.xls,.xlsm,.xlsb,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" id="menuImportFile" type="file"/></div>
+</div>
+<div class="menu-import-tools"><button class="secondary" id="downloadMenuTemplateBtn">Download CSV Template</button><span class="helper" id="menuImportMsg"></span></div>
+<div class="menu-import-preview" id="menuImportPreview"></div>
+<div class="menu-editor-footer"><button class="secondary" id="cancelMenuImport">Cancel</button><button class="primary" disabled="" id="saveMenuDraftBtn">CREATE / REPLACE DRAFT</button></div>
+</div></div>
+<div class="modal hidden cc-admin-modal" id="modifierImportModal"><div class="modal-card modifier-import-modal-card cc-admin-modal-card">
+<div class="section-head"><div><h2>Import Modifier Groups from Excel</h2><p>Create/update groups, options and menu-item assignments from one workbook. Review the preview before applying changes to LIVE.</p></div><button class="icon" id="closeModifierImport">×</button></div>
+<div class="modifier-import-controls">
+<div><label>Import Mode</label><select id="modifierImportMode"><option value="merge">Merge / Update by Group Code</option><option value="add">Add New Groups Only</option><option value="replace">Replace Entire Modifier Catalog</option></select></div>
+<div><label>Excel File</label><input accept=".xlsx,.xls,.xlsm,.xlsb,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" id="modifierImportFile" type="file"/></div>
+</div>
+<div class="modifier-import-help"><b>Workbook sheets:</b> Groups · Options · Assignments <span>Assignments uses Group Code + Item SKU.</span></div>
+<div class="helper" id="modifierImportMsg"></div>
+<div class="modifier-import-preview" id="modifierImportPreview"></div>
+<div class="menu-editor-footer"><button class="secondary" id="cancelModifierImport">Cancel</button><button class="primary" disabled="" id="applyModifierImport">IMPORT TO LIVE</button></div>
+</div></div>
+<div class="modal hidden cc-admin-modal" id="bulkModifierAssignModal"><div class="modal-card bulk-modifier-modal-card cc-admin-modal-card">
+<div class="section-head"><div><h2>Assign Modifier Groups</h2><p>Apply or remove a shared modifier group from any selected menu items.</p></div><button class="icon" id="closeBulkModifierAssign">×</button></div>
+<div class="bulk-modifier-controls">
+<div><label>Modifier Group</label><select id="bulkModifierGroupSelect"></select></div>
+<div><label>Action</label><select id="bulkModifierAction"><option value="add">Add Group</option><option value="remove">Remove Group</option><option value="replace">Replace All Groups</option></select></div>
+<div><label>Search</label><input id="bulkModifierItemSearch" placeholder="Search item, SKU or category..."/></div>
+<div><label>Category</label><select id="bulkModifierCategory"><option value="">All Categories</option></select></div>
+</div>
+<div class="bulk-select-bar"><button class="secondary" id="bulkModifierSelectVisible">Select All Visible</button><button class="secondary" id="bulkModifierClear">Clear Selection</button><span class="helper" id="bulkModifierVisibleCount"></span><b id="bulkModifierSelectedCount">0 selected</b></div>
+<div class="modifier-assignment-list bulk-modifier-item-list" id="bulkModifierItemList"></div>
+<div class="menu-editor-footer"><span></span><div class="menu-editor-footer-right"><button class="secondary" id="cancelBulkModifierAssign">Cancel</button><button class="primary" id="applyBulkModifierAssign">APPLY TO SELECTED ITEMS</button></div></div>
+</div></div>
+<div class="modal hidden cc-admin-modal" id="bulkMenuModal"><div class="modal-card bulk-menu-modal-card cc-admin-modal-card">
+<div class="section-head"><div><h2>Bulk Menu Manager</h2><p>Select many items and apply one action. Archive is safer than permanent delete.</p></div><button class="icon" id="closeBulkMenu">×</button></div>
+<div class="bulk-menu-toolbar">
+<div><label>Work On</label><select id="bulkMenuScope"><option value="live">Live Menu</option><option id="bulkDraftOption" value="draft">Current Draft</option><option value="archive">Archived Items</option></select></div>
+<div><label>Search</label><input id="bulkMenuSearch" placeholder="Search item, SKU or category..."/></div>
+<div><label>Category</label><select id="bulkCategoryFilter"><option value="">All Categories</option></select></div>
+<div><label>Status</label><select id="bulkStatusFilter"><option value="all">All</option><option value="active">Active</option><option value="inactive">Inactive</option></select></div>
+</div>
+<div class="bulk-select-bar"><button class="secondary" id="bulkSelectVisible">Select All Visible</button><button class="secondary" id="bulkClearSelection">Clear Selection</button><span class="helper" id="bulkVisibleCount"></span><b id="bulkSelectedCount">0 selected</b></div>
+<div class="info-box hidden" id="bulkDraftHint">Draft changes stay on this Windows device until Publish Draft to Live is pressed.</div>
+<div class="bulk-menu-list" id="bulkMenuList"></div>
+<div class="bulk-action-panel" id="bulkLiveActions">
+<button class="secondary" id="bulkActivate">Activate — All Branches</button><button class="secondary" id="bulkDeactivate">Deactivate — All Branches</button><button class="secondary bulk-archive-btn" id="bulkArchive">Archive</button>
+<div class="bulk-move"><select id="bulkMoveCategory"></select><button class="secondary" id="bulkMoveApply">Change Category</button></div><button class="danger-btn" id="bulkDelete">Permanent Delete</button>
+</div>
+<div class="bulk-action-panel hidden" id="bulkRestoreActions"><button class="primary" id="bulkRestore">Restore Selected to Live</button><button class="danger-btn" id="bulkDeleteArchive">Delete Archive Permanently</button></div>
+<div class="menu-draft-publish-area hidden" id="bulkPublishArea"><button class="secondary" id="discardMenuDraftBtn">Discard Draft</button><button class="primary" id="publishMenuDraftBtn">PUBLISH DRAFT TO LIVE</button></div>
+</div></div>
+<div class="drawer hidden legacy-ui-retired" id="customDrawer"><div class="drawer-panel"><div class="section-head"><div><h2>Admin POS Customization</h2><p>Change the selected item button. These settings apply to the Call Center POS.</p></div><button class="icon" id="closeCustom">×</button></div><div class="hidden" id="customSettings"><h3 id="customName"></h3><div class="sku" id="customSku"></div><label>Button Color</label><input id="customBg" type="color"/><label>Text Color</label><input id="customFg" type="color"/><label>Font Size</label><select id="customFont"><option>12</option><option selected="">14</option><option>16</option><option>18</option><option>20</option></select><label>Position</label><input id="customPos" min="1" type="number"/><button class="primary full" id="saveCustom">Save Button</button><button class="secondary full" id="resetCustom">Reset Button</button></div><button class="secondary full" id="resetAllCustom">Reset All Customization</button></div></div>
+<div aria-labelledby="selfPasswordTitle" aria-modal="true" class="modal hidden" id="selfPasswordModal" role="dialog"><div class="modal-card self-password-card">
+<div class="section-head"><div><h2 id="selfPasswordTitle">Change Password</h2><p>Only your password can be changed here.</p></div><button class="icon" id="closeSelfPassword" type="button">×</button></div>
+<label>Current Password</label><input autocomplete="current-password" id="selfCurrentPassword" placeholder="Current Password" type="password"/>
+<label>New Password</label><input autocomplete="new-password" id="selfNewPassword" placeholder="Minimum 8 characters" type="password"/>
+<label>Confirm New Password</label><input autocomplete="new-password" id="selfConfirmPassword" placeholder="Confirm New Password" type="password"/>
+<div aria-live="polite" class="helper self-password-msg" id="selfPasswordMsg"></div>
+<div class="self-password-actions"><button class="secondary" id="cancelSelfPassword" type="button">Cancel</button><button class="primary" id="selfPasswordSubmit" type="button">CHANGE PASSWORD</button></div>
+</div></div>
+<div aria-labelledby="appNoticeTitle" aria-modal="true" class="modal app-notice-modal hidden" id="appNoticeModal" role="dialog">
+<div class="modal-card app-notice-card">
+<div aria-hidden="true" class="app-notice-symbol">!</div>
+<h2 id="appNoticeTitle">Notice</h2>
+<div class="app-notice-message" id="appNoticeMessage"></div>
+<button class="primary full" id="appNoticeOk" type="button">OK</button>
+</div>
+</div>
+<div aria-labelledby="logoutConfirmTitle" aria-modal="true" class="modal logout-confirm-modal hidden" id="logoutConfirmModal" role="dialog">
+<div class="modal-card logout-confirm-card">
+<div aria-hidden="true" class="logout-confirm-symbol">↪</div>
+<h2 id="logoutConfirmTitle">Sign Out?</h2>
+<p>Are you sure you want to sign out?</p>
+<div class="logout-confirm-actions">
+<button class="secondary" id="cancelLogoutConfirm" type="button">Cancel</button>
+<button class="danger" id="confirmLogout" type="button">Sign Out</button>
+</div>
+</div>
+</div>
+<div class="modal hidden" id="orderDetailsModal"><div class="modal-card order-details-modal-card"><div class="section-head"><div><h2 id="orderDetailsTitle">Order Details</h2><div class="helper" id="orderDetailsSubtitle"></div></div><button class="icon" id="closeOrderDetails">×</button></div><div id="orderDetailsBody"></div><div class="order-details-actions" id="orderDetailsActions"></div></div></div>
+<div aria-labelledby="branchDashboardTitle" aria-modal="true" class="modal hidden" id="branchDashboardModal" role="dialog"><div class="modal-card dashboard-info-modal-card"><div class="section-head"><div><h2 id="branchDashboardTitle">Branch Details</h2><div class="helper" id="branchDashboardSubtitle"></div></div><button class="icon" id="closeBranchDashboard" type="button">×</button></div><div id="branchDashboardBody"></div><div class="dashboard-info-actions"><button class="secondary" id="cancelBranchDashboard" type="button">Close</button><button class="primary" id="showBranchDashboardOrders" type="button">Show Branch Orders</button></div></div></div>
+<div aria-labelledby="deviceOverviewTitle" aria-modal="true" class="modal hidden" id="deviceOverviewModal" role="dialog"><div class="modal-card dashboard-info-modal-card device-overview-modal-card"><div class="section-head"><div><h2 id="deviceOverviewTitle">Branch Device Connections</h2><p id="deviceOverviewSubtitle">Android heartbeat status for every branch.</p></div><button class="icon" id="closeDeviceOverview" type="button">×</button></div><div class="device-overview-grid" id="deviceOverviewBody"></div><div class="dashboard-info-actions"><button class="primary" id="doneDeviceOverview" type="button">Done</button></div></div></div>
+<div class="modal hidden" id="actionModal"><div class="modal-card"><div class="section-head"><h2 id="actionTitle">Order Action</h2><button class="icon" id="closeAction">×</button></div><div id="actionBody"></div></div></div>
+<div class="print-ticket" id="printTicket"></div>
+<script src="app.js?v=10.73.0"></script><script src="modifier_groups.js?v=10.73.0"></script><script crossorigin="anonymous" integrity="sha512-r22gChDnGvBylk90+2e/ycr3RVrDi8DIOkIGNhJlKfuyQM4tIRAI062MaV8sfjQKYVGjOBaZBOA87z+IhZE9DA==" referrerpolicy="no-referrer" src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script><script src="area_import.js?v=10.73.0"></script><script src="menu_bulk.js?v=10.73.0"></script><script src="i18n.js?v=10.73.0"></script><script src="v9_features.js?v=10.73.0"></script><script src="agent_ui_v10_57.js?v=10.73.0"></script></body></html>
