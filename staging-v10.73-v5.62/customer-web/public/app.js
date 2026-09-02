@@ -20,12 +20,14 @@ function sessionFromAuthRedirect(){
  if(!accessToken||!refreshToken)return null;
  const session={access_token:accessToken,refresh_token:refreshToken,expires_in:Number(params.get('expires_in')||3600),token_type:params.get('token_type')||'bearer'};
  store.set('cc_session',session);
+ store.set('cc_welcome_seen',true);
  history.replaceState(null,'',`${location.pathname}${location.search}#home`);
  return session;
 }
 const redirectSession=sessionFromAuthRedirect();
 const state={
  lang:store.get('cc_lang',C.defaultLanguage||'ar'), bootstrap:null, loading:true, error:'', view:(location.hash||'#home').slice(1),
+ welcomeSeen:Boolean(store.get('cc_welcome_seen',false)),
  service:store.get('cc_service','delivery'), selectedAddressId:store.get('cc_address',null), selectedBranchId:store.get('cc_branch',null),
  cart:store.get('cc_cart',[]), favorites:new Set(store.get('cc_favs',[])), promoCode:store.get('cc_promo',''),
  session:redirectSession||store.get('cc_session',null), profile:null, addresses:[], orders:[], activeCategory:null, search:'', quote:null, drawer:false,
@@ -268,7 +270,29 @@ function ordersPage(){if(!state.session)return `${topbar(t('orderHistory'),true)
 function statusLabel(o){if(o.status==='accepted')return t('accepted');if(o.status==='dispatched')return o.serviceType==='pickup'?t('readyPickup'):t('dispatched');if(o.status==='delivered')return o.serviceType==='pickup'?t('pickedUp'):t('delivered');if(o.status==='cancelled')return t('cancelled');return t('waiting')}
 function orderCard(o){return `<article class="order-card" data-order="${o.orderNo}"><div class="order-top"><span class="order-no">#${o.orderNo}</span><span class="status-pill ${o.status}">${statusLabel(o)}</span></div><div class="order-meta"><span>${o.serviceType==='pickup'?t('pickup'):t('delivery')}</span><span>•</span><span>${esc(o.branch||'')}</span><span>•</span><strong>${fmt(o.total)}</strong></div><div class="order-meta"><span>${new Date(o.createdAt).toLocaleString(state.lang==='ar'?'ar-IQ':'en-GB')}</span></div><button class="btn btn-outline" style="margin-top:12px" data-track="${o.orderNo}">${t('track')}</button></article>`}
 function offersPage(){const promos=state.bootstrap?.promotions||[];return `${topbar(t('offers'),true)}<main class="page page-pad">${promos.length?promos.map(offerCard).join(''):`<div class="empty-state"><div class="empty-illustration">%</div><h2>${state.lang==='ar'?'لا توجد عروض حالياً':'No offers right now'}</h2></div>`}</main>${nav()}${stagingBadge()}`}
-function render(){document.documentElement.lang=state.lang;document.documentElement.dir=state.lang==='ar'?'rtl':'ltr';const app=$('#app');if(state.loading){app.innerHTML=`<div class="startup"><img src="assets/logo.png" class="startup-logo"><div class="spinner"></div><p>${t('menuLoading')}</p></div>`;return}if(state.error){app.innerHTML=`<div class="startup"><img src="assets/logo.png" class="startup-logo"><h2>${esc(state.error)}</h2><button class="btn btn-primary" data-action="retry">Retry</button></div>`;bind();return}const view=state.view;app.innerHTML=view==='home'?homePage():view==='menu'?menuPage():view==='search'?searchPage():view==='orders'?ordersPage():view==='cart'?cartPage():view==='offers'?offersPage():homePage();renderDrawer();bind();}
+const WELCOME_TEXT={
+ ar:{eyebrow:'مرحباً بك في سيتي سنتر',title:'وجبتك المفضلة، أقرب مما تتخيّل',body:'اختر ما تحب من قائمتنا واستمتع بالتوصيل أو الاستلام بسهولة.',start:'ابدأ الطلب',note:'توصيل · استلام من الفرع · الدفع نقداً'},
+ en:{eyebrow:'Welcome to City Center',title:'Your favorites are closer than ever',body:'Choose what you love and enjoy easy delivery or pickup from your nearest branch.',start:'Get Started',note:'Delivery · Pickup · Cash payment'}
+};
+function welcomeText(key){return WELCOME_TEXT[state.lang]?.[key]||WELCOME_TEXT.en[key]||key}
+function welcomePage(){return `<main class="welcome-page">
+ <section class="welcome-visual" aria-label="${esc(welcomeText('eyebrow'))}">
+  <img class="welcome-art" src="assets/mockup/hero-food.png?v=5.6.0" alt="City Center meal">
+  <div class="welcome-shade"></div>
+  <img class="welcome-logo" src="assets/logo.png" alt="City Center">
+  <button class="welcome-language" type="button" data-action="welcome-language" aria-label="${state.lang==='ar'?'Switch to English':'التبديل إلى العربية'}">${state.lang==='ar'?'English':'العربية'}</button>
+ </section>
+ <section class="welcome-copy">
+  <div class="welcome-eyebrow">${esc(welcomeText('eyebrow'))}</div>
+  <h1>${esc(welcomeText('title'))}</h1>
+  <p>${esc(welcomeText('body'))}</p>
+ </section>
+ <footer class="welcome-actions">
+  <button class="welcome-start" type="button" data-action="get-started"><span>${esc(welcomeText('start'))}</span><span class="welcome-arrow" aria-hidden="true">→</span></button>
+  <p>${esc(welcomeText('note'))}</p>
+ </footer>
+ </main>`}
+function render(){document.documentElement.lang=state.lang;document.documentElement.dir=state.lang==='ar'?'rtl':'ltr';const app=$('#app');app.classList.toggle('welcome-active',!state.welcomeSeen);if(!state.welcomeSeen){stopHeroAutoplay();app.innerHTML=welcomePage();bind();return}if(state.loading){app.innerHTML=`<div class="startup"><img src="assets/logo.png" class="startup-logo"><div class="spinner"></div><p>${t('menuLoading')}</p></div>`;return}if(state.error){app.innerHTML=`<div class="startup"><img src="assets/logo.png" class="startup-logo"><h2>${esc(state.error)}</h2><button class="btn btn-primary" data-action="retry">Retry</button></div>`;bind();return}const view=state.view;app.innerHTML=view==='home'?homePage():view==='menu'?menuPage():view==='search'?searchPage():view==='orders'?ordersPage():view==='cart'?cartPage():view==='offers'?offersPage():homePage();renderDrawer();bind();}
 
 function openDrawer(){state.drawer=true;renderDrawer()}
 function renderDrawer(){const root=$('#overlay-root');if(!root)return;if(!state.drawer){if(!state.customizing&& !root.dataset.modal)root.innerHTML='';return}const name=state.profile?`${state.profile.firstName||''} ${state.profile.lastName||''}`.trim():t('login');const phone=state.profile?.phone||'';root.innerHTML=`<div class="drawer-backdrop" data-action="close-drawer"></div><aside class="drawer"><div class="drawer-head"><div class="avatar">${state.profile?esc((state.profile.firstName||'C')[0]):'C'}</div><div><div class="drawer-name">${esc(name||'City Center')}</div><div class="drawer-phone">${esc(phone)}</div></div></div>${!state.session?`<button class="btn btn-primary btn-block" data-action="login">${t('login')}</button>`:''}<div class="drawer-section">City Center</div><button class="drawer-item" data-view="orders"><span>🧾 ${t('orderHistory')}</span><span>›</span></button><button class="drawer-item" data-view="offers"><span>🏷️ ${t('offers')}</span><span>›</span></button><button class="drawer-item" data-action="service-location"><span>📍 ${state.service==='pickup'?t('selectBranch'):t('addresses')}</span><span>›</span></button><button class="drawer-item" data-action="toggle-lang"><span>🌐 ${t('language')}</span><span>›</span></button>${state.session?`<button class="drawer-item" data-action="logout"><span>↪ ${t('logout')}</span><span></span></button>`:''}<div style="margin-top:32px;text-align:center"><img src="assets/logo.png" style="width:190px;margin:auto;opacity:.9"></div></aside>`;bindOverlay()}
@@ -338,6 +362,8 @@ function bindHeroCarousel(){
  startHeroAutoplay();
 }
 function bind(){
+ $$('[data-action="get-started"]').forEach(el=>el.onclick=()=>{state.welcomeSeen=true;store.set('cc_welcome_seen',true);setHash('home')});
+ $$('[data-action="welcome-language"]').forEach(el=>el.onclick=()=>setLang(state.lang==='ar'?'en':'ar'));
  $$('[data-view]').forEach(el=>el.onclick=()=>{state.drawer=false;setHash(el.dataset.view)});
  $$('[data-action="drawer"]').forEach(el=>el.onclick=openDrawer);$$('[data-action="search"]').forEach(el=>el.onclick=()=>setHash('search'));$$('[data-action="back"]').forEach(el=>el.onclick=()=>history.length>1?history.back():setHash('home'));
  $$('[data-service]').forEach(el=>el.onclick=()=>{state.service=el.dataset.service;store.set('cc_service',state.service);state.quote=null;render();if((state.service==='pickup'&&!state.selectedBranchId)||(state.service==='delivery'&&!state.selectedAddressId))setTimeout(serviceLocationModal,50)});

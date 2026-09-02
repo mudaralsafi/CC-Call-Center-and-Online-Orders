@@ -46,9 +46,17 @@ assert.match(adminApi, /cc_sessions/, "Customer Admin API must reuse the existin
 assert.match(adminApi, /role\s*!==\s*"Admin"/, "Customer channel configuration must remain Admin-only");
 assert.doesNotMatch(adminApi, /mwlathgxxzhgawtxreqa/, "Admin API must never reference Live");
 
-for (const path of ["styles.css?v=5.5.0", "app.js?v=5.5.1", "assets/logo.png", "assets/mockup/hero-food.png?v=5.5.0"]) {
+for (const path of ["styles.css?v=5.6.0", "app.js?v=5.6.0", "assets/logo.png", "assets/mockup/hero-food.png?v=5.5.0"]) {
   assert.ok(`${html}\n${app}`.includes(path), `Restored app must reference ${path}`);
 }
+
+for (const welcomeMarker of [
+  "cc_welcome_seen", "welcomePage", "welcome-active", 'data-action="get-started"',
+  'data-action="welcome-language"', "assets/mockup/hero-food.png?v=5.6.0",
+]) assert.ok(combined.includes(welcomeMarker), `Welcome screen capability missing: ${welcomeMarker}`);
+assert.match(app, /if\(!state\.welcomeSeen\)[\s\S]*welcomePage\(\)/, "First-time visitors must see the welcome screen before the app");
+assert.match(app, /get-started[\s\S]*cc_welcome_seen[\s\S]*setHash\('home'\)/, "Get Started must remember completion and enter the Home page");
+assert.match(app, /sessionFromAuthRedirect[\s\S]*cc_welcome_seen/, "Authentication redirects must bypass first-visit onboarding");
 
 assert.match(app, /function homeProductLabel\(card\)[\s\S]*itemName\(card\.item\|\|card\)/, "Homepage products must display the selected product's real name");
 assert.doesNotMatch(app, /label_ar:\s*['"]|label_en:\s*['"]/, "Homepage product cards must not replace real names with fixed marketing labels");
