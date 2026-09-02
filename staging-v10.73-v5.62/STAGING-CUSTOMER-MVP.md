@@ -38,12 +38,14 @@ Read-only verification on 2026-09-02 found the Staging Supabase project healthy 
    - `city-center-customer-admin-api` — **completed, version 1**
 5. Deploy the Call Center Staging admin web files. **Completed:** current deploy `6a983d37643618a2b81460bb`.
 6. Deploy the Customer Web Staging site. **Completed:** deploy `6a983b62d8f7b89a7012cd0f`.
-7. Run a browser smoke test: bootstrap, menu, and sign-in/sign-up controls are **completed**. Authenticated quote, create-order, and tracking remain for the end-to-end test account.
-8. Place one clearly marked Staging order, verify its assigned branch in `cc_orders`, then verify it appears in the Staging branch flow.
+7. Run a browser smoke test: bootstrap, menu, sign-in/sign-up controls, authenticated quote, create-order, and customer tracking are **completed**.
+8. Place one clearly marked Staging order, verify its assigned branch in `cc_orders`, then verify it appears in the Staging branch flow. **Completed:** order `12171`, `waiting`, Naseem branch, 2,500 IQD. The order appears once in the Naseem branch projection and in no other branch projection.
 9. Complete Accept & Print on the Staging Android device when that device is available.
 
 ## Known external test dependency
 
 The final device proof requires access to a Staging Android branch device and printer. Until then, the normalized database event and branch API projection can be verified, but physical printing cannot be claimed as tested.
 
-Server-side delivery and pickup quote smoke tests passed after deployment. The authenticated browser create-order and physical Accept & Print steps still require the Staging test account/device workflow.
+Server-side delivery and pickup quote smoke tests passed after deployment. The authenticated Customer Web flow created order `12171` with one `order_created` event, a customer-owned normalized record, and successful customer tracking. No print job exists before branch acceptance, as expected. The temporary test login was disabled and its sessions were revoked after verification; the order remains for the Android Accept & Print test.
+
+Only physical Accept & Print remains. It requires the Staging Android app to be logged into the Naseem branch device and connected to its printer.
