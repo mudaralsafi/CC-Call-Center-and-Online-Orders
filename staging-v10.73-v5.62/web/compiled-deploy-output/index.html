@@ -186,17 +186,35 @@
     <div class="cc-admin-brand">
       <div class="cc-admin-logo-wrap"><img src="assets/city-center-logo.png" alt="City Center"/></div>
       <div class="cc-admin-brand-copy"><strong>Admin</strong><span>Management</span></div>
+      <button class="cc-admin-menu-toggle" id="adminSidebarToggle" type="button" aria-controls="adminNavigation" aria-expanded="true" aria-label="Collapse menu" title="Collapse menu"><span aria-hidden="true"><i></i><i></i><i></i></span></button>
     </div>
-    <nav class="admin-tabs cc-admin-nav" aria-label="Admin navigation">
-      <button class="active" data-atab="branch"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V6l8-3 8 3v15M8 10h2m4 0h2M8 14h2m4 0h2M9 21v-3h6v3"/></svg></span><span>Branches</span></button>
-      <button data-atab="areas"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-5.2 7-12A7 7 0 0 0 5 9c0 6.8 7 12 7 12Z"/><circle cx="12" cy="9" r="2.4"/></svg></span><span>Areas</span></button>
-      <button data-atab="pos"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg></span><span>Menu</span></button>
-      <button data-atab="modifiers"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6"/></svg></span><span>Modifiers</span></button>
-      <button data-atab="users"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 20c.5-4 2.3-6 5.5-6s5 2 5.5 6M16 8h5M18.5 5.5v5"/></svg></span><span>Users</span></button>
-      <button data-atab="audit"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.5M4 4v4.5h4.5M12 8v5l3 2"/></svg></span><span>Order History</span></button>
-      <button data-atab="settings"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.8-1L14.4 3h-4.8L9.3 6a7 7 0 0 0-1.8 1L5.1 6 3 9.4 5 11a7 7 0 0 0 0 2l-2 1.6L5.1 18l2.4-1a7 7 0 0 0 1.8 1l.3 3h4.8l.3-3a7 7 0 0 0 1.8-1l2.4 1 2-3.4-2-1.6a7 7 0 0 0 .1-1Z"/></svg></span><span>Settings</span></button>
+    <nav class="admin-tabs cc-admin-nav" id="adminNavigation" aria-label="Admin navigation">
+      <section class="cc-admin-nav-group cc-admin-nav-call-center" aria-labelledby="callCenterNavTitle">
+        <header class="cc-admin-nav-group-head" id="callCenterNavTitle"><span>CALL CENTER</span><strong>Call Center settings</strong></header>
+        <div class="cc-admin-nav-group-list">
+          <button class="active" data-atab="branch"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V6l8-3 8 3v15M8 10h2m4 0h2M8 14h2m4 0h2M9 21v-3h6v3"/></svg></span><span>Branches</span></button>
+          <button data-atab="areas"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-5.2 7-12A7 7 0 0 0 5 9c0 6.8 7 12 7 12Z"/><circle cx="12" cy="9" r="2.4"/></svg></span><span>Delivery Areas</span></button>
+          <button data-atab="pos"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg></span><span>Menu &amp; Prices</span></button>
+          <button data-atab="modifiers"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6"/></svg></span><span>Modifiers</span></button>
+          <button data-atab="audit"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.5M4 4v4.5h4.5M12 8v5l3 2"/></svg></span><span>History</span></button>
+          <button data-atab="settings"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.8-1L14.4 3h-4.8L9.3 6a7 7 0 0 0-1.8 1L5.1 6 3 9.4 5 11a7 7 0 0 0 0 2l-2 1.6L5.1 18l2.4-1a7 7 0 0 0 1.8 1l.3 3h4.8l.3-3a7 7 0 0 0 1.8-1l2.4 1 2-3.4-2-1.6a7 7 0 0 0 .1-1Z"/></svg></span><span>Settings</span></button>
+          <button data-atab="users"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 20c.5-4 2.3-6 5.5-6s5 2 5.5 6M16 8h5M18.5 5.5v5"/></svg></span><span>Users</span></button>
+        </div>
+      </section>
+      <section class="cc-admin-nav-group cc-admin-nav-customer" aria-labelledby="customerWebNavTitle">
+        <header class="cc-admin-nav-group-head" id="customerWebNavTitle"><span>CUSTOMER WEB</span><strong>Independent settings</strong></header>
+        <div class="cc-admin-nav-group-list">
+          <button data-atab="customer" data-customer-channel-tab="branches"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V6l8-3 8 3v15M8 10h2m4 0h2M8 14h2m4 0h2M9 21v-3h6v3"/></svg></span><span>Branches</span></button>
+          <button data-atab="customer" data-customer-channel-tab="delivery"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-5.2 7-12A7 7 0 0 0 5 9c0 6.8 7 12 7 12Z"/><circle cx="12" cy="9" r="2.4"/></svg></span><span>Delivery Areas</span></button>
+          <button data-atab="customer" data-customer-channel-tab="menu"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg></span><span>Menu &amp; Prices</span></button>
+          <button data-atab="customer" data-customer-channel-tab="modifiers"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6"/></svg></span><span>Modifiers</span></button>
+          <button data-atab="customer" data-customer-channel-tab="history"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.5M4 4v4.5h4.5M12 8v5l3 2"/></svg></span><span>History</span></button>
+          <button data-atab="customer" data-customer-channel-tab="overview"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.8-1L14.4 3h-4.8L9.3 6a7 7 0 0 0-1.8 1L5.1 6 3 9.4 5 11a7 7 0 0 0 0 2l-2 1.6L5.1 18l2.4-1a7 7 0 0 0 1.8 1l.3 3h4.8l.3-3a7 7 0 0 0 1.8-1l2.4 1 2-3.4-2-1.6a7 7 0 0 0 .1-1Z"/></svg></span><span>Settings</span></button>
+          <button data-atab="customer" data-customer-channel-tab="providers"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h11v10H3zM14 10h4l3 3v4h-7zM6 17a2 2 0 1 0 4 0M16 17a2 2 0 1 0 4 0"/></svg></span><span>Providers</span></button>
+        </div>
+      </section>
     </nav>
-    <div class="cc-admin-sidebar-foot"><span class="cc-env-dot"></span><span>LIVE</span></div>
+    <div class="cc-admin-sidebar-foot"><span class="cc-env-dot"></span><span>STAGING</span></div>
   </aside>
 
   <div class="cc-admin-workspace">
@@ -232,7 +250,7 @@
 
     <section class="hidden cc-admin-page" id="adminAreas">
       <header class="cc-admin-page-head">
-        <div><h1>Areas</h1></div>
+        <div><h1>Delivery Areas</h1></div>
         <div class="cc-page-actions">
           <details class="admin-action-menu"><summary>Import / Export</summary><div class="admin-action-menu-pop"><button id="importAreasBtn">Import Areas</button><button id="downloadAreaTemplateBtn">Download Template</button></div></details>
           <button class="cc-btn cc-btn-primary" id="newAreaBtn">+ New Area</button>
@@ -270,7 +288,7 @@
 
     <section class="hidden cc-admin-page" id="adminPos">
       <header class="cc-admin-page-head">
-        <div><h1>Menu</h1><div class="menu-draft-status no-draft" id="menuDraftStatus"></div></div>
+        <div><h1>Menu &amp; Prices</h1><div class="menu-draft-status no-draft" id="menuDraftStatus"></div></div>
         <div class="cc-page-actions admin-menu-actions">
           <details class="admin-action-menu"><summary>Import / Export</summary><div class="admin-action-menu-pop"><button id="menuImportBtn">Import Excel / CSV</button><button id="downloadLiveMenuBackupBtn">Download Backup</button></div></details>
           <details class="admin-action-menu"><summary>More</summary><div class="admin-action-menu-pop"><button id="bulkMenuManageBtn">Bulk Manage</button><button id="bulkModifierAssignBtn">Assign Modifier Groups</button><button id="manageMenuDraftBtn">Manage Draft</button><button id="manageCategoriesBtn">Manage Categories</button></div></details>
@@ -301,6 +319,14 @@
       </div>
     </section>
 
+    <section class="hidden cc-admin-page customer-channel-admin" id="adminCustomerChannel">
+      <header class="cc-admin-page-head">
+        <div><h1 id="customerChannelPageTitle">Settings</h1><p id="customerChannelPageDescription">Independent Customer Web settings.</p></div>
+        <div class="cc-page-actions"><span class="cc-channel-isolation-badge">SEPARATE FROM CALL CENTER</span><button class="cc-btn cc-btn-icon" id="customerChannelRefresh" title="Refresh">↻</button></div>
+      </header>
+      <div id="customerChannelAdminRoot"><div class="cc-channel-loading">Loading customer-web configuration…</div></div>
+    </section>
+
     <section class="hidden cc-admin-page" id="adminUsers">
       <header class="cc-admin-page-head"><div><h1>User Management</h1></div><div class="cc-page-actions"><button class="cc-btn cc-btn-icon" id="refreshUsersBtn" title="Refresh">↻</button><button class="cc-btn cc-btn-primary" id="addUserBtn">+ Add New User</button></div></header>
       <div class="user-summary cc-summary-strip"><div><b id="userCountAll">0</b><span>Total Users</span></div><div><b id="userCountActive">0</b><span>Active</span></div><div><b id="userCountDisabled">0</b><span>Disabled</span></div><div><b id="userCountAdmins">0</b><span>Admins</span></div></div>
@@ -309,7 +335,7 @@
     </section>
 
     <section class="hidden cc-admin-page" id="adminAudit">
-      <header class="cc-admin-page-head"><div><h1>Order History</h1></div></header>
+      <header class="cc-admin-page-head"><div><h1>History</h1></div></header>
       <div class="cc-filterbar cc-history-filterbar"><div class="cc-searchbox"><span>⌕</span><input id="auditSearch" placeholder="Search order number, action or details"/></div><select id="auditBranchFilter"><option value="">All Branches</option></select><select id="auditUserFilter"><option value="">All Users</option></select><input aria-label="From date" id="auditDateFrom" type="date"/><input aria-label="To date" id="auditDateTo" type="date"/><button class="cc-btn cc-btn-quiet" id="auditResetFilters" type="button">Reset</button></div>
       <div class="cc-table-surface"><div class="cc-table cc-audit-table"><div class="cc-table-head"><span>Date / Time</span><span>User</span><span>Action</span><span>Order</span><span>Details</span></div><div class="cc-table-body" id="auditLog"></div></div></div>
     </section>
@@ -571,4 +597,4 @@
 <div aria-labelledby="deviceOverviewTitle" aria-modal="true" class="modal hidden" id="deviceOverviewModal" role="dialog"><div class="modal-card dashboard-info-modal-card device-overview-modal-card"><div class="section-head"><div><h2 id="deviceOverviewTitle">Branch Device Connections</h2><p id="deviceOverviewSubtitle">Android heartbeat status for every branch.</p></div><button class="icon" id="closeDeviceOverview" type="button">×</button></div><div class="device-overview-grid" id="deviceOverviewBody"></div><div class="dashboard-info-actions"><button class="primary" id="doneDeviceOverview" type="button">Done</button></div></div></div>
 <div class="modal hidden" id="actionModal"><div class="modal-card"><div class="section-head"><h2 id="actionTitle">Order Action</h2><button class="icon" id="closeAction">×</button></div><div id="actionBody"></div></div></div>
 <div class="print-ticket" id="printTicket"></div>
-<script src="app.js?v=10.73.0-staging-2"></script><script src="modifier_groups.js?v=10.73.0-staging-2"></script><script crossorigin="anonymous" integrity="sha512-r22gChDnGvBylk90+2e/ycr3RVrDi8DIOkIGNhJlKfuyQM4tIRAI062MaV8sfjQKYVGjOBaZBOA87z+IhZE9DA==" referrerpolicy="no-referrer" src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script><script src="area_import.js?v=10.73.0-staging-2"></script><script src="menu_bulk.js?v=10.73.0-staging-2"></script><script src="i18n.js?v=10.73.0-staging-2"></script><script src="v9_features.js?v=10.73.0-staging-2"></script><script src="agent_ui_v10_57.js?v=10.73.0-staging-2"></script></body></html>
+<script src="app.js?v=10.74.0-staging"></script><script src="customer_channel_admin.js?v=10.74.0-staging"></script><script src="modifier_groups.js?v=10.74.0-staging"></script><script crossorigin="anonymous" integrity="sha512-r22gChDnGvBylk90+2e/ycr3RVrDi8DIOkIGNhJlKfuyQM4tIRAI062MaV8sfjQKYVGjOBaZBOA87z+IhZE9DA==" referrerpolicy="no-referrer" src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script><script src="area_import.js?v=10.74.0-staging"></script><script src="menu_bulk.js?v=10.74.0-staging"></script><script src="i18n.js?v=10.74.0-staging"></script><script src="v9_features.js?v=10.74.0-staging"></script><script src="agent_ui_v10_57.js?v=10.74.0-staging"></script></body></html>

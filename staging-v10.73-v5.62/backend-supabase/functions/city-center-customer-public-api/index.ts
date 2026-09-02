@@ -1,20 +1,17 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-const SECRET_KEYS = (() => { try { return JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}") } catch { return {} } })();
+const SECRET_KEYS = (() => {
+  try { return JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}"); }
+  catch { return {}; }
+})();
 const SERVICE_KEY = SECRET_KEYS.default || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const CUSTOMER_CHANNEL = "customer_web";
 const FETCH_TIMEOUT_MS = 5_000;
 const RETRY_DELAY_MS = 200;
 const REQUIRED_ARRAYS = [
-  "categories",
-  "items",
-  "modifierGroups",
-  "modifierOptions",
-  "branches",
-  "branchHours",
-  "areas",
-  "unavailable",
-  "promotions",
+  "categories", "items", "modifierGroups", "modifierOptions", "providers",
+  "branches", "branchHours", "areas", "unavailable", "promotions",
 ] as const;
 
 const cors = {
@@ -25,14 +22,15 @@ const cors = {
   "Content-Type": "application/json; charset=utf-8",
   "Cache-Control": "public, max-age=20, stale-while-revalidate=60",
 };
-const json = (data: unknown, status = 200, extraHeaders: Record<string, string> = {}) => new Response(
-  JSON.stringify(data),
-  { status, headers: { ...cors, ...extraHeaders } },
-);
+const json = (data: unknown, status = 200, extra: Record<string, string> = {}) =>
+  new Response(JSON.stringify(data), { status, headers: { ...cors, ...extra } });
 
-type BootstrapData = Record<(typeof REQUIRED_ARRAYS)[number], unknown[]>;
+type BootstrapData = Record<(typeof REQUIRED_ARRAYS)[number], unknown[]> & {
+  settings?: Record<string, unknown>;
+};
 type BootstrapPayload = BootstrapData & {
   version: number;
+  channel: string;
   generatedAt: string;
   currency: string;
   services: string[];
@@ -50,7 +48,6 @@ async function rest(path: string, init: RequestInit = {}) {
   headers.set("apikey", SERVICE_KEY);
   if (!SERVICE_KEY.startsWith("sb_secret_")) headers.set("Authorization", `Bearer ${SERVICE_KEY}`);
   if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
@@ -61,7 +58,9 @@ async function rest(path: string, init: RequestInit = {}) {
 }
 
 function validateBootstrap(value: unknown): BootstrapData {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Bootstrap RPC returned an invalid object");
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Bootstrap RPC returned an invalid object");
+  }
   const record = value as Record<string, unknown>;
   for (const key of REQUIRED_ARRAYS) {
     if (!Array.isArray(record[key])) throw new Error(`Bootstrap RPC returned an invalid ${key} collection`);
@@ -73,7 +72,10 @@ async function fetchBootstrapData() {
   let lastError: unknown = new Error("Bootstrap RPC did not run");
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const response = await rest("rpc/cc_customer_public_bootstrap_v1", { method: "POST", body: "{}" });
+      const response = await rest("rpc/cc_customer_public_bootstrap_v2", {
+        method: "POST",
+        body: JSON.stringify({ p_channel_code: CUSTOMER_CHANNEL }),
+      });
       if (!response.ok) throw new Error(`Bootstrap RPC failed (${response.status})`);
       return validateBootstrap(await response.json());
     } catch (error) {
@@ -88,12 +90,14 @@ async function loadBootstrap() {
   if (!bootstrapInFlight) {
     bootstrapInFlight = fetchBootstrapData()
       .then(data => {
+        const settings = data.settings || {};
         const payload: BootstrapPayload = {
-          version: 1,
+          version: 2,
+          channel: CUSTOMER_CHANNEL,
           generatedAt: new Date().toISOString(),
-          currency: "IQD",
-          services: ["delivery", "pickup"],
-          paymentMethods: ["cash"],
+          currency: String(settings.currency || "IQD"),
+          services: Array.isArray(settings.services) ? settings.services.map(String) : ["delivery", "pickup"],
+          paymentMethods: Array.isArray(settings.payment_methods) ? settings.payment_methods.map(String) : ["cash"],
           ...data,
         };
         lastGoodPayload = payload;
@@ -108,31 +112,23 @@ async function loadBootstrap() {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (!["GET", "POST"].includes(req.method)) return json({ error: "Method not allowed" }, 405);
-
   const parts = new URL(req.url).pathname.split("/").filter(Boolean);
   const path = parts[parts.length - 1] || "bootstrap";
   const action = path === "city-center-customer-public-api" ? "bootstrap" : path;
   if (action !== "bootstrap") return json({ error: "Not found" }, 404);
-
   try {
-    const payload = await loadBootstrap();
-    return json(payload, 200, { "X-City-Center-Cache": "fresh" });
+    return json(await loadBootstrap(), 200, { "X-City-Center-Cache": "fresh" });
   } catch (error) {
-    console.error("Customer bootstrap refresh failed", error);
+    console.error("Customer channel bootstrap refresh failed", error);
     if (lastGoodPayload) {
-      const staleAgeSeconds = Math.max(0, Math.floor((Date.now() - lastGoodAt) / 1000));
       return json(lastGoodPayload, 200, {
         "Warning": '110 - "Response is stale"',
         "X-City-Center-Cache": "stale",
-        "X-City-Center-Stale-Age": String(staleAgeSeconds),
+        "X-City-Center-Stale-Age": String(Math.max(0, Math.floor((Date.now() - lastGoodAt) / 1000))),
       });
     }
-    return json(
-      { error: "Customer menu is temporarily unavailable", retryable: true },
-      503,
-      { "Cache-Control": "no-store", "Retry-After": "2" },
-    );
+    return json({ error: "Customer menu is temporarily unavailable", retryable: true }, 503, {
+      "Cache-Control": "no-store", "Retry-After": "2",
+    });
   }
 });
-
-

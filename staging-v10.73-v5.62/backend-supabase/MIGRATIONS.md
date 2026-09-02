@@ -1,16 +1,16 @@
 # Supabase migration order
 
-Packaged migration count: **87**.
+Local migration count: **90** — the verified 87-file v10.73 Staging baseline plus 3 Customer Web migrations applied to Staging.
 
 Earliest migration identifier: `20260814081622_city_center_live_test_backend`.
 
-Latest migration identifier: `20260901152622_fix_1_order_sync_performance`.
+Latest migration identifier: `20260902145936_customer_channel_normalized_order_create`.
 
-Apply these files in exact lexical filename order to a new empty database. No migration was run while preparing this corrected package.
+Apply these files in exact lexical filename order to a new empty database. The 3 Customer Web migrations were applied only to remote Staging on 2026-09-02.
 
 ## Filename and SQL integrity
 
-All 87 files now use the migration filenames supplied by the independent audit as the actual deployed sequence. The final 15 files were renamed from their local development names without changing any SQL bytes; pre-rename and post-rename SHA-256 hashes matched. Remote migration history was not queried during this correction, so the deployed-name assertion is based on the supplied independent audit.
+The first 87 files use the migration filenames supplied by the independent audit as the actual deployed sequence. Their names and count were also verified read-only against Supabase Staging on 2026-09-02. The final 15 baseline files were renamed from their local development names without changing any SQL bytes; pre-rename and post-rename SHA-256 hashes matched. Files 88–90 are Staging-only Customer Web work; their local names match the migration identifiers assigned by Supabase Staging.
 
 ## Ordered files
 
@@ -101,3 +101,6 @@ All 87 files now use the migration filenames supplied by the independent audit a
 85. `20260901101533_align_shared_modifier_identity.sql`
 86. `20260901125252_repeatable_modifier_quantities.sql`
 87. `20260901152622_fix_1_order_sync_performance.sql`
+88. `20260902145910_customer_web_channel_config.sql`
+89. `20260902145923_customer_web_channel_fk_indexes.sql`
+90. `20260902145936_customer_channel_normalized_order_create.sql`

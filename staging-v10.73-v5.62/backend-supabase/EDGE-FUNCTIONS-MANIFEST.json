@@ -1,11 +1,13 @@
 {
-  "generated_from_local_files_only": true,
-  "cloud_contacted": false,
+  "generated_from_local_files_only": false,
+  "cloud_contacted": true,
+  "staging_deployment_verified_at": "2026-09-02",
   "corrected_package_validation_date": "2026-09-02",
   "remote_parity_claimed": false,
   "environment_scope": "staging-v10.73-v5.62",
-  "function_directory_count": 15,
-  "staging_deployment_versions_captured_locally": false,
+  "local_extension_version": "v10.74-staging-customer-mvp",
+  "function_directory_count": 16,
+  "staging_deployment_versions_captured_locally": true,
   "functions": [
     {
       "function_name": "city-center-android-ui-config",
@@ -67,17 +69,31 @@
       "local_source_path": "functions/city-center-customer-api",
       "entrypoint": "index.ts",
       "verify_jwt": true,
-      "recorded_deployed_version": null,
-      "recorded_sha256_deployment_hash": null,
+      "recorded_deployed_version": 2,
+      "recorded_sha256_deployment_hash": "8793e6fc652ede45f4fe6fee71d02ffacc0c329cd349f4e77ac058e9472e2039",
       "reference_live_bundle_record": {
         "version": 1,
         "sha256": "c68fc53b9f5b4c9e098c937c7d97badf6820ab4a7d91767798b28996c46fed73",
         "provenance": "pre-existing sanitized Live reference record; not Staging deployment evidence"
       },
-      "packaged_local_source_sha256": "be97c96603d17394ce81481a38dc7b0f50186e08751cfca5ad57ff650c62cb73",
+      "packaged_local_source_sha256": "de93839ac2ebcd7b02f83b76a9dcdd9439461109e70524c8ff606c3a11e30b8",
       "referenced_relative_dependencies": [],
       "all_referenced_local_dependencies_present": true,
       "dependency_note": "Standalone index.ts; no relative local imports detected. External imports remain declared in source."
+    },
+    {
+      "function_name": "city-center-customer-admin-api",
+      "slug": "city-center-customer-admin-api",
+      "local_source_path": "functions/city-center-customer-admin-api",
+      "entrypoint": "index.ts",
+      "verify_jwt": false,
+      "recorded_deployed_version": 1,
+      "recorded_sha256_deployment_hash": "06662e5f66e3f06011979b767def5158dfec90da43e34deb7a2f9cc6bb4d1dec",
+      "reference_live_bundle_record": null,
+      "packaged_local_source_sha256": "d344eb6043751a1543ebf268caa773b4cfe76064ddb63618194c6e73197c304b",
+      "referenced_relative_dependencies": [],
+      "all_referenced_local_dependencies_present": true,
+      "dependency_note": "Staging-only Customer Web administration function; no relative local imports detected."
     },
     {
       "function_name": "city-center-customer-public-api",
@@ -85,14 +101,14 @@
       "local_source_path": "functions/city-center-customer-public-api",
       "entrypoint": "index.ts",
       "verify_jwt": false,
-      "recorded_deployed_version": null,
-      "recorded_sha256_deployment_hash": null,
+      "recorded_deployed_version": 2,
+      "recorded_sha256_deployment_hash": "9d84558ccc8de2fd6c55720d336dac379c033a209835316ea2d7d3665a9a3582",
       "reference_live_bundle_record": {
         "version": 1,
         "sha256": "2113e4222ba7eb81263d40289b695f7cc3e1f58b6ace24a3a240571b65eab0d5",
         "provenance": "pre-existing sanitized Live reference record; not Staging deployment evidence"
       },
-      "packaged_local_source_sha256": "fe6309ab188d3724c5936f0b40400deb4b917f438edcf8598929898e2308851f",
+      "packaged_local_source_sha256": "b7a1bebfffa146472ecad4754bbc1feb6c380e1979a9100c816d88a318a853fb",
       "referenced_relative_dependencies": [],
       "all_referenced_local_dependencies_present": true,
       "dependency_note": "Standalone index.ts; no relative local imports detected. External imports remain declared in source."

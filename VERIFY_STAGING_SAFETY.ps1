@@ -31,6 +31,7 @@ if ($liveChanges.Count -gt 0) {
 
 $runtimeRoots = @(
     (Join-Path $repoRoot 'staging-v10.73-v5.62\web\editable-source'),
+    (Join-Path $repoRoot 'staging-v10.73-v5.62\customer-web'),
     (Join-Path $repoRoot 'staging-v10.73-v5.62\android\source'),
     (Join-Path $repoRoot 'staging-v10.73-v5.62\backend-supabase')
 )

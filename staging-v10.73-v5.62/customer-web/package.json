@@ -1,0 +1,10 @@
+{
+  "name": "city-center-customer-web-staging",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "npm run check",
+    "check": "node --check public/app.js && node tests/mvp.test.mjs",
+    "serve": "node scripts/serve.mjs"
+  }
+}
