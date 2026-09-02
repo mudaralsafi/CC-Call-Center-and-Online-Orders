@@ -271,25 +271,21 @@ function statusLabel(o){if(o.status==='accepted')return t('accepted');if(o.statu
 function orderCard(o){return `<article class="order-card" data-order="${o.orderNo}"><div class="order-top"><span class="order-no">#${o.orderNo}</span><span class="status-pill ${o.status}">${statusLabel(o)}</span></div><div class="order-meta"><span>${o.serviceType==='pickup'?t('pickup'):t('delivery')}</span><span>•</span><span>${esc(o.branch||'')}</span><span>•</span><strong>${fmt(o.total)}</strong></div><div class="order-meta"><span>${new Date(o.createdAt).toLocaleString(state.lang==='ar'?'ar-IQ':'en-GB')}</span></div><button class="btn btn-outline" style="margin-top:12px" data-track="${o.orderNo}">${t('track')}</button></article>`}
 function offersPage(){const promos=state.bootstrap?.promotions||[];return `${topbar(t('offers'),true)}<main class="page page-pad">${promos.length?promos.map(offerCard).join(''):`<div class="empty-state"><div class="empty-illustration">%</div><h2>${state.lang==='ar'?'لا توجد عروض حالياً':'No offers right now'}</h2></div>`}</main>${nav()}${stagingBadge()}`}
 const WELCOME_TEXT={
- ar:{eyebrow:'مرحباً بك في سيتي سنتر',title:'وجبتك المفضلة، أقرب مما تتخيّل',body:'اختر ما تحب من قائمتنا واستمتع بالتوصيل أو الاستلام بسهولة.',start:'ابدأ الطلب',note:'توصيل · استلام من الفرع · الدفع نقداً'},
- en:{eyebrow:'Welcome to City Center',title:'Your favorites are closer than ever',body:'Choose what you love and enjoy easy delivery or pickup from your nearest branch.',start:'Get Started',note:'Delivery · Pickup · Cash payment'}
+ ar:{eyebrow:'مرحباً بك في تطبيق سيتي سنتر',title:'اطلب وجبتك اليوم',accent:'واستمتع بها بطريقتك',start:'ابدأ الآن',language:'English'},
+ en:{eyebrow:'Welcome to the City Center app',title:'Order your favorites today',accent:'and enjoy them your way',start:'Get Started',language:'العربية'}
 };
 function welcomeText(key){return WELCOME_TEXT[state.lang]?.[key]||WELCOME_TEXT.en[key]||key}
 function welcomePage(){return `<main class="welcome-page">
  <section class="welcome-visual" aria-label="${esc(welcomeText('eyebrow'))}">
-  <img class="welcome-art" src="assets/mockup/hero-food.png?v=5.6.0" alt="City Center meal">
-  <div class="welcome-shade"></div>
-  <img class="welcome-logo" src="assets/logo.png" alt="City Center">
-  <button class="welcome-language" type="button" data-action="welcome-language" aria-label="${state.lang==='ar'?'Switch to English':'التبديل إلى العربية'}">${state.lang==='ar'?'English':'العربية'}</button>
+  <img class="welcome-art" src="assets/welcome-ordering-illustration.png?v=5.6.1" alt="City Center customer ordering food">
  </section>
  <section class="welcome-copy">
   <div class="welcome-eyebrow">${esc(welcomeText('eyebrow'))}</div>
-  <h1>${esc(welcomeText('title'))}</h1>
-  <p>${esc(welcomeText('body'))}</p>
+  <h1><span>${esc(welcomeText('title'))}</span><span class="welcome-title-accent">${esc(welcomeText('accent'))}</span></h1>
  </section>
  <footer class="welcome-actions">
-  <button class="welcome-start" type="button" data-action="get-started"><span>${esc(welcomeText('start'))}</span><span class="welcome-arrow" aria-hidden="true">→</span></button>
-  <p>${esc(welcomeText('note'))}</p>
+  <button class="welcome-start" type="button" data-action="get-started">${esc(welcomeText('start'))}</button>
+  <button class="welcome-language-link" type="button" data-action="welcome-language">${esc(welcomeText('language'))}</button>
  </footer>
  </main>`}
 function render(){document.documentElement.lang=state.lang;document.documentElement.dir=state.lang==='ar'?'rtl':'ltr';const app=$('#app');app.classList.toggle('welcome-active',!state.welcomeSeen);if(!state.welcomeSeen){stopHeroAutoplay();app.innerHTML=welcomePage();bind();return}if(state.loading){app.innerHTML=`<div class="startup"><img src="assets/logo.png" class="startup-logo"><div class="spinner"></div><p>${t('menuLoading')}</p></div>`;return}if(state.error){app.innerHTML=`<div class="startup"><img src="assets/logo.png" class="startup-logo"><h2>${esc(state.error)}</h2><button class="btn btn-primary" data-action="retry">Retry</button></div>`;bind();return}const view=state.view;app.innerHTML=view==='home'?homePage():view==='menu'?menuPage():view==='search'?searchPage():view==='orders'?ordersPage():view==='cart'?cartPage():view==='offers'?offersPage():homePage();renderDrawer();bind();}
