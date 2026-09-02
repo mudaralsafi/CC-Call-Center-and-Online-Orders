@@ -46,8 +46,14 @@ assert.match(adminApi, /cc_sessions/, "Customer Admin API must reuse the existin
 assert.match(adminApi, /role\s*!==\s*"Admin"/, "Customer channel configuration must remain Admin-only");
 assert.doesNotMatch(adminApi, /mwlathgxxzhgawtxreqa/, "Admin API must never reference Live");
 
-for (const path of ["styles.css?v=5.5.0", "app.js?v=5.5.0", "assets/logo.png", "assets/mockup/hero-food.png?v=5.5.0"]) {
+for (const path of ["styles.css?v=5.5.0", "app.js?v=5.5.1", "assets/logo.png", "assets/mockup/hero-food.png?v=5.5.0"]) {
   assert.ok(`${html}\n${app}`.includes(path), `Restored app must reference ${path}`);
+}
+
+assert.match(app, /function homeProductLabel\(card\)[\s\S]*itemName\(card\.item\|\|card\)/, "Homepage products must display the selected product's real name");
+assert.doesNotMatch(app, /label_ar:\s*['"]|label_en:\s*['"]/, "Homepage product cards must not replace real names with fixed marketing labels");
+for (const matcher of ["بركر.*دجاج", "شاورما.*دجاج", "كنتاكي.*(10|١٠).*قطع", "بيف.*بركر"]) {
+  assert.ok(app.includes(matcher), `Homepage product matching must support the Arabic Staging catalog: ${matcher}`);
 }
 
 for (const originalDesignMarker of [

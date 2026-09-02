@@ -136,21 +136,26 @@ function preferredHomeCategories(){
  }
  return result.slice(0,10);
 }
-function pickHomeItem(rx,fallbackIndex){
+function pickHomeItem(patterns,fallbackIndex,excluded=new Set()){
  const items=state.bootstrap?.items||[];
- return items.find(i=>rx.test(`${i.name_en||''} ${i.name_ar||''} ${i.description_en||''} ${i.description_ar||''}`))||items[fallbackIndex]||items[0]||null;
+ const list=Array.isArray(patterns)?patterns:[patterns];
+ const text=i=>`${i.name_en||''} ${i.name_ar||''} ${i.description_en||''} ${i.description_ar||''}`;
+ for(const rx of list){const match=items.find(i=>!excluded.has(i.id)&&rx.test(text(i)));if(match)return match}
+ const fallback=items[fallbackIndex];
+ return (fallback&&!excluded.has(fallback.id)?fallback:null)||items.find(i=>!excluded.has(i.id))||null;
 }
 function preferredHomeProducts(){
+ const used=new Set();
+ const card=(patterns,fallbackIndex,key,img)=>{const item=pickHomeItem(patterns,fallbackIndex,used);if(item)used.add(item.id);return{item,key,img}};
  return [
-  {item:pickHomeItem(/chicken.*burger|burger.*chicken/i,0),key:'chicken-burger',label_ar:'برجر دجاج حار',label_en:'Spicy Chicken Burger',img:'product-chicken-burger.png'},
-  {item:pickHomeItem(/twister|wrap|shawarma/i,1),key:'twister',label_ar:'تويستر دجاج',label_en:'Chicken Twister',img:'product-twister.png'},
-  {item:pickHomeItem(/8.*pc|bucket|fried chicken|pieces/i,2),key:'bucket',label_ar:'وجبة 8 قطع دجاج',label_en:'8 Pc Chicken Meal',img:'product-bucket.png'},
-  {item:pickHomeItem(/beef.*burger|burger/i,3),key:'beef-burger',label_ar:'سوبر برجر',label_en:'Super Burger',img:'product-beef-burger.png'}
+  card([/chicken.*burger|burger.*chicken/i,/بركر.*دجاج|دجاج.*بركر/i],0,'chicken-burger','product-chicken-burger.png'),
+  card([/chicken.*twister|twister.*chicken/i,/تويستر.*دجاج|دجاج.*تويستر/i,/ساندويش.*شاورما.*دجاج|شاورما.*دجاج/i,/shawarma|wrap/i],1,'twister','product-twister.png'),
+  card([/10.*pc.*chicken|chicken.*10.*pc|bucket/i,/كنتاكي.*(10|١٠).*قطع|(10|١٠).*قطع.*كنتاكي/i,/كنتاكي.*قطع|قطع.*كنتاكي/i],2,'bucket','product-bucket.png'),
+  card([/beef.*burger|burger.*beef/i,/بيف.*بركر|بركر.*بيف/i],3,'beef-burger','product-beef-burger.png')
  ].filter(x=>x.item);
 }
 function homeProductLabel(card){
- if(!card) return '';
- return state.lang==='ar'?card.label_ar:card.label_en;
+ return card?itemName(card.item||card):'';
 }
 function homeProductImage(card){return card?.img||'product-chicken-burger.png'}
 function homeOfferCard(p,slot){
