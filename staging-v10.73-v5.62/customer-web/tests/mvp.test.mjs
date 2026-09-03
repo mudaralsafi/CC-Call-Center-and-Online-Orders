@@ -47,7 +47,7 @@ assert.match(adminApi, /cc_sessions/, "Customer Admin API must reuse the existin
 assert.match(adminApi, /role\s*!==\s*"Admin"/, "Customer channel configuration must remain Admin-only");
 assert.doesNotMatch(adminApi, /mwlathgxxzhgawtxreqa/, "Admin API must never reference Live");
 
-for (const path of ["styles.css?v=5.9.1", "app.js?v=5.9.1", "assets/logo.png"]) {
+for (const path of ["styles.css?v=5.9.2", "app.js?v=5.9.2", "assets/logo.png"]) {
   assert.ok(`${html}\n${app}`.includes(path), `Restored app must reference ${path}`);
 }
 
@@ -67,9 +67,10 @@ for (const originalDesignMarker of [
   "kfc-home-fixed", "kfc-home-header", "kfc-service-strip", "kfc-exclusive-scroll", "kfc-category-grid", "kfc-bottom-nav",
 ]) assert.ok(app.includes(originalDesignMarker), `Original design marker missing: ${originalDesignMarker}`);
 
-for (const asset of ["service-delivery.png", "service-car-delivery.png", "service-pickup.png", "service-dine-in.png", "service-car-hop.png"]) {
+for (const asset of ["service-delivery.png", "service-car-delivery.png", "service-pickup.png"]) {
   assert.equal(existsSync(resolve(root, "public", "assets", "mockup", asset)), true, `Homepage service artwork must include ${asset}`);
 }
+assert.doesNotMatch(app, /service-dine-in|service-car-hop|في المطعم|من السيارة|Dine in|Car hop/, "Removed service modes must not appear on the customer homepage");
 
 assert.match(app, /kfc-home-nav[\s\S]*data-view=\"\$\{x\.view\}\"/, "The raised center navigation control must link to Home");
 assert.match(app, /\{view:'home',[\s\S]*center:true\}/, "Home must remain the center navigation action");

@@ -362,7 +362,7 @@ html,body{background:#fff}.app-shell{background:#fff}.exact-home{background:#fff
 
 .kfc-service-strip{max-width:600px;margin:0 auto;background:#fff;padding:11px 13px 15px;display:flex;direction:rtl;gap:8px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid #e3e8eb}
 .kfc-service-strip::-webkit-scrollbar,.kfc-exclusive-scroll::-webkit-scrollbar,.kfc-best-scroll::-webkit-scrollbar,.kfc-deal-scroll::-webkit-scrollbar{display:none}
-.kfc-service-card{position:relative;flex:0 0 calc((100% - 32px)/5);min-width:62px;height:91px;border:1.2px solid #a9bac5;border-radius:17px;background:#fff;color:#7a838c;padding:45px 3px 7px;display:flex;align-items:center;justify-content:flex-end;flex-direction:column;gap:3px;font-size:11px;line-height:1.05;white-space:nowrap}
+.kfc-service-card{position:relative;flex:0 0 calc((100% - 16px)/3);min-width:62px;height:91px;border:1.2px solid #a9bac5;border-radius:17px;background:#fff;color:#7a838c;padding:45px 3px 7px;display:flex;align-items:center;justify-content:flex-end;flex-direction:column;gap:3px;font-size:11px;line-height:1.05;white-space:nowrap}
 .kfc-service-card.active{background:linear-gradient(155deg,#fa0f2c,#c60c28);border-color:#aa0920;color:#fff;box-shadow:0 9px 13px rgba(111,9,25,.26)}
 .kfc-service-art{position:absolute;top:-10px;left:50%;transform:translateX(-50%);width:62px;height:57px;display:grid;place-items:center;font-size:38px;filter:drop-shadow(0 5px 4px rgba(0,0,0,.12))}
 
@@ -461,7 +461,7 @@ html,body{background:#fff}.app-shell{background:#fff}.exact-home{background:#fff
 
 @media(max-width:390px){
  .kfc-home-header{min-height:82px;padding-inline:12px}.kfc-head-actions{gap:7px}.kfc-address-copy{max-width:225px}.kfc-address-copy small{font-size:11px}
- .kfc-service-strip{padding-inline:8px;gap:5px}.kfc-service-card{flex-basis:calc((100% - 20px)/5);min-width:0;height:82px;border-radius:14px;font-size:9.5px}.kfc-service-art{font-size:31px;width:51px}
+ .kfc-service-strip{padding-inline:8px;gap:5px}.kfc-service-card{flex-basis:calc((100% - 10px)/3);min-width:0;height:82px;border-radius:14px;font-size:9.5px}.kfc-service-art{font-size:31px;width:51px}
  .kfc-home-section{padding-inline:12px}.kfc-section-title h2{font-size:18px}.kfc-section-head>button{font-size:12px}
  .kfc-exclusive-scroll,.kfc-best-scroll,.kfc-deal-scroll{margin-inline:-12px;padding-inline:12px}.kfc-category-grid{gap:7px}.kfc-category-card{border-radius:14px;padding:10px 7px}
  .kfc-loyalty-banner,.kfc-wide-banner{width:calc(100% - 24px);margin-inline:12px;border-radius:15px}
@@ -485,7 +485,7 @@ html,body{background:#fff}.app-shell{background:#fff}.exact-home{background:#fff
 .kfc-change{min-height:22px;border-radius:4px;padding:4px 7px;background:#199de5;font-size:11px}
 
 .kfc-service-strip{height:108px;padding:10px 11px 12px;gap:7px;align-items:flex-end;background:#fff}
-.kfc-service-card{flex:0 0 calc((100% - 28px)/5);min-width:0;height:81px;padding:52px 2px 7px;border:1.15px solid #a9b9c4;border-radius:15px;color:#818a94;font-size:9.5px;line-height:1.05;overflow:visible}
+.kfc-service-card{flex:0 0 calc((100% - 14px)/3);min-width:0;height:81px;padding:52px 2px 7px;border:1.15px solid #a9b9c4;border-radius:15px;color:#818a94;font-size:9.5px;line-height:1.05;overflow:visible}
 .kfc-service-card>span:last-child{position:relative;z-index:2;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .kfc-service-card.active{border-color:#ae0b24;background:linear-gradient(145deg,#f41a37 0,#d7092a 68%,#be0622 100%);box-shadow:0 7px 12px rgba(122,4,28,.27);color:#fff}
 .kfc-service-art{top:-13px;width:76px;height:69px;font-size:0;filter:none;overflow:visible;pointer-events:none}
@@ -589,7 +589,7 @@ html,body{background:#fff}.app-shell{background:#fff}.exact-home{background:#fff
 
 @media(max-width:350px){
  .kfc-home-header{padding-inline:10px}.kfc-head-actions{gap:5px}.kfc-address-copy{max-width:205px}
- .kfc-service-strip{gap:4px;padding-inline:7px}.kfc-service-card{flex-basis:calc((100% - 16px)/5);font-size:8.3px;border-radius:13px}
+ .kfc-service-strip{gap:4px;padding-inline:7px}.kfc-service-card{flex-basis:calc((100% - 8px)/3);font-size:8.3px;border-radius:13px}
  .kfc-service-art{width:65px}.kfc-service-card:nth-child(2) .kfc-service-art{width:70px}.kfc-service-card:nth-child(5) .kfc-service-art{width:69px}
  .kfc-home-section{padding-inline:10px}.kfc-exclusive-scroll,.kfc-best-scroll,.kfc-deal-scroll{margin-inline:-10px;padding-inline:10px}
  .kfc-loyalty-banner,.kfc-wide-banner{width:calc(100% - 20px);margin-inline:10px}
