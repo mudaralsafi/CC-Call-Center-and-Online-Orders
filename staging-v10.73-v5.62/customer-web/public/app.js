@@ -37,6 +37,9 @@ const t=k=>T[state.lang]?.[k]||T.en[k]||k;
 let heroIndex=0;
 let heroTimer=null;
 const HERO_AUTOPLAY_MS=4200;
+const APP_STARTED_AT=Date.now();
+const SPLASH_MIN_MS=1200;
+const minimumSplash=()=>new Promise(resolve=>setTimeout(resolve,Math.max(0,SPLASH_MIN_MS-(Date.now()-APP_STARTED_AT))));
 function setLang(l){state.lang=l;store.set('cc_lang',l);document.documentElement.lang=l;document.documentElement.dir=l==='ar'?'rtl':'ltr';render();}
 function toast(msg,type=''){const root=$('#toast-root');if(!root)return;const el=document.createElement('div');el.className=`toast ${type}`;el.textContent=msg;root.appendChild(el);setTimeout(()=>el.remove(),3500)}
 function setHash(v){state.view=v;location.hash=v;render();}
@@ -240,48 +243,49 @@ function kfcHomeHeader(){
 }
 function kfcServiceStrip(){
  const modes=[
-  {key:'delivery',label:state.lang==='ar'?'التوصيل':'Delivery',art:'🛵'},
-  {key:'car-delivery',label:state.lang==='ar'?'توصيل للسيارة':'Car delivery',art:'🚗'},
-  {key:'pickup',label:state.lang==='ar'?'الاستلام':'Pickup',art:'🥡'},
-  {key:'dine-in',label:state.lang==='ar'?'في المطعم':'Dine in',art:'🍽️'},
-  {key:'car-hop',label:state.lang==='ar'?'من السيارة':'Car hop',art:'🚙'}
+  {key:'delivery',label:state.lang==='ar'?'التوصيل':'Delivery',art:'service-delivery.png'},
+  {key:'car-delivery',label:state.lang==='ar'?'توصيل للسيارة':'Car delivery',art:'service-car-delivery.png'},
+  {key:'pickup',label:state.lang==='ar'?'الاستلام':'Pickup',art:'service-pickup.png'},
+  {key:'dine-in',label:state.lang==='ar'?'في المطعم':'Dine in',art:'service-dine-in.png'},
+  {key:'car-hop',label:state.lang==='ar'?'من السيارة':'Car hop',art:'service-car-hop.png'}
  ];
- return `<div class="kfc-service-strip">${modes.map(m=>`<button class="kfc-service-card ${state.service===m.key?'active':''}" ${m.key==='delivery'||m.key==='pickup'?`data-service="${m.key}"`:`data-action="service-coming-soon"`}><span class="kfc-service-art" aria-hidden="true">${m.art}</span><span>${m.label}</span></button>`).join('')}</div>`;
+ return `<div class="kfc-service-strip">${modes.map(m=>`<button class="kfc-service-card ${state.service===m.key?'active':''}" ${m.key==='delivery'||m.key==='pickup'?`data-service="${m.key}"`:`data-action="service-coming-soon"`}><span class="kfc-service-art" aria-hidden="true"><img src="assets/mockup/${m.art}?v=5.9.0" alt=""></span><span>${m.label}</span></button>`).join('')}</div>`;
 }
-function kfcSectionHead(title,emoji,view='menu'){
- return `<div class="kfc-section-head"><div class="kfc-section-title"><span>${emoji}</span><div><h2>${title}</h2><i></i></div></div><button data-view="${view}">↩ ${t('viewAll')}</button></div>`;
+function kfcSectionHead(title,emoji,view='menu',showAll=true){
+ return `<div class="kfc-section-head"><div class="kfc-section-title"><span>${emoji}</span><div><h2>${title}</h2><i></i></div></div>${showAll?`<button data-view="${view}"><span aria-hidden="true">↩</span> ${t('viewAll')}</button>`:''}</div>`;
 }
 function kfcExclusiveCard(p,slot){
  const fallback=slot===0?{code:'FAMILY15',discount_value:15}:{code:'STAGING20',discount_value:20};
  const x=p||fallback;const title=slot===0?(state.lang==='ar'?'عرض سيتي سنتر الحصري':'City Center Exclusive'):(state.lang==='ar'?'وجبتك المفضلة بسعر أفضل':'Your favourite meal for less');
  const kicker=state.lang==='ar'?`${Number(x.discount_value||fallback.discount_value)}% خصم`:`${Number(x.discount_value||fallback.discount_value)}% OFF`;
- return `<button class="kfc-exclusive-card kfc-exclusive-${slot+1}" ${p?`data-promo="${esc(x.code||'')}"`:'data-view="offers"'}><img src="assets/mockup/hero-food.png?v=5.7.0" alt=""><span class="kfc-exclusive-shade"></span><span class="kfc-exclusive-copy"><strong>${title}</strong><b>${kicker}</b><small>${state.lang==='ar'?'لفترة محدودة':'Limited time only'}</small></span></button>`;
+ const art=slot===0?['cutout-twister.png','cutout-chicken-burger.png']:['cutout-bucket.png','cutout-beef-burger.png'];
+ return `<button class="kfc-exclusive-card kfc-exclusive-${slot+1}" ${p?`data-promo="${esc(x.code||'')}"`:'data-view="offers"'}><span class="kfc-exclusive-art"><img src="assets/mockup/${art[0]}?v=5.9.0" alt=""><img src="assets/mockup/${art[1]}?v=5.9.0" alt=""></span><span class="kfc-exclusive-copy"><em>${state.lang==='ar'?'عرض جديد':'NEW OFFER'}</em><strong>${title}</strong><b>${kicker}</b><small>${state.lang==='ar'?'لفترة محدودة':'Limited time only'}</small></span></button>`;
 }
 function kfcCategoryCard(c,index){
  const image=['cutout-chicken-burger.png','cutout-twister.png','cutout-bucket.png','cutout-beef-burger.png','cutout-chicken-burger.png','cutout-bucket.png'][index%6];
- return `<button class="kfc-category-card kfc-category-${index+1}" data-category="${c.id||''}" ${c.id?'':'disabled'}><strong>${esc(homeCategoryLabel(c))}</strong><img src="assets/mockup/${image}?v=5.7.0" alt=""></button>`;
+ return `<button class="kfc-category-card kfc-category-${index+1}" data-category="${c.id||''}" ${c.id?'':'disabled'}><strong>${esc(homeCategoryLabel(c))}</strong><img src="assets/mockup/${image}?v=5.9.0" alt=""></button>`;
 }
 function kfcBestCard(card,index){
  const item=card.item;const unavailable=isItemUnavailable(item);
- return `<article class="kfc-best-card kfc-best-${index%2?'dark':'red'}"><span class="kfc-best-ribbon">★ ${state.lang==='ar'?'الأفضل مبيعاً':'BESTSELLER'}</span><img src="assets/mockup/${homeProductImage(card)}?v=5.7.0" alt=""><div class="kfc-best-copy"><small>${fmt(item.price)}</small><strong>${esc(itemName(item))}</strong></div><button class="kfc-best-add" data-add="${item.id}" ${unavailable?'disabled':''} aria-label="${t('add')}">←</button></article>`;
+ return `<article class="kfc-best-card kfc-best-${index%2?'dark':'red'}"><span class="kfc-best-ribbon"><b>★</b>${state.lang==='ar'?'الأفضل مبيعاً':'BESTSELLER'}</span><span class="kfc-best-price">${fmt(item.price)}</span><img src="assets/mockup/${homeProductImage(card)}?v=5.9.0" alt=""><div class="kfc-best-copy"><strong>${esc(itemName(item))}</strong></div><button class="kfc-best-add" data-add="${item.id}" ${unavailable?'disabled':''} aria-label="${t('add')}">←</button></article>`;
 }
 function kfcDealCard(card,index){
  const item=card.item;const unavailable=isItemUnavailable(item);
- return `<article class="kfc-deal-card"><img src="assets/mockup/${homeProductImage(card)}?v=5.7.0" alt=""><div><h3>${esc(itemName(item))}</h3><p>${esc(itemDesc(item)||`${state.lang==='ar'?'وجبة سيتي سنتر المميزة':'A City Center favourite meal'}`)}</p><div class="kfc-deal-bottom"><button data-add="${item.id}" ${unavailable?'disabled':''}>${t('offers')}</button><strong>${fmt(item.price)}</strong></div></div></article>`;
+ return `<article class="kfc-deal-card"><img src="assets/mockup/${homeProductImage(card)}?v=5.9.0" alt=""><div><h3>${esc(itemName(item))}</h3><p>${esc(itemDesc(item)||`${state.lang==='ar'?'وجبة سيتي سنتر المميزة':'A City Center favourite meal'}`)}</p><div class="kfc-deal-bottom"><button data-add="${item.id}" ${unavailable?'disabled':''}>${t('offers')}</button><strong>${fmt(item.price)}</strong></div></div></article>`;
 }
 function homePage(){
  const promos=state.bootstrap?.promotions||[];
  const cats=preferredHomeCategories().slice(0,6);
  const best=preferredHomeProducts();
  const deals=[...best,...best].slice(0,4);
- return `${kfcHomeHeader()}${kfcServiceStrip()}<main class="page kfc-home-page">
-  <section class="kfc-home-section kfc-exclusive-section">${kfcSectionHead(state.lang==='ar'?'عروض حصرية':'Exclusive offers','🍟','offers')}<div class="kfc-exclusive-scroll">${[promos[0]||null,promos[1]||null].map(kfcExclusiveCard).join('')}</div></section>
+ return `<div class="kfc-home-fixed">${kfcHomeHeader()}${kfcServiceStrip()}</div><main class="page kfc-home-page">
+  <section class="kfc-home-section kfc-exclusive-section">${kfcSectionHead(state.lang==='ar'?'عروض حصرية':'Exclusive offers','🍟','offers',false)}<div class="kfc-exclusive-scroll">${[promos[0]||null,promos[1]||null].map(kfcExclusiveCard).join('')}</div></section>
   <section class="kfc-home-section kfc-menu-section">${kfcSectionHead(t('explore'),'🍗','menu')}<div class="kfc-category-grid">${cats.map(kfcCategoryCard).join('')}</div></section>
-  <button class="kfc-loyalty-banner" data-view="offers"><img src="assets/mockup/cutout-bucket.png?v=5.7.0" alt=""><span><img src="assets/logo.png" alt="City Center"><strong>${state.lang==='ar'?'انضم الآن واحصل على مكافآت مع كل طلب':'Join now and earn rewards with every order'}</strong><b>${state.lang==='ar'?'ابدأ الآن':'Get started'} ←</b></span></button>
-  <section class="kfc-home-section">${kfcSectionHead(state.lang==='ar'?'أفضل المبيعات':'Bestsellers','🌟','menu')}<div class="kfc-best-scroll">${best.map(kfcBestCard).join('')}</div></section>
+  <button class="kfc-loyalty-banner" data-view="offers"><img src="assets/mockup/cutout-bucket.png?v=5.9.0" alt=""><span><img src="assets/logo.png" alt="City Center"><strong>${state.lang==='ar'?'انضم الآن واحصل على مكافآت مع كل طلب':'Join now and earn rewards with every order'}</strong><b>${state.lang==='ar'?'ابدأ الآن':'Get started'} <i aria-hidden="true">←</i></b></span></button>
+  <section class="kfc-home-section">${kfcSectionHead(state.lang==='ar'?'أفضل المبيعات':'Bestsellers','🌟','menu',false)}<div class="kfc-best-scroll">${best.map(kfcBestCard).join('')}</div></section>
   <section class="kfc-home-section">${kfcSectionHead(state.lang==='ar'?'أفضل العروض':'Best offers','🪄','offers')}<div class="kfc-deal-scroll">${deals.map(kfcDealCard).join('')}</div></section>
-  <button class="kfc-wide-banner kfc-favourites-banner" data-view="menu"><img src="assets/mockup/cutout-bucket.png?v=5.7.0" alt=""><span><strong>${state.lang==='ar'?'المفضلات':'Favourites'}</strong><small>${state.lang==='ar'?'اطلب من قائمة أصنافك المفضلة':'Order from your favourite items'}</small><b>${state.lang==='ar'?'اطلب الآن':'Order now'}</b></span></button>
-  <button class="kfc-wide-banner kfc-pickup-banner" data-service="pickup"><img src="assets/mockup/cutout-bucket.png?v=5.7.0" alt=""><span><strong>${state.lang==='ar'?'الاستلام من المطعم':'Pick up from restaurant'}</strong><small>${state.lang==='ar'?'اطلب أونلاين وتجاوز الطابور':'Order online and skip the queue'}</small><b>${state.lang==='ar'?'اطلب الآن':'Order now'}</b></span></button>
+  <button class="kfc-wide-banner kfc-favourites-banner" data-view="menu"><img src="assets/mockup/cutout-bucket.png?v=5.9.0" alt=""><span><strong>${state.lang==='ar'?'المفضلات':'Favourites'}</strong><small>${state.lang==='ar'?'اطلب من قائمة أصنافك المفضلة':'Order from your favourite items'}</small><b>${state.lang==='ar'?'اطلب الآن':'Order now'}</b></span></button>
+  <button class="kfc-wide-banner kfc-pickup-banner" data-service="pickup"><img src="assets/mockup/cutout-bucket.png?v=5.9.0" alt=""><span><strong>${state.lang==='ar'?'الاستلام من المطعم':'Pick up from restaurant'}</strong><small>${state.lang==='ar'?'اطلب أونلاين وتجاوز الطابور':'Order online and skip the queue'}</small><b>${state.lang==='ar'?'اطلب الآن':'Order now'}</b></span></button>
   <footer class="kfc-brand-footer"><img src="assets/logo.png" alt="City Center"><p>${state.lang==='ar'?'طعم تحبه · جودة تثق بها':'The taste you love · quality you trust'}</p></footer>
   <div class="kfc-page-end"></div>
  </main>${cartSticky()}${nav()}`;
@@ -334,7 +338,7 @@ function welcomePage(){return `<main class="welcome-page">
   <button class="welcome-language-link" type="button" data-action="welcome-language">${esc(welcomeText('language'))}</button>
  </footer>
  </main>`}
-function render(){document.documentElement.lang=state.lang;document.documentElement.dir=state.lang==='ar'?'rtl':'ltr';const app=$('#app');app.classList.toggle('welcome-active',!state.welcomeSeen);if(!state.welcomeSeen){stopHeroAutoplay();app.innerHTML=welcomePage();bind();return}if(state.loading){app.innerHTML=`<div class="startup"><img src="assets/logo.png" class="startup-logo"><div class="spinner"></div><p>${t('menuLoading')}</p></div>`;return}if(state.error){app.innerHTML=`<div class="startup"><img src="assets/logo.png" class="startup-logo"><h2>${esc(state.error)}</h2><button class="btn btn-primary" data-action="retry">Retry</button></div>`;bind();return}const view=state.view;app.innerHTML=view==='home'?homePage():view==='menu'?menuPage():view==='search'?searchPage():view==='orders'?ordersPage():view==='cart'?cartPage():view==='offers'?offersPage():homePage();renderDrawer();bind();}
+function render(){document.documentElement.lang=state.lang;document.documentElement.dir=state.lang==='ar'?'rtl':'ltr';const app=$('#app');app.classList.remove('welcome-active');if(state.loading){stopHeroAutoplay();app.innerHTML=`<div class="startup splash-page"><img src="assets/logo.png" class="splash-logo" alt="City Center"></div>`;return}if(state.error){app.innerHTML=`<div class="startup"><img src="assets/logo.png" class="startup-logo"><h2>${esc(state.error)}</h2><button class="btn btn-primary" data-action="retry">Retry</button></div>`;bind();return}const view=state.view;app.innerHTML=view==='home'?homePage():view==='menu'?menuPage():view==='search'?searchPage():view==='orders'?ordersPage():view==='cart'?cartPage():view==='offers'?offersPage():homePage();renderDrawer();bind();}
 
 function openDrawer(){state.drawer=true;renderDrawer()}
 function renderDrawer(){const root=$('#overlay-root');if(!root)return;if(!state.drawer){if(!state.customizing&& !root.dataset.modal)root.innerHTML='';return}const name=state.profile?`${state.profile.firstName||''} ${state.profile.lastName||''}`.trim():t('login');const phone=state.profile?.phone||'';root.innerHTML=`<div class="drawer-backdrop" data-action="close-drawer"></div><aside class="drawer"><div class="drawer-head"><div class="avatar">${state.profile?esc((state.profile.firstName||'C')[0]):'C'}</div><div><div class="drawer-name">${esc(name||'City Center')}</div><div class="drawer-phone">${esc(phone)}</div></div></div>${!state.session?`<button class="btn btn-primary btn-block" data-action="login">${t('login')}</button>`:''}<div class="drawer-section">City Center</div><button class="drawer-item" data-view="orders"><span>🧾 ${t('orderHistory')}</span><span>›</span></button><button class="drawer-item" data-view="offers"><span>🏷️ ${t('offers')}</span><span>›</span></button><button class="drawer-item" data-action="service-location"><span>📍 ${state.service==='pickup'?t('selectBranch'):t('addresses')}</span><span>›</span></button><button class="drawer-item" data-action="toggle-lang"><span>🌐 ${t('language')}</span><span>›</span></button>${state.session?`<button class="drawer-item" data-action="logout"><span>↪ ${t('logout')}</span><span></span></button>`:''}<div style="margin-top:32px;text-align:center"><img src="assets/logo.png" style="width:190px;margin:auto;opacity:.9"></div></aside>`;bindOverlay()}
@@ -438,6 +442,6 @@ function bindOverlay(){
 
 window.addEventListener('hashchange',()=>{state.view=(location.hash||'#home').slice(1);if(state.view==='orders'&&state.session)loadOrders().then(render);else render()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopHeroAutoplay();else if(state.view==='home')startHeroAutoplay()});
-async function init(){state.loading=true;state.error='';render();try{state.bootstrap=await apiPublic();if(!state.activeCategory)state.activeCategory=state.bootstrap.categories?.[0]?.id||null;if(state.session)await loadProfile();if(state.profile)await loadOrders();state.loading=false;render();if(redirectSession&&(!state.profile?.firstName||!state.profile?.lastName||!state.profile?.phone))setTimeout(profileModal,50)}catch(e){console.error(e);state.loading=false;state.error=e.message||'Could not load';render()}}
+async function init(){state.loading=true;state.error='';render();try{state.bootstrap=await apiPublic();if(!state.activeCategory)state.activeCategory=state.bootstrap.categories?.[0]?.id||null;if(state.session)await loadProfile();if(state.profile)await loadOrders();await minimumSplash();state.loading=false;render();if(redirectSession&&(!state.profile?.firstName||!state.profile?.lastName||!state.profile?.phone))setTimeout(profileModal,50)}catch(e){console.error(e);await minimumSplash();state.loading=false;state.error=e.message||'Could not load';render()}}
 init();
 })();
