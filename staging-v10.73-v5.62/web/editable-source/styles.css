@@ -46,6 +46,11 @@
 /* Customer Web image-only homepage card manager. */
 #adminCustomerChannel .cc-home-card-notice{display:flex;flex-direction:column;gap:4px;margin:4px 0 16px;padding:13px 15px;border:1px solid #b9dfc8;border-radius:10px;background:#eef9f2;color:#17643a}
 #adminCustomerChannel .cc-home-card-notice span{font-size:12px;line-height:1.5;color:#35614a}
+#adminCustomerChannel .cc-home-card-size-guide{display:grid;grid-template-columns:repeat(4,minmax(150px,1fr));gap:8px;margin:0 0 14px}
+#adminCustomerChannel .cc-home-card-size-guide>div{display:flex;flex-direction:column;gap:3px;padding:10px 12px;border:1px solid #dfe3e8;border-radius:9px;background:#fff}
+#adminCustomerChannel .cc-home-card-size-guide .cc-home-card-size-title{grid-column:1/-1;background:#f7f8fa}
+#adminCustomerChannel .cc-home-card-size-guide span{font-size:12px;color:#303846}
+#adminCustomerChannel .cc-home-card-size-guide small{font-size:10px;color:#77808e}
 #adminCustomerChannel .cc-home-card-create{display:grid;grid-template-columns:180px minmax(150px,1fr) minmax(190px,1fr) minmax(210px,1.2fr) auto;gap:8px;align-items:center}
 #adminCustomerChannel .cc-home-card-help{margin:8px 0 16px;font-size:12px}
 #adminCustomerChannel .cc-home-card-grid{display:grid;gap:13px}
@@ -53,6 +58,7 @@
 #adminCustomerChannel .cc-home-card-preview{position:relative;min-height:128px;border-radius:10px;overflow:hidden;background:#e8ebef;display:grid;place-items:center}
 #adminCustomerChannel .cc-home-card-preview img{display:block;width:100%;height:160px;object-fit:contain;background:#fff}
 #adminCustomerChannel .cc-home-card-preview span{position:absolute;left:7px;bottom:7px;padding:4px 7px;border-radius:6px;background:rgba(11,17,29,.82);color:#fff;font-size:10px;font-weight:800}
+#adminCustomerChannel .cc-home-card-preview span small{display:block;margin-top:2px;color:#dce2ea;font-size:9px;font-weight:700}
 #adminCustomerChannel .cc-home-card-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px}
 #adminCustomerChannel .cc-home-card-fields label{margin:0;text-transform:none;letter-spacing:0}
 #adminCustomerChannel .cc-home-card-fields label input,#adminCustomerChannel .cc-home-card-fields label select{margin-top:5px}
@@ -61,12 +67,14 @@
 #adminCustomerChannel .cc-home-card-actions input[type="file"]{font-size:11px;padding:7px}
 
 @media(max-width:1200px){
+  #adminCustomerChannel .cc-home-card-size-guide{grid-template-columns:repeat(2,minmax(150px,1fr))}
   #adminCustomerChannel .cc-home-card-create{grid-template-columns:repeat(2,minmax(0,1fr))}
   #adminCustomerChannel .cc-home-card-create .cc-btn{grid-column:1/-1}
   #adminCustomerChannel .cc-home-card-row{grid-template-columns:180px minmax(0,1fr)}
   #adminCustomerChannel .cc-home-card-actions{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center}
 }
 @media(max-width:720px){
+  #adminCustomerChannel .cc-home-card-size-guide{grid-template-columns:1fr}
   #adminCustomerChannel .cc-home-card-create,#adminCustomerChannel .cc-home-card-row,#adminCustomerChannel .cc-home-card-fields,#adminCustomerChannel .cc-home-card-actions{grid-template-columns:1fr}
   #adminCustomerChannel .cc-home-card-preview img{height:190px}
 }

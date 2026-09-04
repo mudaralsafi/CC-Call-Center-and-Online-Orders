@@ -14,6 +14,8 @@ const combined = `${html}\n${css}\n${admin}\n${publicApi}\n${adminApi}\n${migrat
 
 for (const marker of [
   'Homepage Cards', 'Image-only Cards', 'Put all visible text inside the artwork.',
+  'Recommended upload sizes', '1200 × 810 px', '1536 × 800 px', '1220 × 1000 px',
+  '1640 × 800 px', '896 × 1600 px', '1632 × 600 px', '2010 × 600 px',
   'data-cc-save-home-card', 'data-cc-upload-home-card', "request('card-image','POST',form)",
   'cc_customer_home_cards', 'customer-web-cards', 'homeCardsManaged', 'homeCards:',
 ]) {

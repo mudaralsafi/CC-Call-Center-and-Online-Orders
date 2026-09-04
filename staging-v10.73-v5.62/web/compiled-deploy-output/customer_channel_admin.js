@@ -10,7 +10,15 @@
   const checked=value=>yes(value)?'checked':'';
   const selected=(a,b)=>String(a??'')===String(b??'')?'selected':'';
   const validTabs=new Set(['overview','home','menu','modifiers','delivery','branches','providers','history']);
-  const cardSections=[['service','Service options'],['exclusive','Exclusive offers'],['category','Menu categories'],['loyalty','Loyalty banner'],['bestseller','Bestsellers'],['deal','Best offers'],['banner','Wide banners']];
+  const cardSections=[
+    ['service','Service options','1200 × 810 px','1.48:1'],
+    ['exclusive','Exclusive offers','1536 × 800 px','1.92:1'],
+    ['category','Menu categories','1220 × 1000 px','1.22:1'],
+    ['loyalty','Loyalty banner','1640 × 800 px','2.05:1'],
+    ['bestseller','Bestsellers','896 × 1600 px','0.56:1'],
+    ['deal','Best offers','1632 × 600 px','2.72:1'],
+    ['banner','Wide banners','2010 × 600 px','3.35:1'],
+  ];
   const cardTargets=[['none','No action'],['view','Open a page'],['service','Choose service'],['category','Open category'],['item','Add product'],['promotion','Apply promotion']];
 
   async function request(action,method='GET',body=null){
@@ -37,7 +45,9 @@
   function branchOptions(value,blank=false){return `${blank?'<option value="">— None —</option>':''}${(state.data?.branches||[]).map(x=>`<option value="${esc(x.branch_id||x.id)}" ${selected(x.branch_id||x.id,value)}>${esc(x.name_en||x.legacy_name)}</option>`).join('')}`}
   function providerOptions(value,blank=true){return `${blank?'<option value="">— Default / none —</option>':''}${(state.data?.providers||[]).map(x=>`<option value="${esc(x.id)}" ${selected(x.id,value)}>${esc(x.name_en)}${x.active===false?' (disabled)':''}</option>`).join('')}`}
   function categoryOptions(value,blank=true){return `${blank?'<option value="">— Uncategorized —</option>':''}${(state.data?.categories||[]).map(x=>`<option value="${esc(x.id)}" ${selected(x.id,value)}>${esc(x.name_en)}${x.is_active===false?' (hidden)':''}</option>`).join('')}`}
-  function cardSectionOptions(value){return cardSections.map(x=>`<option value="${x[0]}" ${selected(x[0],value)}>${x[1]}</option>`).join('')}
+  function cardSectionMeta(value){return cardSections.find(x=>x[0]===value)||[value,value,'Use the listed section size','']}
+  function cardSectionOptions(value){return cardSections.map(x=>`<option value="${x[0]}" ${selected(x[0],value)}>${x[1]} — ${x[2]}</option>`).join('')}
+  function cardSectionSize(value){const section=cardSectionMeta(value);return `${section[2]}${section[3]?` · ${section[3]}`:''}`}
   function cardTargetTypeOptions(value){return cardTargets.map(x=>`<option value="${x[0]}" ${selected(x[0],value)}>${x[1]}</option>`).join('')}
   function cardTargetValueOptions(type,value){
     if(type==='view')return `<select data-field="targetValue"><option value="home" ${selected(value,'home')}>Home</option><option value="menu" ${selected(value,'menu')}>Menu</option><option value="offers" ${selected(value,'offers')}>Offers</option><option value="orders" ${selected(value,'orders')}>Orders</option></select>`;
@@ -72,10 +82,11 @@
   function homeCards(){const cards=state.data.homeCards||[];return `<section class="cc-channel-card cc-home-cards-manager">
     <div class="cc-channel-card-head"><div><span class="cc-channel-kicker">HOMEPAGE CONTENT</span><h2>Image-only Cards</h2></div><span>${cards.filter(x=>x.is_active).length} visible · ${cards.length} total</span></div>
     <div class="cc-home-card-notice"><b>Put all visible text inside the artwork.</b><span>The website adds no title, price, badge, or caption over these images. Product prices used at checkout still come securely from Menu &amp; Prices.</span></div>
+    <div class="cc-home-card-size-guide"><div class="cc-home-card-size-title"><b>Recommended upload sizes</b><span>Use these exact canvas sizes to avoid cropping and keep text sharp on phones.</span></div>${cardSections.map(section=>`<div><b>${section[1]}</b><span>${section[2]}</span><small>${section[3]}</small></div>`).join('')}</div>
     <div class="cc-home-card-create"><select id="ccNewHomeCardSection">${cardSectionOptions('exclusive')}</select><input id="ccNewHomeCardKey" placeholder="Optional card key"><input id="ccNewHomeCardAlt" placeholder="Accessibility description"><input id="ccNewHomeCardFile" type="file" accept="image/jpeg,image/png,image/webp,image/avif"><button class="cc-btn cc-btn-primary" data-cc-add-home-card>+ Upload Card</button></div>
-    <p class="cc-home-card-help">Upload JPG, PNG, WebP, or AVIF up to 8 MB. For crisp mobile artwork, export at least 1200 px wide. Each section preserves its current KFC-style shape.</p>
+    <p class="cc-home-card-help">The selected section shows its required size in the list. Upload JPG, PNG, WebP, or AVIF up to 8 MB; WebP is recommended. Keep important text at least 5% away from every edge.</p>
     <div class="cc-home-card-grid">${cards.map(card=>`<article class="cc-home-card-row" data-cc-home-card-row="${esc(card.id)}">
-      <div class="cc-home-card-preview"><img src="${esc(card.image_url)}" alt=""><span>${esc(cardSections.find(x=>x[0]===card.section_key)?.[1]||card.section_key)}</span></div>
+      <div class="cc-home-card-preview"><img src="${esc(card.image_url)}" alt=""><span>${esc(cardSectionMeta(card.section_key)[1])}<small>${esc(cardSectionSize(card.section_key))}</small></span></div>
       <div class="cc-home-card-fields">
         <label>Section<select data-field="sectionKey">${cardSectionOptions(card.section_key)}</select></label>
         <label>Card key<input data-field="slotKey" value="${esc(card.slot_key)}"></label>
