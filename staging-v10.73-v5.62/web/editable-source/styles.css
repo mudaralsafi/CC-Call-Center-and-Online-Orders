@@ -43,6 +43,60 @@
   min-height:560px;
 }
 
+/* ========================================================================== */
+/* v10.80 — consistent Admin navigation drawer                                */
+/* ========================================================================== */
+body.cc-admin-menu-open{overflow:hidden!important}
+.cc-admin-menu-launcher{width:42px!important;height:42px!important;min-width:42px!important;min-height:42px!important;padding:0!important;display:grid!important;place-items:center!important;border:1px solid rgba(255,255,255,.24)!important;border-radius:11px!important;background:#273aa3!important;color:#fff!important;box-shadow:0 5px 14px rgba(0,0,0,.16)!important}
+.cc-admin-menu-launcher.hidden{display:none!important}
+.cc-admin-menu-launcher:hover{background:#1f318f!important}
+.cc-admin-menu-launcher:focus-visible,#adminApp .cc-admin-menu-toggle:focus-visible{outline:3px solid rgba(255,255,255,.72)!important;outline-offset:2px!important}
+.cc-admin-menu-launcher>span,#adminApp .cc-admin-menu-toggle>span{position:relative!important;display:block!important;width:20px!important;height:16px!important}
+.cc-admin-menu-launcher i,#adminApp .cc-admin-menu-toggle i{position:absolute!important;left:0!important;width:20px!important;height:2px!important;border-radius:999px!important;background:currentColor!important;transition:transform .2s ease,top .2s ease,opacity .2s ease!important}
+.cc-admin-menu-launcher i:nth-child(1){top:0!important}.cc-admin-menu-launcher i:nth-child(2){top:7px!important}.cc-admin-menu-launcher i:nth-child(3){top:14px!important}
+
+#adminApp .cc-admin-shell,#adminApp.cc-admin-nav-collapsed .cc-admin-shell{display:block!important;grid-template-columns:none!important;width:100%!important;min-height:calc(100vh - 78px)!important}
+#adminApp .cc-admin-workspace{width:100%!important;max-width:none!important;margin:0!important}
+#adminApp .cc-admin-sidebar,#adminApp.cc-admin-nav-collapsed .cc-admin-sidebar{position:fixed!important;top:0!important;bottom:0!important;width:min(620px,calc(100vw - 24px))!important;height:100dvh!important;padding:18px 16px 14px!important;display:flex!important;flex-direction:column!important;overflow-x:hidden!important;overflow-y:auto!important;overscroll-behavior:contain!important;z-index:1710!important;visibility:visible!important;transition:transform .24s cubic-bezier(.22,.8,.25,1),box-shadow .24s ease!important;box-shadow:18px 0 55px rgba(5,10,28,.28)!important}
+html[dir="ltr"] #adminApp .cc-admin-sidebar{left:0!important;right:auto!important;transform:translateX(-104%)!important}
+html[dir="rtl"] #adminApp .cc-admin-sidebar{right:0!important;left:auto!important;transform:translateX(104%)!important;box-shadow:-18px 0 55px rgba(5,10,28,.28)!important}
+html[dir="ltr"] #adminApp.cc-admin-nav-open .cc-admin-sidebar,html[dir="rtl"] #adminApp.cc-admin-nav-open .cc-admin-sidebar{transform:translateX(0)!important}
+#adminApp .cc-admin-sidebar-backdrop{position:fixed!important;inset:0!important;z-index:1700!important;width:100vw!important;height:100dvh!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important;background:rgba(7,12,29,.5)!important;backdrop-filter:blur(3px)!important;cursor:default!important}
+#adminApp .cc-admin-sidebar-backdrop.hidden{display:none!important}
+
+#adminApp .cc-admin-brand,#adminApp.cc-admin-nav-collapsed .cc-admin-brand{display:flex!important;align-items:center!important;justify-content:flex-start!important;gap:10px!important;min-height:64px!important;margin:0 0 12px!important;padding:4px 4px 14px!important;border-bottom:1px solid rgba(255,255,255,.14)!important}
+#adminApp .cc-admin-logo-wrap,#adminApp.cc-admin-nav-collapsed .cc-admin-logo-wrap{display:grid!important;width:58px!important;height:44px!important;flex:0 0 58px!important}
+#adminApp .cc-admin-brand-copy,#adminApp.cc-admin-nav-collapsed .cc-admin-brand-copy{display:block!important;min-width:0!important}
+#adminApp .cc-admin-brand-copy strong,#adminApp .cc-admin-brand-copy span{display:block!important}
+#adminApp .cc-admin-menu-toggle,#adminApp.cc-admin-nav-collapsed .cc-admin-menu-toggle{display:grid!important;place-items:center!important;width:42px!important;height:42px!important;min-width:42px!important;min-height:42px!important;margin-inline-start:auto!important;padding:0!important;border:1px solid rgba(255,255,255,.22)!important;border-radius:11px!important;background:rgba(255,255,255,.09)!important;color:#fff!important}
+#adminApp .cc-admin-menu-toggle:hover{background:rgba(255,255,255,.17)!important}
+#adminApp .cc-admin-menu-toggle i:nth-child(1),#adminApp.cc-admin-nav-collapsed .cc-admin-menu-toggle i:nth-child(1){top:7px!important;transform:rotate(45deg)!important}
+#adminApp .cc-admin-menu-toggle i:nth-child(2),#adminApp.cc-admin-nav-collapsed .cc-admin-menu-toggle i:nth-child(2){top:7px!important;opacity:0!important}
+#adminApp .cc-admin-menu-toggle i:nth-child(3),#adminApp.cc-admin-nav-collapsed .cc-admin-menu-toggle i:nth-child(3){top:7px!important;transform:rotate(-45deg)!important}
+
+#adminApp .cc-admin-nav,#adminApp.cc-admin-nav-collapsed .cc-admin-nav{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;align-items:start!important;gap:12px!important;width:100%!important;margin:0!important;padding:0 0 10px!important;overflow:visible!important}
+#adminApp .cc-admin-nav.single-group,#adminApp.cc-admin-nav-collapsed .cc-admin-nav.single-group{grid-template-columns:1fr!important}
+#adminApp .cc-admin-nav-group{display:block!important;width:100%!important;min-width:0!important;padding:10px!important;border:1px solid rgba(255,255,255,.12)!important;border-radius:15px!important;background:rgba(255,255,255,.05)!important}
+#adminApp .cc-admin-nav-group.hidden{display:none!important}
+#adminApp .cc-admin-nav-group-head{min-height:59px!important;padding:4px 5px 12px!important;margin:0 0 7px!important}
+#adminApp .cc-admin-nav-group-list{display:flex!important;flex-direction:column!important;gap:5px!important}
+#adminApp .cc-admin-nav-group-list button,#adminApp.cc-admin-nav-collapsed .cc-admin-nav-group-list button{display:grid!important;width:100%!important;min-width:0!important;min-height:45px!important;grid-template-columns:22px minmax(0,1fr)!important;justify-items:stretch!important;gap:9px!important;padding:10px!important;text-align:start!important;font-size:12.5px!important}
+#adminApp .cc-admin-nav-group-list button>span:last-child,#adminApp.cc-admin-nav-collapsed .cc-admin-nav-group-list button>span:last-child{display:inline!important;min-width:0!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
+#adminApp .cc-admin-sidebar-foot,#adminApp.cc-admin-nav-collapsed .cc-admin-sidebar-foot{display:flex!important;margin-top:auto!important}
+
+@media(max-width:680px){
+ #adminApp .cc-admin-sidebar,#adminApp.cc-admin-nav-collapsed .cc-admin-sidebar{width:100vw!important;padding:14px 12px 12px!important}
+ #adminApp .cc-admin-nav,#adminApp.cc-admin-nav-collapsed .cc-admin-nav{gap:8px!important}
+ #adminApp .cc-admin-nav-group{padding:8px!important}
+ #adminApp .cc-admin-nav-group-list button,#adminApp.cc-admin-nav-collapsed .cc-admin-nav-group-list button{grid-template-columns:20px minmax(0,1fr)!important;gap:7px!important;padding:9px 7px!important;font-size:11px!important}
+}
+@media(max-width:480px){
+ #adminApp .cc-admin-nav,#adminApp.cc-admin-nav-collapsed .cc-admin-nav{grid-template-columns:1fr!important}
+ #adminApp .cc-admin-nav-group-head{min-height:0!important}
+ #adminApp .cc-admin-nav-group-list button,#adminApp.cc-admin-nav-collapsed .cc-admin-nav-group-list button{font-size:13px!important;padding:10px!important}
+}
+@media(prefers-reduced-motion:reduce){#adminApp .cc-admin-sidebar,.cc-admin-menu-launcher i,#adminApp .cc-admin-menu-toggle i{transition:none!important}}
+
 /* v10.79 — compact Customer Web Design & Text manager. */
 #adminCustomerChannel .cc-theme-manager{display:grid;gap:16px;padding-bottom:84px}
 #adminCustomerChannel .cc-theme-section-tabs{position:sticky;top:8px;z-index:7;display:grid;grid-template-columns:repeat(4,minmax(120px,1fr));gap:8px;padding:8px;border:1px solid #dfe3e8;border-radius:13px;background:rgba(255,255,255,.96);box-shadow:0 7px 22px rgba(16,24,40,.08);backdrop-filter:blur(10px)}
@@ -404,6 +458,25 @@ html[dir="rtl"] #adminApp .cc-admin-nav-group-head{text-align:right}
   body:not(.login-view) .dashboard-order-total{gap:7px;margin-top:4px;padding-top:4px;font-size:12px;line-height:15px}
   body:not(.login-view) .dashboard-order-total b{font-size:12px;line-height:15px}
 }
+
+/* v10.80 final authority: legacy admin breakpoints must not reshape the drawer. */
+#adminApp .cc-admin-shell,#adminApp.cc-admin-nav-collapsed .cc-admin-shell{display:block!important;grid-template-columns:none!important;width:100%!important}
+#adminApp .cc-admin-workspace{width:100%!important;max-width:none!important;margin:0!important}
+#adminApp .cc-admin-sidebar,#adminApp.cc-admin-nav-collapsed .cc-admin-sidebar{position:fixed!important;top:0!important;bottom:0!important;width:min(620px,calc(100vw - 24px))!important;height:100dvh!important;padding:18px 16px 14px!important;display:flex!important;flex-direction:column!important;overflow-x:hidden!important;overflow-y:auto!important;z-index:1710!important}
+html[dir="ltr"] #adminApp .cc-admin-sidebar{left:0!important;right:auto!important;transform:translateX(-104%)!important}
+html[dir="rtl"] #adminApp .cc-admin-sidebar{right:0!important;left:auto!important;transform:translateX(104%)!important}
+html[dir="ltr"] #adminApp.cc-admin-nav-open .cc-admin-sidebar,html[dir="rtl"] #adminApp.cc-admin-nav-open .cc-admin-sidebar{transform:translateX(0)!important}
+#adminApp .cc-admin-brand,#adminApp.cc-admin-nav-collapsed .cc-admin-brand{display:flex!important;align-items:center!important;justify-content:flex-start!important;padding:4px 4px 14px!important;margin:0 0 12px!important}
+#adminApp .cc-admin-logo-wrap,#adminApp.cc-admin-nav-collapsed .cc-admin-logo-wrap{display:grid!important;width:58px!important;height:44px!important}
+#adminApp .cc-admin-brand-copy,#adminApp.cc-admin-nav-collapsed .cc-admin-brand-copy{display:block!important}
+#adminApp .cc-admin-menu-toggle,#adminApp.cc-admin-nav-collapsed .cc-admin-menu-toggle{display:grid!important;margin-inline-start:auto!important}
+#adminApp .cc-admin-nav,#adminApp.cc-admin-nav-collapsed .cc-admin-nav{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;align-items:start!important;gap:12px!important;width:100%!important;margin:0!important;padding:0 0 10px!important;overflow:visible!important}
+#adminApp .cc-admin-nav.single-group,#adminApp.cc-admin-nav-collapsed .cc-admin-nav.single-group{grid-template-columns:1fr!important}
+#adminApp .cc-admin-nav-group-list button,#adminApp.cc-admin-nav-collapsed .cc-admin-nav-group-list button{display:grid!important;width:100%!important;grid-template-columns:22px minmax(0,1fr)!important;justify-items:stretch!important;text-align:start!important}
+#adminApp .cc-admin-nav-group-list button>span:last-child,#adminApp.cc-admin-nav-collapsed .cc-admin-nav-group-list button>span:last-child{display:inline!important}
+#adminApp .cc-admin-sidebar-foot,#adminApp.cc-admin-nav-collapsed .cc-admin-sidebar-foot{display:flex!important}
+@media(max-width:680px){#adminApp .cc-admin-sidebar,#adminApp.cc-admin-nav-collapsed .cc-admin-sidebar{width:100vw!important;padding:14px 12px 12px!important}#adminApp .cc-admin-nav,#adminApp.cc-admin-nav-collapsed .cc-admin-nav{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important}}
+@media(max-width:480px){#adminApp .cc-admin-nav,#adminApp.cc-admin-nav-collapsed .cc-admin-nav{grid-template-columns:1fr!important}}
 
 @media (min-width:1900px){
   body:not(.login-view) .call-branch-status{min-height:338px}

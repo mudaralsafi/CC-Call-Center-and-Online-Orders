@@ -34,7 +34,7 @@ if (JSON.stringify(customerLabels) !== JSON.stringify(expectedCustomer)) throw n
 
 for (const marker of [
   'id="adminSidebarToggle"', 'id="adminNavigation"', 'cc-admin-nav-collapsed',
-  'setAdminSidebarCollapsed', "localStorage.getItem('cc_admin_nav_collapsed')",
+  'setAdminSidebarCollapsed', 'id="adminSidebarLauncher"', 'id="adminSidebarBackdrop"',
   'id="adminCustomerChannel"', 'customer_channel_admin.js?v=',
 ]) requireText(`${html}\n${app}\n${css}`, marker, 'expandable customer admin navigation');
 
