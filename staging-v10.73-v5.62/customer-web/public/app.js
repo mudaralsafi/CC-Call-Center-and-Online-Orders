@@ -245,7 +245,7 @@ function nav(){
  return `<nav class="bottom-nav exact-bottom-nav kfc-bottom-nav" aria-label="${state.lang==='ar'?'التنقل الرئيسي':'Main navigation'}">${items.map(x=>`<button class="nav-btn ${x.center?'kfc-home-nav':''} ${x.view&&state.view===x.view?'active':''}" ${x.view?`data-view="${x.view}"`:`data-action="${x.action}"`}><span class="nav-icon">${x.center?`<span class="kfc-home-disc"><img src="assets/icon-192.png" alt="${t('brand')}"></span>`:icon(x.icon)}</span><span>${x.label}</span>${x.view==='cart'&&cartCount()?`<b class="nav-badge">${cartCount()}</b>`:''}</button>`).join('')}</nav>`
 }
 function stagingBadge(){return ''}
-function cartSticky(){if(!cartCount()||state.view==='cart')return'';return `<div class="sticky-cta"><button class="sticky-cta-inner" data-view="cart"><span class="sticky-count">${cartCount()}</span><span>${t('viewCart')}</span><span class="sticky-price">${fmt(cartSubtotal())}</span></button></div>`}
+function cartSticky(){return''}
 
 function kfcHomeHeader(){
  const loc=currentAddress()?areaName(currentAddress()):(state.lang==='ar'?'حدد موقعك للحصول على الأسعار الدقيقة':'Choose your location for accurate prices');

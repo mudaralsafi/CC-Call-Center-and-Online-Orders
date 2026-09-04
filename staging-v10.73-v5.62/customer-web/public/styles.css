@@ -632,3 +632,11 @@ html,body{background:#fff}.app-shell{background:#fff}.exact-home{background:#fff
  .kfc-image-grid{gap:7px}.kfc-image-scroll{margin-inline:-10px;padding-inline:10px}
  .kfc-managed-home>.kfc-image-loyalty,.kfc-managed-home>.kfc-image-banner{width:calc(100% - 20px);margin-inline:10px}
 }
+
+/* V5.13 — corrected mobile header alignment and full service artwork. */
+[dir="rtl"] .kfc-address-copy{align-items:flex-start;text-align:right}
+[dir="rtl"] .kfc-address-copy small{width:100%;text-align:right}
+[dir="ltr"] .kfc-address-copy{direction:ltr;align-items:flex-end;text-align:right}
+[dir="ltr"] .kfc-address-copy small{width:100%;text-align:right}
+.kfc-image-service>img{object-fit:contain}
+.kfc-image-service.active{background:#ed1533}
