@@ -10,14 +10,16 @@ const admin = read(path.join(root, 'customer_channel_admin.js'));
 const publicApi = read(path.join(platform, 'backend-supabase', 'functions', 'city-center-customer-public-api', 'index.ts'));
 const adminApi = read(path.join(platform, 'backend-supabase', 'functions', 'city-center-customer-admin-api', 'index.ts'));
 const migration = read(path.join(platform, 'backend-supabase', 'migrations', '20260904100903_customer_home_cards.sql'));
-const combined = `${html}\n${css}\n${admin}\n${publicApi}\n${adminApi}\n${migration}`;
+const localizationMigration = read(path.join(platform, 'backend-supabase', 'migrations', '20260904104524_customer_arabic_localization.sql'));
+const combined = `${html}\n${css}\n${admin}\n${publicApi}\n${adminApi}\n${migration}\n${localizationMigration}`;
 
 for (const marker of [
-  'Homepage Cards', 'Image-only Cards', 'Put all visible text inside the artwork.',
+  'Homepage Cards', 'Image-only Cards', 'Every card needs separate Arabic and English artwork.',
   'Recommended upload sizes', '1200 × 810 px', '1536 × 800 px', '1220 × 1000 px',
   '1640 × 800 px', '896 × 1600 px', '1632 × 600 px', '2010 × 600 px',
   'data-cc-save-home-card', 'data-cc-upload-home-card', "request('card-image','POST',form)",
   'cc_customer_home_cards', 'customer-web-cards', 'homeCardsManaged', 'homeCards:',
+  'image_url_ar', 'image_url_en', 'Arabic artwork', 'English artwork',
 ]) {
   if (!combined.includes(marker)) throw new Error(`Missing homepage-card capability: ${marker}`);
 }

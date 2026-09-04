@@ -72,12 +72,39 @@ function validateBootstrap(value: unknown): BootstrapData {
 
 async function fetchHomeCards() {
   const response = await rest(
-    `cc_customer_home_cards?select=id,slot_key,section_key,image_url,alt_text_en,alt_text_ar,target_type,target_value,sort_order&channel_code=eq.${CUSTOMER_CHANNEL}&is_active=eq.true&order=section_key.asc,sort_order.asc`,
+    `cc_customer_home_cards?select=id,slot_key,section_key,image_url,image_url_ar,image_url_en,alt_text_en,alt_text_ar,target_type,target_value,sort_order&channel_code=eq.${CUSTOMER_CHANNEL}&is_active=eq.true&order=section_key.asc,sort_order.asc`,
   );
   if (response.status === 404) return { cards: [], managed: false };
   if (!response.ok) throw new Error(`Homepage cards read failed (${response.status})`);
   const body = await response.json();
   return { cards: Array.isArray(body) ? body : [], managed: true };
+}
+
+async function fetchLocalizedChannelNames() {
+  const [branchResponse, areaResponse] = await Promise.all([
+    rest(`cc_channel_branches?select=branch_id,name_en,name_ar&channel_code=eq.${CUSTOMER_CHANNEL}`),
+    rest(`cc_channel_delivery_areas?select=id,name_en,name_ar&channel_code=eq.${CUSTOMER_CHANNEL}`),
+  ]);
+  if (!branchResponse.ok || !areaResponse.ok) throw new Error("Localized channel names could not be loaded");
+  const [branches, areas] = await Promise.all([branchResponse.json(), areaResponse.json()]);
+  return {
+    branches: Array.isArray(branches) ? branches : [],
+    areas: Array.isArray(areas) ? areas : [],
+  };
+}
+
+function applyLocalizedChannelNames(data: BootstrapData, localized: { branches: any[]; areas: any[] }) {
+  const branchNames = new Map(localized.branches.map(row => [String(row.branch_id), row]));
+  const areaNames = new Map(localized.areas.map(row => [String(row.id), row]));
+  data.branches = data.branches.map((row: any) => ({
+    ...row,
+    ...(branchNames.get(String(row.id || row.branch_id)) || {}),
+  }));
+  data.areas = data.areas.map((row: any) => ({
+    ...row,
+    ...(areaNames.get(String(row.id)) || {}),
+  }));
+  return data;
 }
 
 async function fetchBootstrapData() {
@@ -90,7 +117,8 @@ async function fetchBootstrapData() {
       });
       if (!response.ok) throw new Error(`Bootstrap RPC failed (${response.status})`);
       const data = validateBootstrap(await response.json());
-      const home = await fetchHomeCards();
+      const [home, localized] = await Promise.all([fetchHomeCards(), fetchLocalizedChannelNames()]);
+      applyLocalizedChannelNames(data, localized);
       return { data, home };
     } catch (error) {
       lastError = error;
@@ -107,7 +135,7 @@ async function loadBootstrap() {
         const { data, home } = result;
         const settings = data.settings || {};
         const payload: BootstrapPayload = {
-          version: 2,
+          version: 3,
           channel: CUSTOMER_CHANNEL,
           generatedAt: new Date().toISOString(),
           currency: String(settings.currency || "IQD"),

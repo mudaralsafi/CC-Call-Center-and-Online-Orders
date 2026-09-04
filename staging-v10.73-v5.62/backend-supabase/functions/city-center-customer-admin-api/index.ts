@@ -69,6 +69,7 @@ async function sessionFromRequest(req: Request) {
 }
 
 function text(value: unknown, max = 200) { return String(value ?? "").trim().slice(0, max); }
+function hasArabicText(value: unknown) { return /[\u0600-\u06ff]/u.test(String(value ?? "")); }
 function number(value: unknown, fallback = 0) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
@@ -103,11 +104,11 @@ async function patchRows(table: string, filter: string, record: Record<string, u
   return Array.isArray(rows) ? rows : [];
 }
 
-async function uploadCardImage(file: File, section: string) {
+async function uploadCardImage(file: File, section: string, language: string) {
   const extension = CARD_MIME_TYPES.get(file.type);
   if (!extension) throw new Error("Use a JPG, PNG, WebP, or AVIF image");
   if (!file.size || file.size > MAX_CARD_FILE_BYTES) throw new Error("Card image must be smaller than 8 MB");
-  const path = `home/${section}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
+  const path = `home/${section}/${language}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
   const headers = new Headers({
     "apikey": SERVICE_KEY,
     "Content-Type": file.type,
@@ -165,7 +166,16 @@ async function adminBootstrap() {
     readRows(`cc_channel_admin_audit?select=id,actor_label,action,resource_type,resource_id,created_at&channel_code=eq.${CHANNEL}&order=created_at.desc&limit=100`),
   ]);
   const branchById = new Map(coreBranches.map((branch: any) => [String(branch.id), branch]));
-  const branches = channelBranches.map((row: any) => ({ ...row, ...(branchById.get(String(row.branch_id)) || {}) }));
+  const branches = channelBranches.map((row: any) => {
+    const core = branchById.get(String(row.branch_id)) || {};
+    return {
+      ...core,
+      ...row,
+      id: row.branch_id,
+      name_en: row.name_en || core.name_en || core.legacy_name || "",
+      name_ar: row.name_ar || core.name_ar || "",
+    };
+  });
   return {
     channel: CHANNEL,
     settings: settings[0] || null,
@@ -201,10 +211,12 @@ Deno.serve(async (req) => {
       const form = await req.formData();
       const file = form.get("file");
       const section = text(form.get("section"), 40);
+      const language = text(form.get("language"), 2).toLowerCase();
       if (!(file instanceof File)) return json(req, { error: "Choose an image to upload" }, 400);
       if (!CARD_SECTIONS.has(section)) return json(req, { error: "Choose a valid homepage section" }, 400);
-      const uploaded = await uploadCardImage(file, section);
-      await audit(session, "upload", "home_card_image", uploaded.path, null, { image_url: uploaded.url });
+      if (!new Set(["ar", "en"]).has(language)) return json(req, { error: "Choose Arabic or English artwork" }, 400);
+      const uploaded = await uploadCardImage(file, section, language);
+      await audit(session, "upload", "home_card_image", uploaded.path, null, { language, image_url: uploaded.url });
       return json(req, { imageUrl: uploaded.url, imagePath: uploaded.path });
     }
 
@@ -216,12 +228,17 @@ Deno.serve(async (req) => {
       const section = text(body.sectionKey || before?.section_key, 40);
       const targetType = text(body.targetType || before?.target_type || "none", 40);
       const targetValue = targetType === "none" ? null : text(body.targetValue, 200) || null;
-      const imageUrl = text(body.imageUrl || before?.image_url, 1000);
+      const imageUrlAr = text(body.imageUrlAr || before?.image_url_ar || before?.image_url, 1000);
+      const imageUrlEn = text(body.imageUrlEn || before?.image_url_en || before?.image_url, 1000);
+      const imageUrl = text(body.imageUrl || imageUrlAr || imageUrlEn || before?.image_url, 1000);
       const rawSlot = text(body.slotKey || before?.slot_key || `card-${id}`, 80).toLowerCase();
       const slotKey = rawSlot.replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+      const altTextEn = text(body.altTextEn || before?.alt_text_en, 240);
+      const altTextAr = text(body.altTextAr || before?.alt_text_ar, 240);
       if (!CARD_SECTIONS.has(section)) return json(req, { error: "Choose a valid homepage section" }, 400);
       if (!CARD_TARGETS.has(targetType)) return json(req, { error: "Choose a valid tap action" }, 400);
-      if (!imageUrl) return json(req, { error: "Upload or enter a card image" }, 400);
+      if (!imageUrlAr || !imageUrlEn) return json(req, { error: "Upload both Arabic and English artwork" }, 400);
+      if (!altTextEn || !hasArabicText(altTextAr)) return json(req, { error: "Enter English accessibility text and a valid Arabic accessibility description" }, 400);
       if (targetType !== "none" && !targetValue) return json(req, { error: "Choose where this card should open" }, 400);
       if (!slotKey) return json(req, { error: "Card key is required" }, 400);
       const saved = await writeRow("cc_customer_home_cards", {
@@ -231,8 +248,12 @@ Deno.serve(async (req) => {
         section_key: section,
         image_url: imageUrl,
         image_path: text(body.imagePath || before?.image_path, 500) || null,
-        alt_text_en: text(body.altTextEn, 240) || null,
-        alt_text_ar: text(body.altTextAr, 240) || null,
+        image_url_ar: imageUrlAr,
+        image_path_ar: text(body.imagePathAr || before?.image_path_ar || before?.image_path, 500) || null,
+        image_url_en: imageUrlEn,
+        image_path_en: text(body.imagePathEn || before?.image_path_en || before?.image_path, 500) || null,
+        alt_text_en: altTextEn,
+        alt_text_ar: altTextAr,
         target_type: targetType,
         target_value: targetValue,
         sort_order: Math.round(number(body.sortOrder, before?.sort_order || 0)),
@@ -271,7 +292,7 @@ Deno.serve(async (req) => {
         eta_buffer_minutes: Math.max(0, Math.min(1440, Math.round(number(body.etaBufferMinutes, 0)))),
         contact_label: text(body.contactLabel, 160) || null,
       };
-      if (!record.code || !record.name_en) return json(req, { error: "Provider code and name are required" }, 400);
+      if (!record.code || !record.name_en || !hasArabicText(record.name_ar)) return json(req, { error: "Provider code, English name, and a valid Arabic name are required" }, 400);
       const saved = await writeRow("cc_channel_delivery_providers", record, "channel_code,id");
       await audit(session, before ? "update" : "create", "provider", id, before, saved);
       return json(req, { provider: saved });
@@ -281,7 +302,8 @@ Deno.serve(async (req) => {
       const id = optionalUuid(body.id) || crypto.randomUUID();
       const before = (await readRows(`cc_channel_menu_categories?select=*&channel_code=eq.${CHANNEL}&id=eq.${id}&limit=1`))[0] || null;
       const nameEn = text(body.nameEn, 160);
-      if (!nameEn) return json(req, { error: "Category name is required" }, 400);
+      const nameAr = text(body.nameAr, 160);
+      if (!nameEn || !hasArabicText(nameAr)) return json(req, { error: "English name and a valid Arabic category name are required" }, 400);
       const saved = await writeRow("cc_channel_menu_categories", {
         channel_code: CHANNEL,
         id,
@@ -289,7 +311,7 @@ Deno.serve(async (req) => {
         code: text(body.code, 80) || before?.code || null,
         legacy_name: text(body.legacyName || nameEn, 160),
         name_en: nameEn,
-        name_ar: text(body.nameAr, 160) || null,
+        name_ar: nameAr,
         description_en: text(body.descriptionEn, 500) || null,
         description_ar: text(body.descriptionAr, 500) || null,
         image_url: text(body.imageUrl, 1000) || null,
@@ -305,7 +327,8 @@ Deno.serve(async (req) => {
       const before = (await readRows(`cc_channel_menu_items?select=*&channel_code=eq.${CHANNEL}&id=eq.${id}&limit=1`))[0] || null;
       const sku = text(body.sku || before?.sku, 80).toUpperCase();
       const nameEn = text(body.nameEn, 200);
-      if (!sku || !nameEn) return json(req, { error: "SKU and product name are required" }, 400);
+      const nameAr = text(body.nameAr, 200);
+      if (!sku || !nameEn || !hasArabicText(nameAr)) return json(req, { error: "SKU plus English and a valid Arabic product name are required" }, 400);
       const saved = await writeRow("cc_channel_menu_items", {
         channel_code: CHANNEL,
         id,
@@ -313,7 +336,7 @@ Deno.serve(async (req) => {
         sku,
         category_id: optionalUuid(body.categoryId),
         name_en: nameEn,
-        name_ar: text(body.nameAr, 200) || null,
+        name_ar: nameAr,
         description_en: text(body.descriptionEn, 1000) || null,
         description_ar: text(body.descriptionAr, 1000) || null,
         price: Math.max(0, number(body.price, 0)),
@@ -331,14 +354,17 @@ Deno.serve(async (req) => {
       const before = (await readRows(`cc_channel_modifier_groups?select=*&channel_code=eq.${CHANNEL}&id=eq.${id}&limit=1`))[0] || null;
       const min = Math.max(0, Math.round(number(body.minSelect, 0)));
       const max = Math.max(min, Math.round(number(body.maxSelect, 99)));
+      const nameEn = text(body.nameEn, 160);
+      const nameAr = text(body.nameAr, 160);
+      if (!nameEn || !hasArabicText(nameAr)) return json(req, { error: "English name and a valid Arabic modifier group name are required" }, 400);
       const saved = await writeRow("cc_channel_modifier_groups", {
         channel_code: CHANNEL,
         id,
         source_group_id: before?.source_group_id || null,
         item_id: optionalUuid(body.itemId),
         sort_order: Math.round(number(body.sortOrder, before?.sort_order || 0)),
-        name_en: text(body.nameEn, 160),
-        name_ar: text(body.nameAr, 160) || null,
+        name_en: nameEn,
+        name_ar: nameAr,
         selection_type: body.selectionType === "single" ? "single" : "multi",
         required: bool(body.required, false),
         min_select: min,
@@ -352,14 +378,17 @@ Deno.serve(async (req) => {
     if (action === "modifier-option") {
       const id = optionalUuid(body.id) || crypto.randomUUID();
       const before = (await readRows(`cc_channel_modifier_options?select=*&channel_code=eq.${CHANNEL}&id=eq.${id}&limit=1`))[0] || null;
+      const nameEn = text(body.nameEn, 160);
+      const nameAr = text(body.nameAr, 160);
+      if (!nameEn || !hasArabicText(nameAr)) return json(req, { error: "English name and a valid Arabic modifier option name are required" }, 400);
       const saved = await writeRow("cc_channel_modifier_options", {
         channel_code: CHANNEL,
         id,
         source_option_id: before?.source_option_id || null,
         group_id: optionalUuid(body.groupId),
         sort_order: Math.round(number(body.sortOrder, before?.sort_order || 0)),
-        name_en: text(body.nameEn, 160),
-        name_ar: text(body.nameAr, 160) || null,
+        name_en: nameEn,
+        name_ar: nameAr,
         price_delta: number(body.priceDelta, 0),
         is_active: bool(body.active, true),
       }, "channel_code,id");
@@ -372,7 +401,12 @@ Deno.serve(async (req) => {
       if (!branchId) return json(req, { error: "Branch is required" }, 400);
       const before = (await readRows(`cc_channel_branches?select=*&channel_code=eq.${CHANNEL}&branch_id=eq.${branchId}&limit=1`))[0] || null;
       if (!before) return json(req, { error: "Customer-web branch was not found" }, 404);
+      const nameEn = text(body.nameEn || before.name_en, 160);
+      const nameAr = text(body.nameAr || before.name_ar, 160);
+      if (!nameEn || !hasArabicText(nameAr)) return json(req, { error: "English name and a valid Arabic branch name are required" }, 400);
       const rows = await patchRows("cc_channel_branches", `channel_code=eq.${CHANNEL}&branch_id=eq.${branchId}`, {
+        name_en: nameEn,
+        name_ar: nameAr,
         provider_id: optionalUuid(body.providerId),
         active: bool(body.active, before.active),
         delivery_enabled: bool(body.deliveryEnabled, before.delivery_enabled),
@@ -389,8 +423,10 @@ Deno.serve(async (req) => {
       const id = optionalUuid(body.id) || crypto.randomUUID();
       const before = (await readRows(`cc_channel_delivery_areas?select=*&channel_code=eq.${CHANNEL}&id=eq.${id}&limit=1`))[0] || null;
       const areaName = text(body.area, 160);
+      const nameEn = text(body.nameEn || before?.name_en || areaName, 160);
+      const nameAr = text(body.nameAr || before?.name_ar, 160);
       const primaryBranchId = optionalUuid(body.primaryBranchId);
-      if (!areaName || !primaryBranchId) return json(req, { error: "Area and primary branch are required" }, 400);
+      if (!areaName || !nameEn || !hasArabicText(nameAr) || !primaryBranchId) return json(req, { error: "Routing key, English name, valid Arabic area name, and primary branch are required" }, 400);
       const saved = await writeRow("cc_channel_delivery_areas", {
         channel_code: CHANNEL,
         id,
@@ -398,6 +434,8 @@ Deno.serve(async (req) => {
         city: text(body.city || "Baghdad", 120),
         area: areaName,
         normalized_area: areaName,
+        name_en: nameEn,
+        name_ar: nameAr,
         primary_branch_id: primaryBranchId,
         provider_id: optionalUuid(body.providerId),
         delivery_fee: Math.max(0, number(body.deliveryFee, 0)),

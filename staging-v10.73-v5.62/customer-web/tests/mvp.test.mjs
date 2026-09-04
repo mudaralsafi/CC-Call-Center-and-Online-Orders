@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
 const platform = resolve(root, "..");
-const [html, css, app, config, customerApi, publicApi, adminApi, homeCardsMigration, headers, robots, manifest] = await Promise.all([
+const [html, css, app, config, customerApi, publicApi, adminApi, homeCardsMigration, localizationMigration, headers, robots, manifest] = await Promise.all([
   readFile(resolve(root, "public/index.html"), "utf8"),
   readFile(resolve(root, "public/styles.css"), "utf8"),
   readFile(resolve(root, "public/app.js"), "utf8"),
@@ -14,12 +14,13 @@ const [html, css, app, config, customerApi, publicApi, adminApi, homeCardsMigrat
   readFile(resolve(platform, "backend-supabase/functions/city-center-customer-public-api/index.ts"), "utf8"),
   readFile(resolve(platform, "backend-supabase/functions/city-center-customer-admin-api/index.ts"), "utf8"),
   readFile(resolve(platform, "backend-supabase/migrations/20260904100903_customer_home_cards.sql"), "utf8"),
+  readFile(resolve(platform, "backend-supabase/migrations/20260904104524_customer_arabic_localization.sql"), "utf8"),
   readFile(resolve(root, "public/_headers"), "utf8"),
   readFile(resolve(root, "public/robots.txt"), "utf8"),
   readFile(resolve(root, "public/manifest.webmanifest"), "utf8"),
 ]);
 
-const combined = `${html}\n${css}\n${app}\n${config}\n${customerApi}\n${publicApi}\n${adminApi}\n${homeCardsMigration}\n${headers}\n${robots}\n${manifest}`;
+const combined = `${html}\n${css}\n${app}\n${config}\n${customerApi}\n${publicApi}\n${adminApi}\n${homeCardsMigration}\n${localizationMigration}\n${headers}\n${robots}\n${manifest}`;
 assert.match(combined, /crtaidddnnybksaupidx/, "Active Staging project must be pinned");
 assert.doesNotMatch(combined, /mwlathgxxzhgawtxreqa/, "Live project must never be referenced");
 assert.doesNotMatch(combined, /gbqoatngsvpzgduijngq/, "Deleted Staging project must never be referenced");
@@ -42,13 +43,13 @@ assert.ok(app.includes("el.classList.contains('modal-backdrop')&&e.target!==el")
 assert.ok(app.includes("el.dataset.busy==='1'"), "Address saving must block duplicate clicks");
 assert.ok(customerApi.includes("addressFingerprint"), "Customer API must deduplicate identical addresses");
 assert.ok(customerApi.includes("duplicate: true"), "Customer API must return an existing identical address");
-assert.match(publicApi, /version:\s*2/, "Public bootstrap must expose the channel-aware v2 contract");
+assert.match(publicApi, /version:\s*3/, "Public bootstrap must expose the bilingual v3 contract");
 assert.match(publicApi, /REQUIRED_ARRAYS[\s\S]*providers/, "Public bootstrap must include delivery providers");
 assert.match(adminApi, /cc_sessions/, "Customer Admin API must reuse the existing Staging admin session");
 assert.match(adminApi, /role\s*!==\s*"Admin"/, "Customer channel configuration must remain Admin-only");
 assert.doesNotMatch(adminApi, /mwlathgxxzhgawtxreqa/, "Admin API must never reference Live");
 
-for (const path of ["styles.css?v=5.10.0", "app.js?v=5.10.0", "assets/logo.png"]) {
+for (const path of ["styles.css?v=5.11.0", "app.js?v=5.11.0", "assets/logo.png"]) {
   assert.ok(`${html}\n${app}`.includes(path), `Restored app must reference ${path}`);
 }
 
@@ -81,11 +82,24 @@ for (const marker of ["homeCardsManaged", "managedHomePage", "managedHomeCard", 
   assert.ok(combined.includes(marker), `Managed image-only homepage capability missing: ${marker}`);
 }
 assert.match(app, /function managedHomeCard\(card\)[\s\S]*?<button class="kfc-image-card[\s\S]*?<img[^>]*><\/button>/, "Managed homepage cards must render as image-only buttons");
+assert.match(app, /function managedHomeCardImage\(card\)[\s\S]*?image_url_ar[\s\S]*?image_url_en/, "Managed cards must choose artwork for the active language");
+assert.match(publicApi, /image_url_ar,image_url_en/, "Public bootstrap must return both artwork languages");
+assert.match(adminApi, /Upload both Arabic and English artwork|Upload both Arabic and English artwork/i, "Admin API must require both artwork languages");
+for (const column of ["image_url_ar", "image_path_ar", "image_url_en", "image_path_en"]) {
+  assert.ok(localizationMigration.includes(column), `Bilingual card migration must include ${column}`);
+}
 assert.match(homeCardsMigration, /alter table public\.cc_customer_home_cards enable row level security;/i, "Homepage cards table must enable RLS");
 assert.match(homeCardsMigration, /revoke all on table public\.cc_customer_home_cards from public, anon, authenticated;/i, "Homepage cards must not be directly writable by browser roles");
 
 assert.match(html, /<html lang="ar" dir="rtl">/);
-assert.match(manifest, /City Center Customer Web App/);
+assert.match(manifest, /تطبيق طلبات سيتي سنتر/);
+assert.match(app, /language:'الإنجليزية'/, "Arabic language switch label must itself be Arabic");
+assert.doesNotMatch(app, />Retry</, "Arabic-capable runtime must not hard-code an English retry button");
+assert.doesNotMatch(app, /\+\$\{b\.delay_minutes\} min/, "Branch delays must use the selected-language minutes label");
+assert.match(app, /function cartItemName[\s\S]*function cartModifierName/, "Cart labels must resolve again in the active language");
+for (const table of ["cc_channel_menu_categories", "cc_channel_menu_items", "cc_channel_modifier_groups", "cc_channel_modifier_options"]) {
+  assert.ok(localizationMigration.includes(table), `Arabic localization migration must cover ${table}`);
+}
 
 assert.match(headers, /X-City-Center-Environment: staging/i);
 assert.match(headers, /X-Robots-Tag: noindex/i);
