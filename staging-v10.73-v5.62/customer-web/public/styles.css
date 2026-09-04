@@ -607,3 +607,28 @@ html,body{background:#fff}.app-shell{background:#fff}.exact-home{background:#fff
 .kfc-bottom-nav .nav-btn{min-width:0!important;white-space:nowrap!important}
 .kfc-exclusive-2 .kfc-exclusive-art{inset:0 0 0 47%}
 .kfc-exclusive-2 .kfc-exclusive-copy{inset:0 49% 0 0;padding:13px 3px 11px 12px}
+
+/* V5.10 — Admin-managed homepage cards. Every visible pixel inside a card
+   comes from its uploaded image; the web app adds no overlay copy or prices. */
+.kfc-image-card{display:block;position:relative;border:0;padding:0;overflow:hidden;background:#fff;box-shadow:none;scroll-snap-align:start;line-height:0}
+.kfc-image-card[disabled]{opacity:1;cursor:default}
+.kfc-image-card>img{display:block;width:100%;height:100%;object-fit:cover}
+.kfc-image-service-strip{height:108px;padding:10px 11px 12px;gap:7px;align-items:flex-end;overflow:hidden}
+.kfc-image-service{flex:0 0 calc((100% - 14px)/3);height:81px;border:1.15px solid #a9b9c4;border-radius:15px;background:#fff}
+.kfc-image-service.active{border:3px solid #ed1533;box-shadow:0 7px 12px rgba(122,4,28,.22)}
+.kfc-image-scroll{display:flex;direction:rtl;gap:10px;overflow-x:auto;margin:0 -12px;padding:0 12px 5px;scroll-snap-type:x mandatory;scrollbar-width:none}
+.kfc-image-scroll::-webkit-scrollbar{display:none}
+.kfc-image-exclusive{flex:0 0 72%;aspect-ratio:1.92/1;border-radius:15px}
+.kfc-image-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.kfc-image-category{aspect-ratio:1.22/1;border-radius:14px}
+.kfc-managed-home>.kfc-image-loyalty{width:calc(100% - 24px);aspect-ratio:2.05/1;margin:25px 12px 3px;border-radius:15px}
+.kfc-image-bestseller{flex:0 0 36%;aspect-ratio:.56/1;border-radius:13px}
+.kfc-image-deal{flex:0 0 82%;aspect-ratio:2.72/1;border-radius:14px}
+.kfc-managed-home>.kfc-image-banner{width:calc(100% - 24px);aspect-ratio:3.35/1;margin:25px 12px 3px;border-radius:15px}
+.kfc-managed-home>.kfc-image-banner+.kfc-image-banner{margin-top:14px}
+[dir="ltr"] .kfc-image-scroll{direction:ltr}
+@media(max-width:350px){
+ .kfc-image-service-strip{gap:4px;padding-inline:7px}.kfc-image-service{flex-basis:calc((100% - 8px)/3);border-radius:13px}
+ .kfc-image-grid{gap:7px}.kfc-image-scroll{margin-inline:-10px;padding-inline:10px}
+ .kfc-managed-home>.kfc-image-loyalty,.kfc-managed-home>.kfc-image-banner{width:calc(100% - 20px);margin-inline:10px}
+}

@@ -7,6 +7,13 @@ const SECRET_KEYS = (() => {
 })();
 const SERVICE_KEY = SECRET_KEYS.default || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const CHANNEL = "customer_web";
+const CARD_BUCKET = "customer-web-cards";
+const CARD_SECTIONS = new Set(["service", "exclusive", "category", "loyalty", "bestseller", "deal", "banner"]);
+const CARD_TARGETS = new Set(["none", "view", "service", "category", "item", "promotion"]);
+const CARD_MIME_TYPES = new Map([
+  ["image/jpeg", "jpg"], ["image/png", "png"], ["image/webp", "webp"], ["image/avif", "avif"],
+]);
+const MAX_CARD_FILE_BYTES = 8 * 1024 * 1024;
 const ALLOWED_ORIGIN = /^https:\/\/(?:[a-z0-9]+--)?city-center-call-center-staging\.netlify\.app$/i;
 
 function cors(req: Request) {
@@ -96,6 +103,30 @@ async function patchRows(table: string, filter: string, record: Record<string, u
   return Array.isArray(rows) ? rows : [];
 }
 
+async function uploadCardImage(file: File, section: string) {
+  const extension = CARD_MIME_TYPES.get(file.type);
+  if (!extension) throw new Error("Use a JPG, PNG, WebP, or AVIF image");
+  if (!file.size || file.size > MAX_CARD_FILE_BYTES) throw new Error("Card image must be smaller than 8 MB");
+  const path = `home/${section}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
+  const headers = new Headers({
+    "apikey": SERVICE_KEY,
+    "Content-Type": file.type,
+    "Cache-Control": "31536000",
+    "x-upsert": "false",
+  });
+  if (!SERVICE_KEY.startsWith("sb_secret_")) headers.set("Authorization", `Bearer ${SERVICE_KEY}`);
+  const response = await fetch(`${SUPABASE_URL}/storage/v1/object/${CARD_BUCKET}/${path}`, {
+    method: "POST",
+    headers,
+    body: await file.arrayBuffer(),
+  });
+  if (!response.ok) throw new Error(`Image upload failed (${response.status})`);
+  return {
+    path,
+    url: `${SUPABASE_URL}/storage/v1/object/public/${CARD_BUCKET}/${path.split("/").map(encodeURIComponent).join("/")}`,
+  };
+}
+
 async function audit(session: any, action: string, type: string, id: unknown, before: unknown, after: unknown) {
   const response = await rest("cc_channel_admin_audit", {
     method: "POST",
@@ -116,7 +147,7 @@ async function audit(session: any, action: string, type: string, id: unknown, be
 
 async function adminBootstrap() {
   const [settings, providers, categories, items, groups, options, channelBranches,
-    coreBranches, hours, areas, backups, availability, auditRows] = await Promise.all([
+    coreBranches, hours, areas, backups, availability, homeCards, promotions, auditRows] = await Promise.all([
     readRows(`cc_sales_channels?select=*&code=eq.${CHANNEL}&limit=1`),
     readRows(`cc_channel_delivery_providers?select=*&channel_code=eq.${CHANNEL}&order=name_en.asc`),
     readRows(`cc_channel_menu_categories?select=*&channel_code=eq.${CHANNEL}&order=sort_order.asc,name_en.asc`),
@@ -129,6 +160,8 @@ async function adminBootstrap() {
     readRows(`cc_channel_delivery_areas?select=*&channel_code=eq.${CHANNEL}&order=area.asc`),
     readRows(`cc_channel_area_backups?select=*&channel_code=eq.${CHANNEL}&order=area_id.asc,rank.asc`),
     readRows(`cc_channel_item_availability?select=*&channel_code=eq.${CHANNEL}`),
+    readRows(`cc_customer_home_cards?select=*&channel_code=eq.${CHANNEL}&order=section_key.asc,sort_order.asc`),
+    readRows("cc_customer_promotions?select=id,code,title_en,title_ar,active&order=sort_order.asc,title_en.asc"),
     readRows(`cc_channel_admin_audit?select=id,actor_label,action,resource_type,resource_id,created_at&channel_code=eq.${CHANNEL}&order=created_at.desc&limit=100`),
   ]);
   const branchById = new Map(coreBranches.map((branch: any) => [String(branch.id), branch]));
@@ -147,6 +180,8 @@ async function adminBootstrap() {
     areas,
     backups,
     availability,
+    homeCards,
+    promotions,
     audit: auditRows,
   };
 }
@@ -161,7 +196,52 @@ Deno.serve(async (req) => {
     const slugIndex = parts.lastIndexOf("city-center-customer-admin-api");
     const action = slugIndex >= 0 ? (parts[slugIndex + 1] || "bootstrap") : (parts.at(-1) || "bootstrap");
     if (action === "bootstrap" && req.method === "GET") return json(req, await adminBootstrap());
+
+    if (action === "card-image") {
+      const form = await req.formData();
+      const file = form.get("file");
+      const section = text(form.get("section"), 40);
+      if (!(file instanceof File)) return json(req, { error: "Choose an image to upload" }, 400);
+      if (!CARD_SECTIONS.has(section)) return json(req, { error: "Choose a valid homepage section" }, 400);
+      const uploaded = await uploadCardImage(file, section);
+      await audit(session, "upload", "home_card_image", uploaded.path, null, { image_url: uploaded.url });
+      return json(req, { imageUrl: uploaded.url, imagePath: uploaded.path });
+    }
+
     const body = await req.json().catch(() => ({}));
+
+    if (action === "home-card") {
+      const id = optionalUuid(body.id) || crypto.randomUUID();
+      const before = (await readRows(`cc_customer_home_cards?select=*&channel_code=eq.${CHANNEL}&id=eq.${id}&limit=1`))[0] || null;
+      const section = text(body.sectionKey || before?.section_key, 40);
+      const targetType = text(body.targetType || before?.target_type || "none", 40);
+      const targetValue = targetType === "none" ? null : text(body.targetValue, 200) || null;
+      const imageUrl = text(body.imageUrl || before?.image_url, 1000);
+      const rawSlot = text(body.slotKey || before?.slot_key || `card-${id}`, 80).toLowerCase();
+      const slotKey = rawSlot.replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+      if (!CARD_SECTIONS.has(section)) return json(req, { error: "Choose a valid homepage section" }, 400);
+      if (!CARD_TARGETS.has(targetType)) return json(req, { error: "Choose a valid tap action" }, 400);
+      if (!imageUrl) return json(req, { error: "Upload or enter a card image" }, 400);
+      if (targetType !== "none" && !targetValue) return json(req, { error: "Choose where this card should open" }, 400);
+      if (!slotKey) return json(req, { error: "Card key is required" }, 400);
+      const saved = await writeRow("cc_customer_home_cards", {
+        channel_code: CHANNEL,
+        id,
+        slot_key: slotKey,
+        section_key: section,
+        image_url: imageUrl,
+        image_path: text(body.imagePath || before?.image_path, 500) || null,
+        alt_text_en: text(body.altTextEn, 240) || null,
+        alt_text_ar: text(body.altTextAr, 240) || null,
+        target_type: targetType,
+        target_value: targetValue,
+        sort_order: Math.round(number(body.sortOrder, before?.sort_order || 0)),
+        is_active: bool(body.active, true),
+        updated_at: new Date().toISOString(),
+      }, "channel_code,id");
+      await audit(session, before ? "update" : "create", "home_card", id, before, saved);
+      return json(req, { homeCard: saved });
+    }
 
     if (action === "settings") {
       const before = (await readRows(`cc_sales_channels?select=*&code=eq.${CHANNEL}&limit=1`))[0] || null;

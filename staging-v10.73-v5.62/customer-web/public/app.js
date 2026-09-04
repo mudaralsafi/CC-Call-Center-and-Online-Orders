@@ -271,7 +271,41 @@ function kfcDealCard(card,index){
  const item=card.item;const unavailable=isItemUnavailable(item);
  return `<article class="kfc-deal-card"><img src="assets/mockup/${homeProductImage(card)}?v=5.9.2" alt=""><div><h3>${esc(itemName(item))}</h3><p>${esc(itemDesc(item)||`${state.lang==='ar'?'وجبة سيتي سنتر المميزة':'A City Center favourite meal'}`)}</p><div class="kfc-deal-bottom"><button data-add="${item.id}" ${unavailable?'disabled':''}>${t('offers')}</button><strong>${fmt(item.price)}</strong></div></div></article>`;
 }
+function managedHomeCards(section){return (state.bootstrap?.homeCards||[]).filter(card=>card.section_key===section).sort((a,b)=>Number(a.sort_order||0)-Number(b.sort_order||0))}
+function managedHomeCardAlt(card){return state.lang==='ar'?(card.alt_text_ar||card.alt_text_en||''):(card.alt_text_en||card.alt_text_ar||'')}
+function managedHomeCardAttrs(card){
+ const type=card.target_type,value=String(card.target_value||'');
+ if(type==='view'&&['home','menu','offers','orders'].includes(value))return `data-view="${esc(value)}"`;
+ if(type==='service'&&['delivery','pickup'].includes(value))return `data-service="${esc(value)}"`;
+ if(type==='category'&&value)return `data-category="${esc(value)}"`;
+ if(type==='item'&&value)return `data-add="${esc(value)}"`;
+ if(type==='promotion'&&value)return `data-promo="${esc(value)}"`;
+ return 'disabled';
+}
+function managedHomeCard(card){
+ const active=card.target_type==='service'&&card.target_value===state.service?' active':'';
+ return `<button class="kfc-image-card kfc-image-${esc(card.section_key)}${active}" ${managedHomeCardAttrs(card)} aria-label="${esc(managedHomeCardAlt(card))}"><img src="${esc(card.image_url)}" alt="${esc(managedHomeCardAlt(card))}"></button>`;
+}
+function managedHomeSection(section,title,emoji,view,showAll=true){
+ const cards=managedHomeCards(section);if(!cards.length)return'';
+ const layout=section==='category'?'kfc-image-grid':`kfc-image-scroll kfc-image-scroll-${section}`;
+ return `<section class="kfc-home-section kfc-managed-${section}-section">${kfcSectionHead(title,emoji,view,showAll)}<div class="${layout}">${cards.map(managedHomeCard).join('')}</div></section>`;
+}
+function managedHomePage(){
+ const services=managedHomeCards('service'),loyalty=managedHomeCards('loyalty'),banners=managedHomeCards('banner');
+ return `<div class="kfc-home-fixed">${kfcHomeHeader()}${services.length?`<div class="kfc-service-strip kfc-image-service-strip">${services.map(managedHomeCard).join('')}</div>`:''}</div><main class="page kfc-home-page kfc-managed-home">
+  ${managedHomeSection('exclusive',state.lang==='ar'?'عروض حصرية':'Exclusive offers','🍟','offers',false)}
+  ${managedHomeSection('category',t('explore'),'🍗','menu')}
+  ${loyalty.map(managedHomeCard).join('')}
+  ${managedHomeSection('bestseller',state.lang==='ar'?'أفضل المبيعات':'Bestsellers','🌟','menu',false)}
+  ${managedHomeSection('deal',state.lang==='ar'?'أفضل العروض':'Best offers','🪄','offers')}
+  ${banners.map(managedHomeCard).join('')}
+  <footer class="kfc-brand-footer"><img src="assets/logo.png" alt="City Center"><p>${state.lang==='ar'?'طعم تحبه · جودة تثق بها':'The taste you love · quality you trust'}</p></footer>
+  <div class="kfc-page-end"></div>
+ </main>${cartSticky()}${nav()}`;
+}
 function homePage(){
+ if(state.bootstrap?.homeCardsManaged===true)return managedHomePage();
  const promos=state.bootstrap?.promotions||[];
  const cats=preferredHomeCategories().slice(0,6);
  const best=preferredHomeProducts();

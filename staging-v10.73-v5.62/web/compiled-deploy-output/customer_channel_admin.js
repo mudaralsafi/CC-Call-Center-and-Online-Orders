@@ -9,11 +9,15 @@
   const yes=value=>value!==false;
   const checked=value=>yes(value)?'checked':'';
   const selected=(a,b)=>String(a??'')===String(b??'')?'selected':'';
-  const validTabs=new Set(['overview','menu','modifiers','delivery','branches','providers','history']);
+  const validTabs=new Set(['overview','home','menu','modifiers','delivery','branches','providers','history']);
+  const cardSections=[['service','Service options'],['exclusive','Exclusive offers'],['category','Menu categories'],['loyalty','Loyalty banner'],['bestseller','Bestsellers'],['deal','Best offers'],['banner','Wide banners']];
+  const cardTargets=[['none','No action'],['view','Open a page'],['service','Choose service'],['category','Open category'],['item','Add product'],['promotion','Apply promotion']];
 
   async function request(action,method='GET',body=null){
     if(typeof liveToken==='undefined'||!liveToken)throw new Error('Sign in again to manage Customer Web.');
-    const response=await fetch(`${API}/${action}`,{method,headers:{'Content-Type':'application/json','Authorization':'Bearer '+liveToken},body:body==null?undefined:JSON.stringify(body)});
+    const form=body instanceof FormData;
+    const headers={'Authorization':'Bearer '+liveToken};if(!form)headers['Content-Type']='application/json';
+    const response=await fetch(`${API}/${action}`,{method,headers,body:body==null?undefined:(form?body:JSON.stringify(body))});
     let payload={};try{payload=await response.json()}catch{payload={error:'Invalid server response'}}
     if(!response.ok)throw new Error(payload.error||`Request failed (${response.status})`);
     return payload;
@@ -33,6 +37,16 @@
   function branchOptions(value,blank=false){return `${blank?'<option value="">— None —</option>':''}${(state.data?.branches||[]).map(x=>`<option value="${esc(x.branch_id||x.id)}" ${selected(x.branch_id||x.id,value)}>${esc(x.name_en||x.legacy_name)}</option>`).join('')}`}
   function providerOptions(value,blank=true){return `${blank?'<option value="">— Default / none —</option>':''}${(state.data?.providers||[]).map(x=>`<option value="${esc(x.id)}" ${selected(x.id,value)}>${esc(x.name_en)}${x.active===false?' (disabled)':''}</option>`).join('')}`}
   function categoryOptions(value,blank=true){return `${blank?'<option value="">— Uncategorized —</option>':''}${(state.data?.categories||[]).map(x=>`<option value="${esc(x.id)}" ${selected(x.id,value)}>${esc(x.name_en)}${x.is_active===false?' (hidden)':''}</option>`).join('')}`}
+  function cardSectionOptions(value){return cardSections.map(x=>`<option value="${x[0]}" ${selected(x[0],value)}>${x[1]}</option>`).join('')}
+  function cardTargetTypeOptions(value){return cardTargets.map(x=>`<option value="${x[0]}" ${selected(x[0],value)}>${x[1]}</option>`).join('')}
+  function cardTargetValueOptions(type,value){
+    if(type==='view')return `<select data-field="targetValue"><option value="home" ${selected(value,'home')}>Home</option><option value="menu" ${selected(value,'menu')}>Menu</option><option value="offers" ${selected(value,'offers')}>Offers</option><option value="orders" ${selected(value,'orders')}>Orders</option></select>`;
+    if(type==='service')return `<select data-field="targetValue"><option value="delivery" ${selected(value,'delivery')}>Delivery</option><option value="pickup" ${selected(value,'pickup')}>Pickup</option></select>`;
+    if(type==='category')return `<select data-field="targetValue">${categoryOptions(value,false)}</select>`;
+    if(type==='item')return `<select data-field="targetValue">${(state.data?.items||[]).map(x=>`<option value="${esc(x.id)}" ${selected(x.id,value)}>${esc(x.name_en)}${x.is_active===false?' (hidden)':''}</option>`).join('')}</select>`;
+    if(type==='promotion')return `<select data-field="targetValue">${(state.data?.promotions||[]).map(x=>`<option value="${esc(x.code||'')}" ${selected(x.code,value)}>${esc(x.title_en||x.code||'Promotion')}${x.active===false?' (inactive)':''}</option>`).join('')}</select>`;
+    return '<input data-field="targetValue" value="" disabled placeholder="No action">';
+  }
 
   function summary(){const d=state.data;return `<div class="cc-channel-summary">
     <div><b>${d.items?.filter(x=>x.is_active).length||0}</b><span>Active Products</span></div>
@@ -54,6 +68,28 @@
     </section>
     <section class="cc-channel-card cc-channel-explainer"><span class="cc-channel-kicker">ISOLATION</span><h2>Call Center remains unchanged</h2><div class="cc-channel-flow"><span>Call Center Configuration</span><i>separate</i><span>Customer Web Configuration</span></div><p>Products, prices, areas, fees, ETA, providers and enabled branches on this page are stored independently. Orders still enter the shared branch order pipeline.</p></section>
   </div>`}
+
+  function homeCards(){const cards=state.data.homeCards||[];return `<section class="cc-channel-card cc-home-cards-manager">
+    <div class="cc-channel-card-head"><div><span class="cc-channel-kicker">HOMEPAGE CONTENT</span><h2>Image-only Cards</h2></div><span>${cards.filter(x=>x.is_active).length} visible · ${cards.length} total</span></div>
+    <div class="cc-home-card-notice"><b>Put all visible text inside the artwork.</b><span>The website adds no title, price, badge, or caption over these images. Product prices used at checkout still come securely from Menu &amp; Prices.</span></div>
+    <div class="cc-home-card-create"><select id="ccNewHomeCardSection">${cardSectionOptions('exclusive')}</select><input id="ccNewHomeCardKey" placeholder="Optional card key"><input id="ccNewHomeCardAlt" placeholder="Accessibility description"><input id="ccNewHomeCardFile" type="file" accept="image/jpeg,image/png,image/webp,image/avif"><button class="cc-btn cc-btn-primary" data-cc-add-home-card>+ Upload Card</button></div>
+    <p class="cc-home-card-help">Upload JPG, PNG, WebP, or AVIF up to 8 MB. For crisp mobile artwork, export at least 1200 px wide. Each section preserves its current KFC-style shape.</p>
+    <div class="cc-home-card-grid">${cards.map(card=>`<article class="cc-home-card-row" data-cc-home-card-row="${esc(card.id)}">
+      <div class="cc-home-card-preview"><img src="${esc(card.image_url)}" alt=""><span>${esc(cardSections.find(x=>x[0]===card.section_key)?.[1]||card.section_key)}</span></div>
+      <div class="cc-home-card-fields">
+        <label>Section<select data-field="sectionKey">${cardSectionOptions(card.section_key)}</select></label>
+        <label>Card key<input data-field="slotKey" value="${esc(card.slot_key)}"></label>
+        <label>English accessibility text<input data-field="altTextEn" value="${esc(card.alt_text_en||'')}"></label>
+        <label>Arabic accessibility text<input data-field="altTextAr" value="${esc(card.alt_text_ar||'')}"></label>
+        <label>Tap action<select data-field="targetType">${cardTargetTypeOptions(card.target_type)}</select></label>
+        <label class="cc-home-card-target">Opens${cardTargetValueOptions(card.target_type,card.target_value)}</label>
+        <label>Order<input data-field="sortOrder" type="number" step="1" value="${Number(card.sort_order||0)}"></label>
+        <label class="cc-channel-check cc-home-card-visible"><input data-field="active" type="checkbox" ${checked(card.is_active)}><span>${card.is_active?'Visible on website':'Hidden from website'}</span></label>
+        <input data-field="imageUrl" type="hidden" value="${esc(card.image_url)}"><input data-field="imagePath" type="hidden" value="${esc(card.image_path||'')}">
+      </div>
+      <div class="cc-home-card-actions"><input data-field="replacementFile" type="file" accept="image/jpeg,image/png,image/webp,image/avif"><button class="cc-btn cc-btn-quiet" data-cc-upload-home-card="${esc(card.id)}">Replace Image</button><button class="cc-btn cc-btn-primary" data-cc-save-home-card="${esc(card.id)}">Save Card</button></div>
+    </article>`).join('')||'<div class="cc-channel-empty">No homepage cards yet. Upload the first card above.</div>'}</div>
+  </section>`}
 
   function categoriesBlock(){return `<section class="cc-channel-card"><div class="cc-channel-card-head"><div><span class="cc-channel-kicker">CUSTOMER CATEGORIES</span><h2>Categories</h2></div></div>
     <div class="cc-channel-inline-create"><input id="ccNewCategoryEn" placeholder="New category name"><input id="ccNewCategoryAr" placeholder="Arabic name"><button class="cc-btn cc-btn-primary" data-cc-add-category>+ Add</button></div>
@@ -89,14 +125,16 @@
 
   function history(){return `<section class="cc-channel-card"><div class="cc-channel-card-head"><div><span class="cc-channel-kicker">AUDIT</span><h2>Customer Web Changes</h2></div><span>Latest 100 changes</span></div><div class="cc-channel-history">${(state.data.audit||[]).map(entry=>`<div><time>${esc(new Date(entry.created_at).toLocaleString())}</time><b>${esc(entry.actor_label)}</b><span>${esc(entry.action)} ${esc(entry.resource_type)}</span><code>${esc(entry.resource_id||'')}</code></div>`).join('')||'<div class="cc-channel-empty">No customer-channel changes yet.</div>'}</div></section>`}
 
-  function content(){return state.tab==='overview'?overview():state.tab==='menu'?menu():state.tab==='modifiers'?modifiers():state.tab==='delivery'?delivery():state.tab==='branches'?branches():state.tab==='providers'?providers():history()}
+  function content(){return state.tab==='overview'?overview():state.tab==='home'?homeCards():state.tab==='menu'?menu():state.tab==='modifiers'?modifiers():state.tab==='delivery'?delivery():state.tab==='branches'?branches():state.tab==='providers'?providers():history()}
 
-  function renderPageHeading(){const headings={overview:['Settings','Customer Web channel rules and separation.'],branches:['Branches','Customer Web branch access, services and timing.'],delivery:['Delivery Areas','Customer Web areas, fees, providers and delivery times.'],menu:['Menu & Prices','Customer Web products, categories and prices.'],modifiers:['Modifiers','Customer Web choices, extras and additional prices.'],history:['History','Customer Web configuration change history.'],providers:['Providers','Customer Web delivery providers and timing buffers.']};const current=headings[state.tab]||headings.overview;const title=document.getElementById('customerChannelPageTitle'),description=document.getElementById('customerChannelPageDescription');if(title)title.textContent=current[0];if(description)description.textContent=current[1]}
+  function renderPageHeading(){const headings={overview:['Settings','Customer Web channel rules and separation.'],home:['Homepage Cards','Upload image-only cards and control their visibility, order and tap action.'],branches:['Branches','Customer Web branch access, services and timing.'],delivery:['Delivery Areas','Customer Web areas, fees, providers and delivery times.'],menu:['Menu & Prices','Customer Web products, categories and prices.'],modifiers:['Modifiers','Customer Web choices, extras and additional prices.'],history:['History','Customer Web configuration change history.'],providers:['Providers','Customer Web delivery providers and timing buffers.']};const current=headings[state.tab]||headings.overview;const title=document.getElementById('customerChannelPageTitle'),description=document.getElementById('customerChannelPageDescription');if(title)title.textContent=current[0];if(description)description.textContent=current[1]}
   function renderShell(){const el=root();if(!el)return;renderPageHeading();document.getElementById('customerChannelRefresh').onclick=()=>load(true);if(state.loading&&!state.data){el.innerHTML='<div class="cc-channel-loading">Loading independent Customer Web configuration…</div>';return}if(state.error&&!state.data){el.innerHTML=`<div class="cc-channel-error"><b>Could not load Customer Web settings</b><span>${esc(state.error)}</span><button class="cc-btn cc-btn-primary" data-cc-retry>Retry</button></div>`;el.querySelector('[data-cc-retry]').onclick=()=>load(true);return}if(!state.data){el.innerHTML='';return}el.innerHTML=`${summary()}<div id="ccChannelMessage" class="cc-channel-message"></div>${content()}`;bind()}
   function field(row,name){return row.querySelector(`[data-field="${name}"]`)}
   function value(row,name){const el=field(row,name);return el?.type==='checkbox'?el.checked:el?.value}
   function message(textValue,error=false){const el=document.getElementById('ccChannelMessage');if(!el)return;el.textContent=textValue;el.className='cc-channel-message '+(error?'error':'success');if(textValue)setTimeout(()=>{if(el.textContent===textValue)el.textContent=''},4500)}
   async function save(action,payload,button){const old=button?.textContent;if(button){button.disabled=true;button.textContent='Saving…'}try{await request(action,'POST',payload);message('Customer Web configuration saved.');state.data=null;await load(true)}catch(error){message(error?.message||String(error),true);if(button){button.disabled=false;button.textContent=old}}}
+  async function uploadCardFile(file,section){const form=new FormData();form.append('file',file);form.append('section',section);return request('card-image','POST',form)}
+  function homeCardPayload(row,card){return {id:card.id,sectionKey:value(row,'sectionKey'),slotKey:value(row,'slotKey'),altTextEn:value(row,'altTextEn'),altTextAr:value(row,'altTextAr'),targetType:value(row,'targetType'),targetValue:value(row,'targetValue'),sortOrder:value(row,'sortOrder'),active:value(row,'active'),imageUrl:value(row,'imageUrl'),imagePath:value(row,'imagePath')}}
 
   function bind(){const el=root();if(!el)return;
     const search=el.querySelector('#ccChannelMenuSearch');if(search)search.oninput=event=>{state.menuSearch=event.target.value;renderShell();const next=root().querySelector('#ccChannelMenuSearch');next?.focus();next?.setSelectionRange(state.menuSearch.length,state.menuSearch.length)};
@@ -113,6 +151,10 @@
     el.querySelectorAll('[data-cc-save-branch]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-branch-row]');save('branch',{branchId:button.dataset.ccSaveBranch,providerId:value(row,'providerId'),active:value(row,'active'),deliveryEnabled:value(row,'deliveryEnabled'),pickupEnabled:value(row,'pickupEnabled'),acceptingOrders:value(row,'acceptingOrders'),pickupEtaMinutes:value(row,'pickupEtaMinutes'),extraDelayMinutes:value(row,'extraDelayMinutes')},button)});
     el.querySelector('[data-cc-add-provider]')?.addEventListener('click',event=>save('provider',{code:document.getElementById('ccNewProviderCode').value,nameEn:document.getElementById('ccNewProviderName').value,nameAr:document.getElementById('ccNewProviderNameAr').value,providerType:document.getElementById('ccNewProviderType').value,etaBufferMinutes:document.getElementById('ccNewProviderBuffer').value,active:true},event.currentTarget));
     el.querySelectorAll('[data-cc-save-provider]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-provider-row]'),provider=state.data.providers.find(x=>String(x.id)===button.dataset.ccSaveProvider);save('provider',{id:provider.id,code:provider.code,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),providerType:value(row,'providerType'),etaBufferMinutes:value(row,'etaBufferMinutes'),contactLabel:provider.contact_label,active:value(row,'active')},button)});
+    el.querySelector('[data-cc-add-home-card]')?.addEventListener('click',async event=>{const button=event.currentTarget,file=document.getElementById('ccNewHomeCardFile').files?.[0],section=document.getElementById('ccNewHomeCardSection').value,key=document.getElementById('ccNewHomeCardKey').value,alt=document.getElementById('ccNewHomeCardAlt').value,old=button.textContent;if(!file)return message('Choose an image first.',true);button.disabled=true;button.textContent='Uploading…';try{const uploaded=await uploadCardFile(file,section);await request('home-card','POST',{sectionKey:section,slotKey:key||`card-${Date.now()}`,altTextEn:alt,altTextAr:alt,targetType:'none',sortOrder:(state.data.homeCards||[]).filter(x=>x.section_key===section).length*10+10,active:true,imageUrl:uploaded.imageUrl,imagePath:uploaded.imagePath});message('Homepage card uploaded.');state.data=null;await load(true)}catch(error){message(error?.message||String(error),true);button.disabled=false;button.textContent=old}});
+    el.querySelectorAll('[data-cc-home-card-row] [data-field="targetType"]').forEach(select=>select.onchange=()=>{const row=select.closest('[data-cc-home-card-row]'),holder=row.querySelector('.cc-home-card-target');holder.innerHTML=`Opens${cardTargetValueOptions(select.value,'')}`});
+    el.querySelectorAll('[data-cc-upload-home-card]').forEach(button=>button.onclick=async()=>{const row=button.closest('[data-cc-home-card-row]'),file=field(row,'replacementFile')?.files?.[0],section=value(row,'sectionKey'),old=button.textContent;if(!file)return message('Choose a replacement image first.',true);button.disabled=true;button.textContent='Uploading…';try{const uploaded=await uploadCardFile(file,section);field(row,'imageUrl').value=uploaded.imageUrl;field(row,'imagePath').value=uploaded.imagePath;row.querySelector('.cc-home-card-preview img').src=uploaded.imageUrl;message('Image uploaded. Click Save Card to publish this replacement.');button.disabled=false;button.textContent=old}catch(error){message(error?.message||String(error),true);button.disabled=false;button.textContent=old}});
+    el.querySelectorAll('[data-cc-save-home-card]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-home-card-row]'),card=state.data.homeCards.find(x=>String(x.id)===button.dataset.ccSaveHomeCard);save('home-card',homeCardPayload(row,card),button)});
   }
 
   window.CCCustomerChannelAdmin={

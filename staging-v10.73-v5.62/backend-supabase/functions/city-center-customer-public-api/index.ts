@@ -35,6 +35,8 @@ type BootstrapPayload = BootstrapData & {
   currency: string;
   services: string[];
   paymentMethods: string[];
+  homeCards: unknown[];
+  homeCardsManaged: boolean;
 };
 
 let lastGoodPayload: BootstrapPayload | null = null;
@@ -68,6 +70,16 @@ function validateBootstrap(value: unknown): BootstrapData {
   return record as BootstrapData;
 }
 
+async function fetchHomeCards() {
+  const response = await rest(
+    `cc_customer_home_cards?select=id,slot_key,section_key,image_url,alt_text_en,alt_text_ar,target_type,target_value,sort_order&channel_code=eq.${CUSTOMER_CHANNEL}&is_active=eq.true&order=section_key.asc,sort_order.asc`,
+  );
+  if (response.status === 404) return { cards: [], managed: false };
+  if (!response.ok) throw new Error(`Homepage cards read failed (${response.status})`);
+  const body = await response.json();
+  return { cards: Array.isArray(body) ? body : [], managed: true };
+}
+
 async function fetchBootstrapData() {
   let lastError: unknown = new Error("Bootstrap RPC did not run");
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -77,7 +89,9 @@ async function fetchBootstrapData() {
         body: JSON.stringify({ p_channel_code: CUSTOMER_CHANNEL }),
       });
       if (!response.ok) throw new Error(`Bootstrap RPC failed (${response.status})`);
-      return validateBootstrap(await response.json());
+      const data = validateBootstrap(await response.json());
+      const home = await fetchHomeCards();
+      return { data, home };
     } catch (error) {
       lastError = error;
       if (attempt === 0) await sleep(RETRY_DELAY_MS);
@@ -89,7 +103,8 @@ async function fetchBootstrapData() {
 async function loadBootstrap() {
   if (!bootstrapInFlight) {
     bootstrapInFlight = fetchBootstrapData()
-      .then(data => {
+      .then(result => {
+        const { data, home } = result;
         const settings = data.settings || {};
         const payload: BootstrapPayload = {
           version: 2,
@@ -98,6 +113,8 @@ async function loadBootstrap() {
           currency: String(settings.currency || "IQD"),
           services: Array.isArray(settings.services) ? settings.services.map(String) : ["delivery", "pickup"],
           paymentMethods: Array.isArray(settings.payment_methods) ? settings.payment_methods.map(String) : ["cash"],
+          homeCards: home.cards,
+          homeCardsManaged: home.managed,
           ...data,
         };
         lastGoodPayload = payload;

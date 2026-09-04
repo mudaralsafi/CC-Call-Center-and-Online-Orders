@@ -29,12 +29,13 @@ const labels = body => [...body.matchAll(/<button[^>]*>[\s\S]*?<span>([^<]+)<\/s
 const expectedCallCenter = ['Branches', 'Delivery Areas', 'Menu & Prices', 'Modifiers', 'History', 'Settings', 'Users'];
 const expectedCustomer = ['Branches', 'Delivery Areas', 'Menu & Prices', 'Modifiers', 'History', 'Settings', 'Providers'];
 if (JSON.stringify(labels(groups[0][2])) !== JSON.stringify(expectedCallCenter)) throw new Error('Call Center page names or order changed');
-if (JSON.stringify(labels(groups[1][2])) !== JSON.stringify(expectedCustomer)) throw new Error('Customer Web page names or order changed');
+const customerLabels = labels(groups[1][2]).filter(label => label !== 'Homepage Cards');
+if (JSON.stringify(customerLabels) !== JSON.stringify(expectedCustomer)) throw new Error('Existing Customer Web page names or relative order changed');
 
 for (const marker of [
   'id="adminSidebarToggle"', 'id="adminNavigation"', 'cc-admin-nav-collapsed',
   'setAdminSidebarCollapsed', "localStorage.getItem('cc_admin_nav_collapsed')",
-  'id="adminCustomerChannel"', 'customer_channel_admin.js?v=10.74.0-staging',
+  'id="adminCustomerChannel"', 'customer_channel_admin.js?v=',
 ]) requireText(`${html}\n${app}\n${css}`, marker, 'expandable customer admin navigation');
 
 for (const marker of [
