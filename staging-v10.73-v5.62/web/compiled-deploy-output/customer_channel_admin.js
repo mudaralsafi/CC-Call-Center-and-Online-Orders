@@ -4,8 +4,10 @@
   const API='https://crtaidddnnybksaupidx.supabase.co/functions/v1/city-center-customer-admin-api';
   const state={data:null,loading:false,error:'',tab:'overview',menuSearch:'',modifierGroupId:''};
   const root=()=>document.getElementById('customerChannelAdminRoot');
+  const language=()=>window.CCI18N?.language||(localStorage.getItem('cc_ui_language')==='en'?'en':'ar');
+  const isArabic=()=>language()==='ar';
   const esc=value=>String(value??'').replace(/[&<>'"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[ch]));
-  const money=value=>Number(value||0).toLocaleString('en-US')+' IQD';
+  const money=value=>Number(value||0).toLocaleString(isArabic()?'ar-IQ':'en-US')+(isArabic()?' د.ع':' IQD');
   const yes=value=>value!==false;
   const checked=value=>yes(value)?'checked':'';
   const selected=(a,b)=>String(a??'')===String(b??'')?'selected':'';
@@ -39,12 +41,13 @@
     finally{state.loading=false;renderShell()}
   }
 
-  function branchName(id){const branch=state.data?.branches?.find(x=>String(x.branch_id||x.id)===String(id));return branch?.name_en||branch?.legacy_name||'Unknown branch'}
-  function providerName(id){const provider=state.data?.providers?.find(x=>String(x.id)===String(id));return provider?.name_en||'No provider'}
-  function categoryName(id){const category=state.data?.categories?.find(x=>String(x.id)===String(id));return category?.name_en||'Uncategorized'}
-  function branchOptions(value,blank=false){return `${blank?'<option value="">— None —</option>':''}${(state.data?.branches||[]).map(x=>`<option value="${esc(x.branch_id||x.id)}" ${selected(x.branch_id||x.id,value)}>${esc(x.name_en||x.legacy_name)}</option>`).join('')}`}
-  function providerOptions(value,blank=true){return `${blank?'<option value="">— Default / none —</option>':''}${(state.data?.providers||[]).map(x=>`<option value="${esc(x.id)}" ${selected(x.id,value)}>${esc(x.name_en)}${x.active===false?' (disabled)':''}</option>`).join('')}`}
-  function categoryOptions(value,blank=true){return `${blank?'<option value="">— Uncategorized —</option>':''}${(state.data?.categories||[]).map(x=>`<option value="${esc(x.id)}" ${selected(x.id,value)}>${esc(x.name_en)}${x.is_active===false?' (hidden)':''}</option>`).join('')}`}
+  function localizedName(record,fallback=''){return isArabic()?(record?.name_ar||record?.name_en||fallback):(record?.name_en||record?.name_ar||fallback)}
+  function branchName(id){const branch=state.data?.branches?.find(x=>String(x.branch_id||x.id)===String(id));return localizedName(branch,branch?.legacy_name||(isArabic()?'فرع غير معروف':'Unknown branch'))}
+  function providerName(id){const provider=state.data?.providers?.find(x=>String(x.id)===String(id));return localizedName(provider,isArabic()?'لا توجد شركة توصيل':'No provider')}
+  function categoryName(id){const category=state.data?.categories?.find(x=>String(x.id)===String(id));return localizedName(category,isArabic()?'غير مصنف':'Uncategorized')}
+  function branchOptions(value,blank=false){return `${blank?'<option value="">— None —</option>':''}${(state.data?.branches||[]).map(x=>`<option value="${esc(x.branch_id||x.id)}" ${selected(x.branch_id||x.id,value)}>${esc(localizedName(x,x.legacy_name))}</option>`).join('')}`}
+  function providerOptions(value,blank=true){return `${blank?'<option value="">— Default / none —</option>':''}${(state.data?.providers||[]).map(x=>`<option value="${esc(x.id)}" ${selected(x.id,value)}>${esc(localizedName(x))}${x.active===false?' (disabled)':''}</option>`).join('')}`}
+  function categoryOptions(value,blank=true){return `${blank?'<option value="">— Uncategorized —</option>':''}${(state.data?.categories||[]).map(x=>`<option value="${esc(x.id)}" ${selected(x.id,value)}>${esc(localizedName(x))}${x.is_active===false?' (hidden)':''}</option>`).join('')}`}
   function cardSectionMeta(value){return cardSections.find(x=>x[0]===value)||[value,value,'Use the listed section size','']}
   function cardSectionOptions(value){return cardSections.map(x=>`<option value="${x[0]}" ${selected(x[0],value)}>${x[1]} — ${x[2]}</option>`).join('')}
   function cardSectionSize(value){const section=cardSectionMeta(value);return `${section[2]}${section[3]?` · ${section[3]}`:''}`}
@@ -53,8 +56,8 @@
     if(type==='view')return `<select data-field="targetValue"><option value="home" ${selected(value,'home')}>Home</option><option value="menu" ${selected(value,'menu')}>Menu</option><option value="offers" ${selected(value,'offers')}>Offers</option><option value="orders" ${selected(value,'orders')}>Orders</option></select>`;
     if(type==='service')return `<select data-field="targetValue"><option value="delivery" ${selected(value,'delivery')}>Delivery</option><option value="pickup" ${selected(value,'pickup')}>Pickup</option></select>`;
     if(type==='category')return `<select data-field="targetValue">${categoryOptions(value,false)}</select>`;
-    if(type==='item')return `<select data-field="targetValue">${(state.data?.items||[]).map(x=>`<option value="${esc(x.id)}" ${selected(x.id,value)}>${esc(x.name_en)}${x.is_active===false?' (hidden)':''}</option>`).join('')}</select>`;
-    if(type==='promotion')return `<select data-field="targetValue">${(state.data?.promotions||[]).map(x=>`<option value="${esc(x.code||'')}" ${selected(x.code,value)}>${esc(x.title_en||x.code||'Promotion')}${x.active===false?' (inactive)':''}</option>`).join('')}</select>`;
+    if(type==='item')return `<select data-field="targetValue">${(state.data?.items||[]).map(x=>`<option value="${esc(x.id)}" ${selected(x.id,value)}>${esc(localizedName(x))}${x.is_active===false?' (hidden)':''}</option>`).join('')}</select>`;
+    if(type==='promotion')return `<select data-field="targetValue">${(state.data?.promotions||[]).map(x=>`<option value="${esc(x.code||'')}" ${selected(x.code,value)}>${esc(isArabic()?(x.title_ar||x.title_en||x.code||'عرض'):(x.title_en||x.title_ar||x.code||'Promotion'))}${x.active===false?' (inactive)':''}</option>`).join('')}</select>`;
     return '<input data-field="targetValue" value="" disabled placeholder="No action">';
   }
 
@@ -115,7 +118,7 @@
     </div></section>`}
 
   function modifiers(){const groups=state.data.modifierGroups||[];let current=groups.find(x=>String(x.id)===String(state.modifierGroupId))||groups[0];if(current)state.modifierGroupId=current.id;const options=(state.data.modifierOptions||[]).filter(x=>String(x.group_id)===String(current?.id));return `<section class="cc-channel-card"><div class="cc-channel-card-head"><div><span class="cc-channel-kicker">CUSTOMER MODIFIERS</span><h2>Modifier Groups & Extra Prices</h2></div><span>${groups.length} groups · ${(state.data.modifierOptions||[]).length} options</span></div>
-    ${current?`<div class="cc-channel-toolbar"><select id="ccModifierGroupSelect">${groups.map(group=>`<option value="${esc(group.id)}" ${selected(group.id,current.id)}>${esc(group.name_en)} — ${esc(state.data.items?.find(x=>String(x.id)===String(group.item_id))?.name_en||'Product')}</option>`).join('')}</select><span>Each option and price is independent from Call Center.</span></div>
+    ${current?`<div class="cc-channel-toolbar"><select id="ccModifierGroupSelect">${groups.map(group=>{const item=state.data.items?.find(x=>String(x.id)===String(group.item_id));return `<option value="${esc(group.id)}" ${selected(group.id,current.id)}>${esc(localizedName(group))} — ${esc(localizedName(item,isArabic()?'المنتج':'Product'))}</option>`}).join('')}</select><span>Each option and price is independent from Call Center.</span></div>
     <div class="cc-channel-group-editor" data-cc-group-row="${esc(current.id)}"><input data-field="nameEn" value="${esc(current.name_en)}"><input data-field="nameAr" value="${esc(current.name_ar||'')}" placeholder="Arabic group name"><select data-field="selectionType"><option value="single" ${selected(current.selection_type,'single')}>Single choice</option><option value="multi" ${selected(current.selection_type,'multi')}>Multiple choice</option></select><input data-field="minSelect" type="number" min="0" value="${Number(current.min_select||0)}"><input data-field="maxSelect" type="number" min="0" value="${Number(current.max_select||0)}"><label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(current.is_active)}><span>Active</span></label><button class="cc-btn cc-btn-quiet" data-cc-save-group="${esc(current.id)}">Save Group</button></div>
     <div class="cc-channel-table cc-channel-option-table"><div class="cc-channel-table-head"><span>Option</span><span>Arabic</span><span>Extra Price</span><span>Status</span><span></span></div>${options.map(option=>`<div class="cc-channel-table-row" data-cc-option-row="${esc(option.id)}"><input data-field="nameEn" value="${esc(option.name_en)}"><input data-field="nameAr" value="${esc(option.name_ar||'')}" placeholder="Arabic"><input data-field="priceDelta" type="number" step="250" value="${Number(option.price_delta||0)}"><label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(option.is_active)}><span>${option.is_active?'Active':'Hidden'}</span></label><button class="cc-btn cc-btn-quiet" data-cc-save-option="${esc(option.id)}">Save</button></div>`).join('')||'<div class="cc-channel-empty">No options in this group.</div>'}</div>`:'<div class="cc-channel-empty">No modifier groups configured.</div>'}
   </section>`}
@@ -134,7 +137,8 @@
     <div class="cc-channel-table cc-channel-provider-table"><div class="cc-channel-table-head"><span>Provider</span><span>Arabic</span><span>Type</span><span>ETA Buffer</span><span>Status</span><span></span></div>${(state.data.providers||[]).map(provider=>`<div class="cc-channel-table-row" data-cc-provider-row="${esc(provider.id)}"><div><b>${esc(provider.code)}</b><input data-field="nameEn" value="${esc(provider.name_en)}"></div><input data-field="nameAr" value="${esc(provider.name_ar||'')}" placeholder="Arabic"><select data-field="providerType"><option value="in_house" ${selected(provider.provider_type,'in_house')}>In-house</option><option value="third_party" ${selected(provider.provider_type,'third_party')}>Third party</option><option value="pickup" ${selected(provider.provider_type,'pickup')}>Pickup</option></select><input data-field="etaBufferMinutes" type="number" min="0" value="${Number(provider.eta_buffer_minutes||0)}"><label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(provider.active)}><span>${provider.active?'Active':'Disabled'}</span></label><button class="cc-btn cc-btn-quiet" data-cc-save-provider="${esc(provider.id)}">Save</button></div>`).join('')}</div>
   </section>`}
 
-  function history(){return `<section class="cc-channel-card"><div class="cc-channel-card-head"><div><span class="cc-channel-kicker">AUDIT</span><h2>Customer Web Changes</h2></div><span>Latest 100 changes</span></div><div class="cc-channel-history">${(state.data.audit||[]).map(entry=>`<div><time>${esc(new Date(entry.created_at).toLocaleString())}</time><b>${esc(entry.actor_label)}</b><span>${esc(entry.action)} ${esc(entry.resource_type)}</span><code>${esc(entry.resource_id||'')}</code></div>`).join('')||'<div class="cc-channel-empty">No customer-channel changes yet.</div>'}</div></section>`}
+  function auditLabel(value){const key=String(value||'').toLowerCase().replace(/[._-]+/g,' ');const ar={create:'إنشاء',created:'إنشاء',update:'تحديث',updated:'تحديث',delete:'حذف',deleted:'حذف',upload:'رفع',settings:'الإعدادات','home card':'بطاقة الصفحة الرئيسية',provider:'شركة التوصيل',category:'التصنيف',item:'المنتج','modifier group':'مجموعة الإضافات','modifier option':'خيار الإضافة',branch:'الفرع',area:'المنطقة'};return isArabic()?(ar[key]||key):String(value||'')}
+  function history(){return `<section class="cc-channel-card"><div class="cc-channel-card-head"><div><span class="cc-channel-kicker">AUDIT</span><h2>Customer Web Changes</h2></div><span>Latest 100 changes</span></div><div class="cc-channel-history">${(state.data.audit||[]).map(entry=>`<div><time>${esc(new Date(entry.created_at).toLocaleString(isArabic()?'ar-IQ':'en-US'))}</time><b>${esc(entry.actor_label)}</b><span>${esc(auditLabel(entry.action))} ${esc(auditLabel(entry.resource_type))}</span><code>${esc(entry.resource_id||'')}</code></div>`).join('')||'<div class="cc-channel-empty">No customer-channel changes yet.</div>'}</div></section>`}
 
   function content(){return state.tab==='overview'?overview():state.tab==='home'?homeCards():state.tab==='menu'?menu():state.tab==='modifiers'?modifiers():state.tab==='delivery'?delivery():state.tab==='branches'?branches():state.tab==='providers'?providers():history()}
 
@@ -174,4 +178,5 @@
     setTab(tab){if(!validTabs.has(tab))return;state.tab=tab;renderShell()},
     getTab(){return state.tab}
   };
+  document.addEventListener('cc:languagechange',()=>{if(state.data)renderShell()});
 })();

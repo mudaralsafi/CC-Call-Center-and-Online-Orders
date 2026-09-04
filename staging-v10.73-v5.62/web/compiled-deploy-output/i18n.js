@@ -188,12 +188,69 @@
   });
 
   Object.assign(AR,{
-    'CALL CENTER':'مركز الاتصال','CUSTOMER WEB':'الزبون Web','Call Center settings':'إعدادات مركز الاتصال','Independent settings':'إعدادات مستقلة',
-    'Customer Web':'الزبون Web','Menu & Prices':'القائمة والأسعار','Providers':'شركات التوصيل','Change History':'سجل التغييرات','General Settings':'إعدادات عامة',
-    'History':'السجل','Expand menu':'فتح القائمة','Collapse menu':'إغلاق القائمة','Customer Web channel rules and separation.':'قواعد قناة الزبون Web وفصل إعداداتها.',
-    'Customer Web branch access, services and timing.':'فروع الزبون Web وخدماتها وأوقاتها.','Customer Web areas, fees, providers and delivery times.':'مناطق الزبون Web وأجورها وشركاتها وأوقات التوصيل.',
-    'Customer Web products, categories and prices.':'منتجات الزبون Web وتصنيفاتها وأسعارها.','Customer Web choices, extras and additional prices.':'خيارات وإضافات وأسعار الزبون Web.',
-    'Customer Web configuration change history.':'سجل تغييرات إعدادات الزبون Web.','Customer Web delivery providers and timing buffers.':'شركات توصيل الزبون Web وأوقات التأخير الإضافية.'
+    'CALL CENTER':'مركز الاتصال','CUSTOMER WEB':'تطبيق الزبون','Call Center settings':'إعدادات مركز الاتصال','Independent settings':'إعدادات مستقلة',
+    'Customer Web':'تطبيق الزبون','Menu & Prices':'القائمة والأسعار','Providers':'شركات التوصيل','Change History':'سجل التغييرات','General Settings':'إعدادات عامة',
+    'History':'السجل','Expand menu':'فتح القائمة','Collapse menu':'إغلاق القائمة','Customer Web channel rules and separation.':'قواعد تطبيق الزبون وفصل إعداداته.',
+    'Customer Web branch access, services and timing.':'فروع تطبيق الزبون وخدماتها وأوقاتها.','Customer Web areas, fees, providers and delivery times.':'مناطق تطبيق الزبون وأجورها وشركاتها وأوقات التوصيل.',
+    'Customer Web products, categories and prices.':'منتجات تطبيق الزبون وتصنيفاتها وأسعارها.','Customer Web choices, extras and additional prices.':'خيارات وإضافات وأسعار تطبيق الزبون.',
+    'Customer Web configuration change history.':'سجل تغييرات إعدادات تطبيق الزبون.','Customer Web delivery providers and timing buffers.':'شركات توصيل تطبيق الزبون وأوقات التأخير الإضافية.'
+  });
+
+  /* V10_77_CUSTOMER_ADMIN_ARABIC */
+  Object.assign(AR, {
+    'STAGING':'تجريبي','Admin navigation':'تنقل الإدارة','SEPARATE FROM CALL CENTER':'منفصل عن مركز الاتصال',
+    'Independent Customer Web settings.':'إعدادات مستقلة لتطبيق الزبون.','Loading customer-web configuration…':'جارٍ تحميل إعدادات تطبيق الزبون…',
+    'Homepage Cards':'بطاقات الصفحة الرئيسية','Upload image-only cards and control their visibility, order and tap action.':'ارفع بطاقات على شكل صور وتحكم بظهورها وترتيبها وإجراء الضغط عليها.',
+    'Active Products':'المنتجات الفعالة','Enabled Branches':'الفروع المفعلة','CHANNEL SETTINGS':'إعدادات القناة','Customer Web Rules':'قواعد تطبيق الزبون',
+    'ACTIVE':'فعال','PAUSED':'متوقف','Default Minimum Order':'الحد الأدنى الافتراضي للطلب','Channel accepting customer orders':'القناة تستقبل طلبات الزبائن',
+    'Allow scheduled delivery':'السماح بالتوصيل المجدول','Also respect physical branch sold-out status':'مراعاة حالة نفاد المادة في الفرع الفعلي',
+    'These settings apply only to Customer Web.':'هذه الإعدادات تخص تطبيق الزبون فقط.','Save Customer Settings':'حفظ إعدادات تطبيق الزبون',
+    'ISOLATION':'الفصل','Call Center remains unchanged':'يبقى مركز الاتصال دون تغيير','Call Center Configuration':'إعدادات مركز الاتصال',
+    'separate':'منفصل','Customer Web Configuration':'إعدادات تطبيق الزبون',
+    'Products, prices, areas, fees, ETA, providers and enabled branches on this page are stored independently. Orders still enter the shared branch order pipeline.':'تُحفظ المنتجات والأسعار والمناطق والأجور وأوقات التوصيل وشركات التوصيل والفروع المفعلة في هذه الصفحة بشكل مستقل. وتبقى الطلبات داخلة إلى مسار طلبات الفروع المشترك.',
+    'HOMEPAGE CONTENT':'محتوى الصفحة الرئيسية','Image-only Cards':'بطاقات صور فقط','visible':'ظاهر','total':'الإجمالي',
+    'Every card needs separate Arabic and English artwork.':'تحتاج كل بطاقة إلى صورة عربية وصورة إنجليزية منفصلتين.',
+    'Arabic mode uses the Arabic image and English mode uses the English image. Put all visible text inside the artwork. Product prices used at checkout still come securely from Menu & Prices.':'يعرض الوضع العربي الصورة العربية، ويعرض الوضع الإنجليزي الصورة الإنجليزية. ضع كل النص الظاهر داخل التصميم. وتأتي أسعار المنتجات عند إتمام الطلب بشكل آمن من قسم القائمة والأسعار.',
+    'Recommended upload sizes':'مقاسات الرفع الموصى بها','Use these exact canvas sizes to avoid cropping and keep text sharp on phones.':'استخدم مقاسات التصميم المحددة لتجنب القص والحفاظ على وضوح النص على الهواتف.',
+    'Service options':'خيارات الخدمة','Exclusive offers':'العروض الحصرية','Menu categories':'تصنيفات القائمة','Loyalty banner':'لافتة الولاء','Bestsellers':'الأكثر مبيعاً','Best offers':'أفضل العروض','Wide banners':'اللافتات العريضة',
+    'Optional card key':'مفتاح اختياري للبطاقة','English accessibility text':'نص إمكانية الوصول بالإنجليزية','Arabic accessibility text':'نص إمكانية الوصول بالعربية',
+    'Arabic artwork':'التصميم العربي','English artwork':'التصميم الإنجليزي','+ Upload Both Images':'+ رفع الصورتين',
+    'The selected section shows its required size in the list. Upload JPG, PNG, WebP, or AVIF up to 8 MB; WebP is recommended. Keep important text at least 5% away from every edge.':'يعرض القسم المحدد المقاس المطلوب في القائمة. ارفع صورة بإحدى الصيغ المدعومة بحجم لا يتجاوز ٨ ميغابايت، ويفضل تنسيق ويب. أبقِ النص المهم بعيداً عن كل حافة بنسبة ٥٪ على الأقل.',
+    'Arabic':'العربية','English':'الإنجليزية','Section':'القسم','Card key':'مفتاح البطاقة','Tap action':'إجراء الضغط','Opens':'يفتح','Order':'الترتيب',
+    'Visible on website':'ظاهر في الموقع','Hidden from website':'مخفي من الموقع','Arabic replacement':'الصورة العربية البديلة','English replacement':'الصورة الإنجليزية البديلة',
+    'Upload Arabic':'رفع العربية','Upload English':'رفع الإنجليزية','Save Card':'حفظ البطاقة','No homepage cards yet. Upload the first card above.':'لا توجد بطاقات للصفحة الرئيسية بعد. ارفع البطاقة الأولى أعلاه.',
+    'No action':'بدون إجراء','Open a page':'فتح صفحة','Choose service':'اختيار الخدمة','Open category':'فتح تصنيف','Add product':'إضافة منتج','Apply promotion':'تطبيق عرض',
+    'Home':'الرئيسية','Offers':'العروض','Orders':'الطلبات','Delivery':'التوصيل','Pickup':'الاستلام','Promotion':'العرض',
+    'CUSTOMER CATEGORIES':'تصنيفات تطبيق الزبون','New category name':'اسم التصنيف الجديد','Arabic name':'الاسم العربي','+ Add':'+ إضافة','Visible':'ظاهر',
+    'CUSTOMER CATALOG':'قائمة تطبيق الزبون','Products & Prices':'المنتجات والأسعار','products':'منتجات','SKU':'رمز المادة','English product name':'اسم المنتج بالإنجليزية','Arabic product name':'اسم المنتج بالعربية',
+    '+ Add Product':'+ إضافة منتج','Search customer product, SKU or category...':'ابحث عن منتج أو رمز مادة أو تصنيف في تطبيق الزبون...',
+    'Changes here do not change Call Center prices.':'التغييرات هنا لا تعدل أسعار مركز الاتصال.','Product':'المنتج','Customer Price':'سعر الزبون','Hidden':'مخفي','No products match the search.':'لا توجد منتجات مطابقة للبحث.',
+    'CUSTOMER MODIFIERS':'إضافات تطبيق الزبون','Modifier Groups & Extra Prices':'مجموعات الإضافات والأسعار الإضافية','groups':'مجموعات','options':'خيارات',
+    'Each option and price is independent from Call Center.':'كل خيار وسعر مستقل عن مركز الاتصال.','Arabic group name':'اسم المجموعة بالعربية','Single choice':'اختيار واحد','Multiple choice':'اختيارات متعددة',
+    'Save Group':'حفظ المجموعة','Option':'الخيار','Extra Price':'السعر الإضافي','No options in this group.':'لا توجد خيارات في هذه المجموعة.','No modifier groups configured.':'لا توجد مجموعات إضافات معرفة.',
+    'CUSTOMER DELIVERY':'توصيل تطبيق الزبون','Areas, Fees, Providers & ETA':'المناطق والأجور وشركات التوصيل والوقت المتوقع','areas':'مناطق','Routing area key':'مفتاح منطقة التوجيه',
+    'English display name':'اسم العرض بالإنجليزية','Arabic display name':'اسم العرض بالعربية','+ Add Area':'+ إضافة منطقة','Routing key':'مفتاح التوجيه','Minimum':'الحد الأدنى',
+    'CUSTOMER BRANCHES':'فروع تطبيق الزبون','Branch Access & Timing':'صلاحيات الفروع وأوقاتها','Physical operational safety still applies':'تبقى ضوابط السلامة التشغيلية للفروع مطبقة',
+    'Branch names':'أسماء الفروع','Services':'الخدمات','Pickup ETA':'وقت الاستلام المتوقع','Extra Delay':'التأخير الإضافي','Accepting':'يستقبل الطلبات','Enabled on Customer Web':'مفعل في تطبيق الزبون',
+    'DELIVERY PROVIDERS':'شركات التوصيل','Customer Delivery Providers':'شركات توصيل الزبائن','provider_code':'رمز شركة التوصيل','Provider name':'اسم شركة التوصيل',
+    'In-house':'توصيل داخلي','Third party':'شركة خارجية','ETA buffer':'وقت إضافي للتوصيل','+ Add Provider':'+ إضافة شركة توصيل','Provider':'شركة التوصيل','Type':'النوع','ETA Buffer':'الوقت الإضافي',
+    'AUDIT':'سجل التغييرات','Customer Web Changes':'تغييرات تطبيق الزبون','Latest 100 changes':'آخر ١٠٠ تغيير','No customer-channel changes yet.':'لا توجد تغييرات في قناة الزبون بعد.',
+    'Loading independent Customer Web configuration…':'جارٍ تحميل إعدادات تطبيق الزبون المستقلة…','Could not load Customer Web settings':'تعذر تحميل إعدادات تطبيق الزبون','Retry':'إعادة المحاولة',
+    'Saving…':'جارٍ الحفظ…','Customer Web configuration saved.':'تم حفظ إعدادات تطبيق الزبون.','Sign in again to manage Customer Web.':'سجل الدخول مجدداً لإدارة تطبيق الزبون.',
+    'Choose both Arabic and English artwork.':'اختر التصميم العربي والتصميم الإنجليزي.','Uploading both…':'جارٍ رفع الصورتين…','Arabic and English homepage artwork uploaded.':'تم رفع التصميمين العربي والإنجليزي للصفحة الرئيسية.',
+    'Uploading…':'جارٍ الرفع…','Choose a replacement Arabic image first.':'اختر الصورة العربية البديلة أولاً.','Choose a replacement English image first.':'اختر الصورة الإنجليزية البديلة أولاً.',
+    'Arabic image uploaded. Click Save Card to publish it.':'تم رفع الصورة العربية. اضغط حفظ البطاقة لنشرها.','English image uploaded. Click Save Card to publish it.':'تم رفع الصورة الإنجليزية. اضغط حفظ البطاقة لنشرها.',
+    '— None —':'— لا يوجد —','— Default / none —':'— الافتراضي / لا يوجد —','— Uncategorized —':'— غير مصنف —','Unknown branch':'فرع غير معروف','No provider':'لا توجد شركة توصيل','Uncategorized':'غير مصنف',
+    '(disabled)':'(معطل)','(hidden)':'(مخفي)','(inactive)':'(غير فعال)','Use the listed section size':'استخدم مقاس القسم المذكور',
+    'Use a JPG, PNG, WebP, or AVIF image':'استخدم صورة بإحدى الصيغ المدعومة','Card image must be smaller than 8 MB':'يجب أن يكون حجم صورة البطاقة أقل من ٨ ميغابايت','Image upload failed':'فشل رفع الصورة',
+    'Method not allowed':'الطريقة غير مسموحة','Admin permission required':'صلاحية المدير مطلوبة','Choose an image to upload':'اختر صورة لرفعها','Choose a valid homepage section':'اختر قسماً صحيحاً في الصفحة الرئيسية',
+    'Choose Arabic or English artwork':'اختر التصميم العربي أو الإنجليزي','Choose a valid tap action':'اختر إجراء ضغط صحيحاً','Upload both Arabic and English artwork':'ارفع التصميم العربي والتصميم الإنجليزي',
+    'Enter English accessibility text and a valid Arabic accessibility description':'أدخل نص إمكانية الوصول بالإنجليزية ووصفاً صحيحاً بالعربية','Choose where this card should open':'اختر الصفحة التي يجب أن تفتحها البطاقة','Card key is required':'مفتاح البطاقة مطلوب',
+    'Provider code, English name, and a valid Arabic name are required':'رمز شركة التوصيل والاسم الإنجليزي واسم عربي صحيح مطلوبة','English name and a valid Arabic category name are required':'الاسم الإنجليزي واسم تصنيف عربي صحيح مطلوبان',
+    'SKU plus English and a valid Arabic product name are required':'رمز المادة والاسم الإنجليزي واسم منتج عربي صحيح مطلوبة','English name and a valid Arabic modifier group name are required':'الاسم الإنجليزي واسم مجموعة إضافات عربي صحيح مطلوبان',
+    'English name and a valid Arabic modifier option name are required':'الاسم الإنجليزي واسم خيار إضافة عربي صحيح مطلوبان','Branch is required':'الفرع مطلوب','Customer-web branch was not found':'لم يتم العثور على فرع تطبيق الزبون',
+    'English name and a valid Arabic branch name are required':'الاسم الإنجليزي واسم فرع عربي صحيح مطلوبان','Routing key, English name, valid Arabic area name, and primary branch are required':'مفتاح التوجيه والاسم الإنجليزي واسم منطقة عربي صحيح والفرع الرئيسي مطلوبة',
+    'Valid branch and day are required':'يلزم اختيار فرع ويوم صحيحين','Branch and item are required':'الفرع والمادة مطلوبان','Valid resource is required':'يلزم مورد صحيح','Resource not found':'لم يتم العثور على المورد','Not found':'غير موجود'
   });
 
 
@@ -1131,10 +1188,12 @@
       globe.setAttribute('aria-label', globe.title);
     }
     if (ar) {
+      ar.textContent = lang === 'ar' ? 'العربية' : 'Arabic';
       ar.classList.toggle('active', lang === 'ar');
       ar.setAttribute('aria-pressed', String(lang === 'ar'));
     }
     if (en) {
+      en.textContent = lang === 'ar' ? 'الإنجليزية' : 'English';
       en.classList.toggle('active', lang === 'en');
       en.setAttribute('aria-pressed', String(lang === 'en'));
     }
