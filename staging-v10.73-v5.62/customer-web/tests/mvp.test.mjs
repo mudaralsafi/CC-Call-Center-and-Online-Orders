@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
 const platform = resolve(root, "..");
-const [html, css, app, config, customerApi, publicApi, adminApi, homeCardsMigration, localizationMigration, themeMigration, adminThemeDefaults, adminChannel, headers, robots, manifest] = await Promise.all([
+const [html, css, app, config, customerApi, publicApi, adminApi, homeCardsMigration, localizationMigration, themeMigration, portabilityMigration, adminThemeDefaults, adminChannel, headers, robots, manifest] = await Promise.all([
   readFile(resolve(root, "public/index.html"), "utf8"),
   readFile(resolve(root, "public/styles.css"), "utf8"),
   readFile(resolve(root, "public/app.js"), "utf8"),
@@ -16,6 +16,7 @@ const [html, css, app, config, customerApi, publicApi, adminApi, homeCardsMigrat
   readFile(resolve(platform, "backend-supabase/migrations/20260904100903_customer_home_cards.sql"), "utf8"),
   readFile(resolve(platform, "backend-supabase/migrations/20260904104524_customer_arabic_localization.sql"), "utf8"),
   readFile(resolve(platform, "backend-supabase/migrations/20260904143324_customer_web_theme_settings.sql"), "utf8"),
+  readFile(resolve(platform, "backend-supabase/migrations/20260905120000_customer_home_asset_portability.sql"), "utf8"),
   readFile(resolve(platform, "web/editable-source/customer_theme_defaults.js"), "utf8"),
   readFile(resolve(platform, "web/editable-source/customer_channel_admin.js"), "utf8"),
   readFile(resolve(root, "public/_headers"), "utf8"),
@@ -23,7 +24,7 @@ const [html, css, app, config, customerApi, publicApi, adminApi, homeCardsMigrat
   readFile(resolve(root, "public/manifest.webmanifest"), "utf8"),
 ]);
 
-const combined = `${html}\n${css}\n${app}\n${config}\n${customerApi}\n${publicApi}\n${adminApi}\n${homeCardsMigration}\n${localizationMigration}\n${themeMigration}\n${adminThemeDefaults}\n${adminChannel}\n${headers}\n${robots}\n${manifest}`;
+const combined = `${html}\n${css}\n${app}\n${config}\n${customerApi}\n${publicApi}\n${adminApi}\n${homeCardsMigration}\n${localizationMigration}\n${themeMigration}\n${portabilityMigration}\n${adminThemeDefaults}\n${adminChannel}\n${headers}\n${robots}\n${manifest}`;
 assert.match(combined, /crtaidddnnybksaupidx/, "Active Staging project must be pinned");
 assert.doesNotMatch(combined, /mwlathgxxzhgawtxreqa/, "Live project must never be referenced");
 assert.doesNotMatch(combined, /gbqoatngsvpzgduijngq/, "Deleted Staging project must never be referenced");
@@ -75,6 +76,12 @@ for (const originalDesignMarker of [
 for (const asset of ["service-delivery.png", "service-car-delivery.png", "service-pickup.png"]) {
   assert.equal(existsSync(resolve(root, "public", "assets", "mockup", asset)), true, `Homepage service artwork must include ${asset}`);
 }
+for (const asset of ["banner-favourites-ar.jpg", "banner-favourites-en.jpg"]) {
+  assert.equal(existsSync(resolve(root, "public", "assets", "promoted", asset)), true, `Promoted homepage artwork must include ${asset}`);
+}
+assert.match(portabilityMigration, /cc_customer_promo_redemptions_order_idx/, "Promo redemption order FK must have a covering index");
+assert.match(portabilityMigration, /\/assets\/promoted\/banner-favourites-ar\.jpg/, "Arabic promoted banner must use a portable same-origin path");
+assert.match(portabilityMigration, /\/assets\/promoted\/banner-favourites-en\.jpg/, "English promoted banner must use a portable same-origin path");
 
 assert.match(app, /function cartSticky\(\)\{return''\}/, "The floating red cart banner must stay removed");
 assert.match(css, /\[dir="rtl"\] \.kfc-address-copy\{align-items:flex-start;text-align:right\}/, "Arabic header controls must align beside the location pin");

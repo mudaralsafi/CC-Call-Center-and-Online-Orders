@@ -1,16 +1,16 @@
 # Supabase migration order
 
-Local migration count: **90** — the verified 87-file v10.73 Staging baseline plus 3 Customer Web migrations applied to Staging.
+Local migration count: **94** — the verified 87-file v10.73 baseline plus 7 additive Customer Web migrations.
 
 Earliest migration identifier: `20260814081622_city_center_live_test_backend`.
 
-Latest migration identifier: `20260902145936_customer_channel_normalized_order_create`.
+Latest migration identifier: `20260905120000_customer_home_asset_portability`.
 
-Apply these files in exact lexical filename order to a new empty database. The 3 Customer Web migrations were applied only to remote Staging on 2026-09-02.
+Apply these files in exact lexical filename order to a new empty database. Customer Web migrations must be promoted through Staging before Live.
 
 ## Filename and SQL integrity
 
-The first 87 files use the migration filenames supplied by the independent audit as the actual deployed sequence. Their names and count were also verified read-only against Supabase Staging on 2026-09-02. The final 15 baseline files were renamed from their local development names without changing any SQL bytes; pre-rename and post-rename SHA-256 hashes matched. Files 88–90 are Staging-only Customer Web work; their local names match the migration identifiers assigned by Supabase Staging.
+The first 87 files use the migration filenames supplied by the independent audit as the actual deployed sequence. Their names and count were also verified read-only against Supabase Staging on 2026-09-02. The final 15 baseline files were renamed from their local development names without changing any SQL bytes; pre-rename and post-rename SHA-256 hashes matched. Files 88–94 are additive Customer Web work. The final portability migration removes environment-specific Netlify image URLs and adds the covering promo-redemption order index.
 
 ## Ordered files
 
@@ -104,3 +104,7 @@ The first 87 files use the migration filenames supplied by the independent audit
 88. `20260902145910_customer_web_channel_config.sql`
 89. `20260902145923_customer_web_channel_fk_indexes.sql`
 90. `20260902145936_customer_channel_normalized_order_create.sql`
+91. `20260904100903_customer_home_cards.sql`
+92. `20260904104524_customer_arabic_localization.sql`
+93. `20260904143324_customer_web_theme_settings.sql`
+94. `20260905120000_customer_home_asset_portability.sql`
