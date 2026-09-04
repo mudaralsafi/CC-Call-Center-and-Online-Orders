@@ -16,8 +16,8 @@ const rejectText = (source, value, label) => {
   if (source.includes(value)) throw new Error(`Unexpected ${label}: ${value}`);
 };
 
-requireText(html, 'STAGING v10.73.0', 'release title');
-requireText(html, 'data-admin-ui-version="10.73.0"', 'release identity');
+requireText(html, 'STAGING v10.78.0', 'release title');
+requireText(html, 'data-admin-ui-version="10.78.0"', 'release identity');
 requireText(app, 'openOrderAction(card.dataset.order,b.dataset.act)', 'string-safe list action routing');
 requireText(app, 'orders().find(x=>String(x.id)===String(id))', 'string-safe order lookup');
 requireText(app, "if(orderRevisionMode(o)==='locked')", 'text-revision permission gate');

@@ -10,6 +10,21 @@ const CHANNEL = "customer_web";
 const CARD_BUCKET = "customer-web-cards";
 const CARD_SECTIONS = new Set(["service", "exclusive", "category", "loyalty", "bestseller", "deal", "banner"]);
 const CARD_TARGETS = new Set(["none", "view", "service", "category", "item", "promotion"]);
+const THEME_ASSET_KEYS = new Set([
+  "logo", "splashLogo", "homeLogo", "welcomeArtwork",
+  "menu", "search", "back", "home", "receipt", "bell", "drink", "cart",
+  "delivery", "pickup", "pin", "chevron", "tag", "heart", "heartFilled",
+  "orders", "offers", "addresses", "language", "logout",
+  "close", "add", "minus", "delete", "check", "arrow", "dropdown",
+  "emptySearch", "emptyCart", "emptyOrders", "emptyOffers",
+  "productPlaceholder",
+  "sectionExclusive", "sectionMenu", "sectionBestseller", "sectionDeal",
+]);
+const THEME_COLOR_KEYS = new Set([
+  "primary", "accent", "background", "surface", "text", "muted", "border",
+  "success", "warning", "danger", "navigation", "navigationText",
+]);
+const THEME_FONT_KEYS = new Set(["system", "tajawal", "cairo", "noto", "arial"]);
 const CARD_MIME_TYPES = new Map([
   ["image/jpeg", "jpg"], ["image/png", "png"], ["image/webp", "webp"], ["image/avif", "avif"],
 ]);
@@ -128,6 +143,79 @@ async function uploadCardImage(file: File, section: string, language: string) {
   };
 }
 
+async function uploadThemeAsset(file: File, assetKey: string) {
+  const extension = CARD_MIME_TYPES.get(file.type);
+  if (!extension) throw new Error("Use a JPG, PNG, WebP, or AVIF image");
+  if (!file.size || file.size > MAX_CARD_FILE_BYTES) throw new Error("Theme image must be smaller than 8 MB");
+  if (!THEME_ASSET_KEYS.has(assetKey)) throw new Error("Choose a valid logo or icon slot");
+  const path = `theme/${assetKey}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
+  const headers = new Headers({
+    "apikey": SERVICE_KEY,
+    "Content-Type": file.type,
+    "Cache-Control": "31536000",
+    "x-upsert": "false",
+  });
+  if (!SERVICE_KEY.startsWith("sb_secret_")) headers.set("Authorization", `Bearer ${SERVICE_KEY}`);
+  const response = await fetch(`${SUPABASE_URL}/storage/v1/object/${CARD_BUCKET}/${path}`, {
+    method: "POST",
+    headers,
+    body: await file.arrayBuffer(),
+  });
+  if (!response.ok) throw new Error(`Theme image upload failed (${response.status})`);
+  return {
+    path,
+    url: `${SUPABASE_URL}/storage/v1/object/public/${CARD_BUCKET}/${path.split("/").map(encodeURIComponent).join("/")}`,
+  };
+}
+
+function copyObject(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const result: Record<string, string> = {};
+  for (const [rawKey, rawValue] of Object.entries(value as Record<string, unknown>).slice(0, 240)) {
+    const key = text(rawKey, 80);
+    if (!/^[a-zA-Z0-9_.-]+$/.test(key)) continue;
+    result[key] = String(rawValue ?? "").trim().slice(0, 500);
+  }
+  return result;
+}
+
+function colorObject(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const result: Record<string, string> = {};
+  for (const key of THEME_COLOR_KEYS) {
+    const color = String((value as Record<string, unknown>)[key] ?? "").trim();
+    if (/^#[0-9a-f]{6}$/i.test(color)) result[key] = color.toUpperCase();
+  }
+  return result;
+}
+
+function typographyObject(value: unknown) {
+  const source = value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+  const fontAr = THEME_FONT_KEYS.has(String(source.fontAr)) ? String(source.fontAr) : "system";
+  const fontEn = THEME_FONT_KEYS.has(String(source.fontEn)) ? String(source.fontEn) : "system";
+  return {
+    fontAr,
+    fontEn,
+    scale: Math.max(75, Math.min(150, Math.round(number(source.scale, 100)))),
+    headingWeight: Math.max(400, Math.min(950, Math.round(number(source.headingWeight, 900) / 50) * 50)),
+    bodyWeight: Math.max(300, Math.min(900, Math.round(number(source.bodyWeight, 500) / 50) * 50)),
+  };
+}
+
+function assetObject(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const result: Record<string, { url: string; path: string | null }> = {};
+  for (const key of THEME_ASSET_KEYS) {
+    const raw = (value as Record<string, any>)[key];
+    const url = text(typeof raw === "string" ? raw : raw?.url, 1000);
+    if (!url || !/^https:\/\//i.test(url)) continue;
+    result[key] = { url, path: text(raw?.path, 500) || null };
+  }
+  return result;
+}
+
 async function audit(session: any, action: string, type: string, id: unknown, before: unknown, after: unknown) {
   const response = await rest("cc_channel_admin_audit", {
     method: "POST",
@@ -148,7 +236,7 @@ async function audit(session: any, action: string, type: string, id: unknown, be
 
 async function adminBootstrap() {
   const [settings, providers, categories, items, groups, options, channelBranches,
-    coreBranches, hours, areas, backups, availability, homeCards, promotions, auditRows] = await Promise.all([
+    coreBranches, hours, areas, backups, availability, homeCards, theme, promotions, auditRows] = await Promise.all([
     readRows(`cc_sales_channels?select=*&code=eq.${CHANNEL}&limit=1`),
     readRows(`cc_channel_delivery_providers?select=*&channel_code=eq.${CHANNEL}&order=name_en.asc`),
     readRows(`cc_channel_menu_categories?select=*&channel_code=eq.${CHANNEL}&order=sort_order.asc,name_en.asc`),
@@ -162,6 +250,7 @@ async function adminBootstrap() {
     readRows(`cc_channel_area_backups?select=*&channel_code=eq.${CHANNEL}&order=area_id.asc,rank.asc`),
     readRows(`cc_channel_item_availability?select=*&channel_code=eq.${CHANNEL}`),
     readRows(`cc_customer_home_cards?select=*&channel_code=eq.${CHANNEL}&order=section_key.asc,sort_order.asc`),
+    readRows(`cc_customer_web_theme?select=*&channel_code=eq.${CHANNEL}&limit=1`),
     readRows("cc_customer_promotions?select=id,code,title_en,title_ar,active&order=sort_order.asc,title_en.asc"),
     readRows(`cc_channel_admin_audit?select=id,actor_label,action,resource_type,resource_id,created_at&channel_code=eq.${CHANNEL}&order=created_at.desc&limit=100`),
   ]);
@@ -191,6 +280,7 @@ async function adminBootstrap() {
     backups,
     availability,
     homeCards,
+    theme: theme[0] || null,
     promotions,
     audit: auditRows,
   };
@@ -220,7 +310,32 @@ Deno.serve(async (req) => {
       return json(req, { imageUrl: uploaded.url, imagePath: uploaded.path });
     }
 
+    if (action === "theme-asset") {
+      const form = await req.formData();
+      const file = form.get("file");
+      const assetKey = text(form.get("assetKey"), 80);
+      if (!(file instanceof File)) return json(req, { error: "Choose an image to upload" }, 400);
+      const uploaded = await uploadThemeAsset(file, assetKey);
+      await audit(session, "upload", "theme_asset", assetKey, null, { image_url: uploaded.url });
+      return json(req, { assetKey, imageUrl: uploaded.url, imagePath: uploaded.path });
+    }
+
     const body = await req.json().catch(() => ({}));
+
+    if (action === "theme") {
+      const before = (await readRows(`cc_customer_web_theme?select=*&channel_code=eq.${CHANNEL}&limit=1`))[0] || null;
+      const saved = await writeRow("cc_customer_web_theme", {
+        channel_code: CHANNEL,
+        copy_ar: copyObject(body.copyAr),
+        copy_en: copyObject(body.copyEn),
+        typography: typographyObject(body.typography),
+        colors: colorObject(body.colors),
+        assets: assetObject(body.assets),
+        updated_at: new Date().toISOString(),
+      }, "channel_code");
+      await audit(session, "update", "theme", CHANNEL, before, saved);
+      return json(req, { theme: saved });
+    }
 
     if (action === "home-card") {
       const id = optionalUuid(body.id) || crypto.randomUUID();

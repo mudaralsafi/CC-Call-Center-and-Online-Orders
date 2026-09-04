@@ -29,7 +29,7 @@ const labels = body => [...body.matchAll(/<button[^>]*>[\s\S]*?<span>([^<]+)<\/s
 const expectedCallCenter = ['Branches', 'Delivery Areas', 'Menu & Prices', 'Modifiers', 'History', 'Settings', 'Users'];
 const expectedCustomer = ['Branches', 'Delivery Areas', 'Menu & Prices', 'Modifiers', 'History', 'Settings', 'Providers'];
 if (JSON.stringify(labels(groups[0][2])) !== JSON.stringify(expectedCallCenter)) throw new Error('Call Center page names or order changed');
-const customerLabels = labels(groups[1][2]).filter(label => label !== 'Homepage Cards');
+const customerLabels = labels(groups[1][2]).filter(label => !['Homepage Cards', 'Design & Text'].includes(label));
 if (JSON.stringify(customerLabels) !== JSON.stringify(expectedCustomer)) throw new Error('Existing Customer Web page names or relative order changed');
 
 for (const marker of [

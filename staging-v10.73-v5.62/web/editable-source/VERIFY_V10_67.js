@@ -19,7 +19,7 @@ const appState = android(path.join('app', 'src', 'main', 'java', 'com', 'citycen
 const orderVersionMerge = android(path.join('app', 'src', 'main', 'java', 'com', 'citycentercallcenter', 'OrderVersionMerge.java'));
 const build = android(path.join('app', 'build.gradle.kts'));
 
-requireText(html, 'STAGING v10.73.0', 'web release identity');
+requireText(html, 'STAGING v10.78.0', 'web release identity');
 requireText(app, 'performOrderAction(order,action', 'shared web action path');
 requireText(app, "orderFetch('create'", 'independent new-order creation path');
 requireText(app, "state.sessionUser?.id", 'actor-scoped web command identity');

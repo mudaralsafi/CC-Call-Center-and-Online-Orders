@@ -639,4 +639,34 @@ html,body{background:#fff}.app-shell{background:#fff}.exact-home{background:#fff
 [dir="ltr"] .kfc-address-copy{direction:ltr;align-items:flex-end;text-align:right}
 [dir="ltr"] .kfc-address-copy small{width:100%;text-align:right}
 .kfc-image-service>img{object-fit:contain}
-.kfc-image-service.active{background:#ed1533}
+.kfc-image-service.active{background:var(--cc-red)}
+
+/* V5.14 — Admin-managed Customer Web typography, palette and icon artwork. */
+:root{
+  --cc-font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Tahoma,Arial,sans-serif;
+  --cc-text-scale:1;
+  --cc-heading-weight:900;
+  --cc-body-weight:500;
+  --danger:#9f171d;
+  --warning:#f59e0b;
+  --navigation:#fff;
+  --navigation-text:#5c667a;
+}
+html,body,button,input,select,textarea{font-family:var(--cc-font-family)!important}
+body{font-size:16px;font-weight:var(--cc-body-weight);background:var(--bg);color:var(--ink)}
+h1,h2,h3,h4,h5,h6,.section-title,.kfc-section-title,.product-name,.drawer-name,.welcome-copy{font-weight:var(--cc-heading-weight)!important}
+.bottom-nav,.exact-bottom-nav,.kfc-bottom-nav{background:var(--navigation)!important}
+.bottom-nav .nav-btn,.exact-bottom-nav .nav-btn,.kfc-bottom-nav .nav-btn{color:var(--navigation-text)}
+.bottom-nav .nav-btn.active,.exact-bottom-nav .nav-btn.active,.kfc-bottom-nav .nav-btn.active{color:var(--cc-red)}
+.custom-ui-icon{width:100%!important;height:100%!important;object-fit:contain;display:block}
+.theme-symbol{width:1.15em;height:1.15em;object-fit:contain;display:inline-block;vertical-align:-.2em}
+.drawer-item .ui-icon{width:20px;height:20px;display:inline-block;vertical-align:middle;margin-inline-end:7px}
+.empty-illustration .theme-symbol{width:92px;height:92px;vertical-align:middle}
+.product-placeholder .theme-product-placeholder{width:82%;height:82%;object-fit:contain;opacity:1}
+.kfc-change .theme-symbol,.kfc-section-head button .theme-symbol,.kfc-loyalty-banner i .theme-symbol,.kfc-best-add .theme-symbol,.qty .theme-symbol{width:1em;height:1em}
+.page,.kfc-home-page,.search-wrap{background:var(--bg)}
+.topbar,.kfc-home-header,.kfc-home-fixed,.service-strip,.cat-strip,.form-card,.summary-card,.cart-item,.order-card,.offer-card,.product-card,.modal,.drawer,.search-box{background-color:var(--card)}
+.form-card,.summary-card,.cart-item,.order-card,.offer-card,.product-card,.field,.search-box,.cat-chip{border-color:var(--line)}
+.location-title,.location-value,.location-text,.section-title,.kfc-section-title,.product-name,.drawer-name,.field-label,.summary-row,.order-card,.offer-card,.modal{color:var(--ink)}
+.product-desc,.cart-mods,.drawer-phone,.empty-state p,.location-block small,.kfc-address-copy small,.offer-meta{color:var(--muted)}
+.btn-primary,.sticky-cta-inner,.custom-add,.welcome-start{background:var(--cc-red);border-color:var(--cc-red)}

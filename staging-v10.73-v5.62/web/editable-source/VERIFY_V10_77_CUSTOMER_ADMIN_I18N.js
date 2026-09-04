@@ -84,8 +84,8 @@ for (const marker of [
   "document.addEventListener('cc:languagechange'",
   "ar.textContent = lang === 'ar' ? 'العربية' : 'Arabic'",
   "en.textContent = lang === 'ar' ? 'الإنجليزية' : 'English'",
-  'customer_channel_admin.js?v=10.77.0-staging',
-  'i18n.js?v=10.77.0-staging',
+  'customer_channel_admin.js?v=10.78.0-staging',
+  'i18n.js?v=10.78.0-staging',
 ]) {
   if (!`${admin}\n${i18n}\n${html}`.includes(marker)) throw new Error(`Missing Arabic admin behavior: ${marker}`);
 }

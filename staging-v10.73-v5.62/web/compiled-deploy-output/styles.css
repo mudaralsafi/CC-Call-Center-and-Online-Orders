@@ -43,6 +43,41 @@
   min-height:560px;
 }
 
+/* v10.78 — Customer Web Design & Text manager. */
+#adminCustomerChannel .cc-theme-manager{display:grid;gap:16px;padding-bottom:84px}
+#adminCustomerChannel .cc-theme-type-grid{display:grid;grid-template-columns:repeat(5,minmax(140px,1fr));gap:12px}
+#adminCustomerChannel .cc-theme-type-grid label,#adminCustomerChannel .cc-theme-color-grid label{display:flex;flex-direction:column;gap:6px;margin:0;text-transform:none;letter-spacing:0}
+#adminCustomerChannel .cc-theme-type-grid label>span,#adminCustomerChannel .cc-theme-color-grid label>span:first-child{font-size:12px;font-weight:850;color:#354052}
+#adminCustomerChannel .cc-theme-type-grid small{font-size:10px;color:#77808e}
+#adminCustomerChannel .cc-theme-color-grid{display:grid;grid-template-columns:repeat(4,minmax(170px,1fr));gap:12px}
+#adminCustomerChannel .cc-theme-color-control{display:grid;grid-template-columns:46px 1fr;gap:7px}
+#adminCustomerChannel .cc-theme-color-control input[type="color"]{width:46px;height:39px;padding:3px;border:1px solid #dfe3e8;border-radius:8px;background:#fff}
+#adminCustomerChannel .cc-theme-assets{display:grid;grid-template-columns:repeat(3,minmax(250px,1fr));gap:10px}
+#adminCustomerChannel .cc-theme-asset{display:grid;grid-template-columns:64px minmax(0,1fr) auto auto;grid-template-rows:auto auto;gap:6px 9px;align-items:center;padding:10px;border:1px solid #e0e5eb;border-radius:10px;background:#f9fafb}
+#adminCustomerChannel .cc-theme-asset-preview{grid-row:1/3;width:64px;height:64px;border:1px solid #e3e7ec;border-radius:9px;background:#fff;display:grid;place-items:center;overflow:hidden}
+#adminCustomerChannel .cc-theme-asset-preview img{width:100%;height:100%;object-fit:contain}
+#adminCustomerChannel .cc-theme-asset-preview span{font-size:9px;color:#8a93a1}
+#adminCustomerChannel .cc-theme-asset>div:nth-child(2){min-width:0;display:flex;flex-direction:column;gap:3px}
+#adminCustomerChannel .cc-theme-asset>div:nth-child(2) b{font-size:12px;line-height:1.3}
+#adminCustomerChannel .cc-theme-asset>div:nth-child(2) small{font-size:9px;color:#77808e}
+#adminCustomerChannel .cc-theme-asset input[type="file"]{grid-column:2/5;min-width:0;padding:6px;font-size:10px}
+#adminCustomerChannel .cc-theme-asset .cc-btn{min-height:32px;padding:5px 9px;font-size:10px}
+#adminCustomerChannel .cc-theme-copy-group{margin-top:12px;border:1px solid #e1e5ea;border-radius:11px;background:#fff;overflow:hidden}
+#adminCustomerChannel .cc-theme-copy-group summary{min-height:48px;padding:0 14px;background:#f7f8fa;display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer}
+#adminCustomerChannel .cc-theme-copy-group summary span{font-size:11px;color:#6b7482}
+#adminCustomerChannel .cc-theme-copy-list{display:grid}
+#adminCustomerChannel .cc-theme-copy-row{display:grid;grid-template-columns:minmax(150px,.7fr) minmax(220px,1fr) minmax(220px,1fr);gap:10px;padding:10px 12px;border-top:1px solid #eef0f3;align-items:start}
+#adminCustomerChannel .cc-theme-copy-name{display:flex;flex-direction:column;gap:4px;padding-top:5px}
+#adminCustomerChannel .cc-theme-copy-name b{font-size:12px;color:#202938}
+#adminCustomerChannel .cc-theme-copy-name code{font-size:9px;color:#7c8593;overflow-wrap:anywhere}
+#adminCustomerChannel .cc-theme-copy-row label{margin:0;text-transform:none;letter-spacing:0}
+#adminCustomerChannel .cc-theme-copy-row label span{display:block;margin-bottom:4px;font-size:10px;color:#667085}
+#adminCustomerChannel .cc-theme-copy-row textarea{width:100%;min-height:54px;resize:vertical;padding:8px 9px;border:1px solid #dfe3e8;border-radius:8px;background:#fff;font:700 12px/1.5 inherit}
+#adminCustomerChannel .cc-theme-savebar{position:sticky;bottom:10px;z-index:8;display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:12px 14px;border:1px solid #d9dee6;border-radius:12px;background:rgba(255,255,255,.96);box-shadow:0 10px 30px rgba(16,24,40,.13);backdrop-filter:blur(10px)}
+#adminCustomerChannel .cc-theme-savebar>span{margin-inline-end:auto;font-size:11px;color:#667085}
+@media(max-width:1200px){#adminCustomerChannel .cc-theme-type-grid{grid-template-columns:repeat(3,minmax(140px,1fr))}#adminCustomerChannel .cc-theme-color-grid{grid-template-columns:repeat(3,minmax(160px,1fr))}#adminCustomerChannel .cc-theme-assets{grid-template-columns:repeat(2,minmax(250px,1fr))}}
+@media(max-width:800px){#adminCustomerChannel .cc-theme-type-grid,#adminCustomerChannel .cc-theme-color-grid,#adminCustomerChannel .cc-theme-assets,#adminCustomerChannel .cc-theme-copy-row{grid-template-columns:1fr}#adminCustomerChannel .cc-theme-asset{grid-template-columns:64px minmax(0,1fr) auto}#adminCustomerChannel .cc-theme-asset input[type="file"]{grid-column:2/4}#adminCustomerChannel .cc-theme-savebar{align-items:stretch;flex-direction:column}#adminCustomerChannel .cc-theme-savebar>span{margin:0}}
+
 /* Customer Web image-only homepage card manager. */
 #adminCustomerChannel .cc-home-card-notice{display:flex;flex-direction:column;gap:4px;margin:4px 0 16px;padding:13px 15px;border:1px solid #b9dfc8;border-radius:10px;background:#eef9f2;color:#17643a}
 #adminCustomerChannel .cc-home-card-notice span{font-size:12px;line-height:1.5;color:#35614a}

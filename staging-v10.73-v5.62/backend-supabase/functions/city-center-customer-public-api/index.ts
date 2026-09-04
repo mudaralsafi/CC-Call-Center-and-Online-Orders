@@ -37,6 +37,7 @@ type BootstrapPayload = BootstrapData & {
   paymentMethods: string[];
   homeCards: unknown[];
   homeCardsManaged: boolean;
+  theme: Record<string, unknown> | null;
 };
 
 let lastGoodPayload: BootstrapPayload | null = null;
@@ -80,6 +81,16 @@ async function fetchHomeCards() {
   return { cards: Array.isArray(body) ? body : [], managed: true };
 }
 
+async function fetchTheme() {
+  const response = await rest(
+    `cc_customer_web_theme?select=copy_ar,copy_en,typography,colors,assets,updated_at&channel_code=eq.${CUSTOMER_CHANNEL}&limit=1`,
+  );
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`Customer theme read failed (${response.status})`);
+  const body = await response.json();
+  return Array.isArray(body) ? (body[0] || null) : null;
+}
+
 async function fetchLocalizedChannelNames() {
   const [branchResponse, areaResponse] = await Promise.all([
     rest(`cc_channel_branches?select=branch_id,name_en,name_ar&channel_code=eq.${CUSTOMER_CHANNEL}`),
@@ -117,9 +128,9 @@ async function fetchBootstrapData() {
       });
       if (!response.ok) throw new Error(`Bootstrap RPC failed (${response.status})`);
       const data = validateBootstrap(await response.json());
-      const [home, localized] = await Promise.all([fetchHomeCards(), fetchLocalizedChannelNames()]);
+      const [home, localized, theme] = await Promise.all([fetchHomeCards(), fetchLocalizedChannelNames(), fetchTheme()]);
       applyLocalizedChannelNames(data, localized);
-      return { data, home };
+      return { data, home, theme };
     } catch (error) {
       lastError = error;
       if (attempt === 0) await sleep(RETRY_DELAY_MS);
@@ -132,10 +143,10 @@ async function loadBootstrap() {
   if (!bootstrapInFlight) {
     bootstrapInFlight = fetchBootstrapData()
       .then(result => {
-        const { data, home } = result;
+        const { data, home, theme } = result;
         const settings = data.settings || {};
         const payload: BootstrapPayload = {
-          version: 3,
+          version: 4,
           channel: CUSTOMER_CHANNEL,
           generatedAt: new Date().toISOString(),
           currency: String(settings.currency || "IQD"),
@@ -143,6 +154,7 @@ async function loadBootstrap() {
           paymentMethods: Array.isArray(settings.payment_methods) ? settings.payment_methods.map(String) : ["cash"],
           homeCards: home.cards,
           homeCardsManaged: home.managed,
+          theme,
           ...data,
         };
         lastGoodPayload = payload;

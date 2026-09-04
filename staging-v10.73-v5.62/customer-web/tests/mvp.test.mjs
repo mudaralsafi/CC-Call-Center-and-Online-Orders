@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
 const platform = resolve(root, "..");
-const [html, css, app, config, customerApi, publicApi, adminApi, homeCardsMigration, localizationMigration, headers, robots, manifest] = await Promise.all([
+const [html, css, app, config, customerApi, publicApi, adminApi, homeCardsMigration, localizationMigration, themeMigration, adminThemeDefaults, adminChannel, headers, robots, manifest] = await Promise.all([
   readFile(resolve(root, "public/index.html"), "utf8"),
   readFile(resolve(root, "public/styles.css"), "utf8"),
   readFile(resolve(root, "public/app.js"), "utf8"),
@@ -15,12 +15,15 @@ const [html, css, app, config, customerApi, publicApi, adminApi, homeCardsMigrat
   readFile(resolve(platform, "backend-supabase/functions/city-center-customer-admin-api/index.ts"), "utf8"),
   readFile(resolve(platform, "backend-supabase/migrations/20260904100903_customer_home_cards.sql"), "utf8"),
   readFile(resolve(platform, "backend-supabase/migrations/20260904104524_customer_arabic_localization.sql"), "utf8"),
+  readFile(resolve(platform, "backend-supabase/migrations/20260904143324_customer_web_theme_settings.sql"), "utf8"),
+  readFile(resolve(platform, "web/editable-source/customer_theme_defaults.js"), "utf8"),
+  readFile(resolve(platform, "web/editable-source/customer_channel_admin.js"), "utf8"),
   readFile(resolve(root, "public/_headers"), "utf8"),
   readFile(resolve(root, "public/robots.txt"), "utf8"),
   readFile(resolve(root, "public/manifest.webmanifest"), "utf8"),
 ]);
 
-const combined = `${html}\n${css}\n${app}\n${config}\n${customerApi}\n${publicApi}\n${adminApi}\n${homeCardsMigration}\n${localizationMigration}\n${headers}\n${robots}\n${manifest}`;
+const combined = `${html}\n${css}\n${app}\n${config}\n${customerApi}\n${publicApi}\n${adminApi}\n${homeCardsMigration}\n${localizationMigration}\n${themeMigration}\n${adminThemeDefaults}\n${adminChannel}\n${headers}\n${robots}\n${manifest}`;
 assert.match(combined, /crtaidddnnybksaupidx/, "Active Staging project must be pinned");
 assert.doesNotMatch(combined, /mwlathgxxzhgawtxreqa/, "Live project must never be referenced");
 assert.doesNotMatch(combined, /gbqoatngsvpzgduijngq/, "Deleted Staging project must never be referenced");
@@ -43,13 +46,13 @@ assert.ok(app.includes("el.classList.contains('modal-backdrop')&&e.target!==el")
 assert.ok(app.includes("el.dataset.busy==='1'"), "Address saving must block duplicate clicks");
 assert.ok(customerApi.includes("addressFingerprint"), "Customer API must deduplicate identical addresses");
 assert.ok(customerApi.includes("duplicate: true"), "Customer API must return an existing identical address");
-assert.match(publicApi, /version:\s*3/, "Public bootstrap must expose the bilingual v3 contract");
+assert.match(publicApi, /version:\s*4/, "Public bootstrap must expose the admin-theme v4 contract");
 assert.match(publicApi, /REQUIRED_ARRAYS[\s\S]*providers/, "Public bootstrap must include delivery providers");
 assert.match(adminApi, /cc_sessions/, "Customer Admin API must reuse the existing Staging admin session");
 assert.match(adminApi, /role\s*!==\s*"Admin"/, "Customer channel configuration must remain Admin-only");
 assert.doesNotMatch(adminApi, /mwlathgxxzhgawtxreqa/, "Admin API must never reference Live");
 
-for (const path of ["styles.css?v=5.13.0", "app.js?v=5.13.0", "assets/logo.png"]) {
+for (const path of ["styles.css?v=5.14.0", "app.js?v=5.14.0", "assets/logo.png"]) {
   assert.ok(`${html}\n${app}`.includes(path), `Restored app must reference ${path}`);
 }
 
@@ -94,6 +97,21 @@ for (const column of ["image_url_ar", "image_path_ar", "image_url_en", "image_pa
 }
 assert.match(homeCardsMigration, /alter table public\.cc_customer_home_cards enable row level security;/i, "Homepage cards table must enable RLS");
 assert.match(homeCardsMigration, /revoke all on table public\.cc_customer_home_cards from public, anon, authenticated;/i, "Homepage cards must not be directly writable by browser roles");
+
+for (const marker of ["cc_customer_web_theme", "copy_ar", "copy_en", "typography", "colors", "assets"]) {
+  assert.ok(combined.includes(marker), `Customer theme capability missing: ${marker}`);
+}
+assert.match(themeMigration, /alter table public\.cc_customer_web_theme enable row level security;/i, "Customer theme table must enable RLS");
+assert.match(themeMigration, /revoke all on table public\.cc_customer_web_theme from public, anon, authenticated;/i, "Customer theme table must reject direct browser access");
+assert.match(adminApi, /role\s*!==\s*"Admin"[\s\S]*action === "theme"/, "Theme writes must remain behind the existing Admin session");
+assert.match(adminApi, /THEME_ASSET_KEYS[\s\S]*theme-asset/, "Theme artwork uploads must use named server-side slots");
+assert.match(publicApi, /fetchTheme[\s\S]*theme,/, "Public bootstrap must return the Customer Web theme");
+assert.match(app, /function themeCopy[\s\S]*function applyTheme/, "Customer Web must apply admin-managed copy and appearance");
+assert.match(app, /function applyTextScale\(/, "Customer Web must apply the configured text size across rendered interface text");
+assert.match(app, /function icon\(name\)[\s\S]*themeAsset\(name\)/, "Customer Web icons must support admin replacements");
+assert.match(adminChannel, /function design\(\)[\s\S]*Save Design & Text/, "Admin must expose the Design & Text manager");
+assert.ok((adminThemeDefaults.match(/"auth\./g)||[]).length >= 10, "Admin text catalog must include account copy");
+assert.ok((adminThemeDefaults.match(/"welcome\./g)||[]).length >= 5, "Admin text catalog must include welcome-screen copy");
 
 assert.match(html, /<html lang="ar" dir="rtl">/);
 assert.match(manifest, /تطبيق طلبات سيتي سنتر/);

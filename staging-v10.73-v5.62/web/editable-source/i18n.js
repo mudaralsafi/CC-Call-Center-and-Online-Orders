@@ -189,7 +189,7 @@
 
   Object.assign(AR,{
     'CALL CENTER':'مركز الاتصال','CUSTOMER WEB':'تطبيق الزبون','Call Center settings':'إعدادات مركز الاتصال','Independent settings':'إعدادات مستقلة',
-    'Customer Web':'تطبيق الزبون','Menu & Prices':'القائمة والأسعار','Providers':'شركات التوصيل','Change History':'سجل التغييرات','General Settings':'إعدادات عامة',
+    'Customer Web':'تطبيق الزبون','Menu & Prices':'القائمة والأسعار','Providers':'شركات التوصيل','Change History':'سجل التغييرات','General Settings':'إعدادات عامة','Design & Text':'التصميم والنصوص',
     'History':'السجل','Expand menu':'فتح القائمة','Collapse menu':'إغلاق القائمة','Customer Web channel rules and separation.':'قواعد تطبيق الزبون وفصل إعداداته.',
     'Customer Web branch access, services and timing.':'فروع تطبيق الزبون وخدماتها وأوقاتها.','Customer Web areas, fees, providers and delivery times.':'مناطق تطبيق الزبون وأجورها وشركاتها وأوقات التوصيل.',
     'Customer Web products, categories and prices.':'منتجات تطبيق الزبون وتصنيفاتها وأسعارها.','Customer Web choices, extras and additional prices.':'خيارات وإضافات وأسعار تطبيق الزبون.',
