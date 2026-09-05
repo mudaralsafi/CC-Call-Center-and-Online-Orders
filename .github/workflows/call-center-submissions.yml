@@ -1,0 +1,29 @@
+name: Call Center local safety checks
+on:
+  pull_request:
+    branches: [staging]
+    paths:
+      - 'staging-v10.73-v5.62/web/editable-source/**'
+      - 'staging-v10.73-v5.62/backend-supabase/**'
+      - 'tests/call-center-submissions/**'
+      - '.github/workflows/call-center-submissions.yml'
+  push:
+    branches: [staging]
+    paths:
+      - 'staging-v10.73-v5.62/web/editable-source/**'
+      - 'staging-v10.73-v5.62/backend-supabase/**'
+      - 'tests/call-center-submissions/**'
+      - '.github/workflows/call-center-submissions.yml'
+permissions:
+  contents: read
+jobs:
+  offline-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Existing local verifiers and actual submission behavior
+        run: node staging-v10.73-v5.62/web/editable-source/VERIFY_STAGING_LOCAL.js

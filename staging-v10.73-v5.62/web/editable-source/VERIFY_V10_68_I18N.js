@@ -41,8 +41,8 @@ function noLatin(value, label, allow = []) {
 }
 
 equal(t('BRANCHES'), 'الفروع', 'uppercase branch heading');
-contains(htmlSource, 'STAGING v10.80.0', 'web release identity');
-contains(htmlSource, 'data-admin-ui-version="10.80.0"', 'admin UI release identity');
+contains(htmlSource, 'STAGING v10.81.0', 'web release identity');
+contains(htmlSource, 'data-admin-ui-version="10.81.0"', 'admin UI release identity');
 equal(t('Automatic'), 'تلقائي', 'automatic mode');
 equal(t('That reason already exists.'), 'هذا السبب موجود بالفعل.', 'reason validation');
 equal(t('Order Rejection Reasons'), 'أسباب رفض الطلب', 'order rejection settings tab');
