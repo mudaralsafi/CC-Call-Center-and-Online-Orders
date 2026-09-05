@@ -1,27 +1,64 @@
 # Local reliability tests
 
-Run the dependency-free actual-handler/client suite with Node 24:
+Run from the repository root with Node 24. Never point these tests at hosted Staging or Live.
 
 ```sh
-node --test --test-isolation=none tests/reliability-hardening/local.test.cjs
+node staging-v10.73-v5.62/web/editable-source/VERIFY_STAGING_LOCAL.js
+node --test --test-isolation=none tests/reliability-hardening/local.test.cjs tests/reliability-hardening/history.test.cjs
+npm run check --prefix staging-v10.73-v5.62/customer-web
 ```
 
-Browser tests use real IndexedDB and actual page boot, with every non-localhost request aborted:
+The first command runs 16 safe verifiers including 34 actual submission cases. The second runs 38 handler/client/history/rebuild cases: **72 behavior cases total**, not counting static checks.
+
+## Browser
 
 ```sh
 npm ci --ignore-scripts --prefix tests/reliability-hardening
 tests/reliability-hardening/node_modules/.bin/playwright install chromium
 node tests/reliability-hardening/browser.cjs
+node tests/reliability-hardening/history-browser.cjs
 ```
 
-`CC_BROWSER` optionally points to an installed Chromium/Edge executable. No authenticated hosted ordering or physical printing is performed.
+CC_BROWSER optionally selects installed Chromium/Edge. Every non-localhost request is blocked. Six storage/offline-boot checks plus five actual DOM history checks are not authenticated hosted journeys.
 
-The database suite is **not** self-provisioning. It requires the dedicated synthetic audit fixture, upgraded with the three v10.82 migrations, on `127.0.0.1:55437`, database `city_center_audit`, role `postgres`. Set `CC_TEST_PSQL` to a local psql executable. The harness does not accept a remote hostname/URL and refuses non-`audit-*` staff accounts. It creates synthetic orders/events/accounts and is inappropriate for any business-data database.
+## Fresh local database
+
+Follow [the safe rebuild recipe](../../tools/database-rebuild/README.md). Set CC_TEST_PSQL to psql and CC_TEST_DB to a fresh city_center_rebuild_<unique>. The harness forces localhost:55437 and refuses other targets; existing database names are never reset.
 
 ```sh
-node --test --test-isolation=none tests/reliability-hardening/database.test.cjs
+node tools/database-rebuild/rebuild.cjs --local-platform
+node tests/reliability-hardening/seed-rebuild.cjs
+node --test --test-isolation=none tests/reliability-hardening/database.test.cjs tests/reliability-hardening/history-database.test.cjs
 ```
 
-Prerequisites: original audit's Supabase platform/legacy fixtures, synthetic routing/catalog (Harithiya and CC-1001), and two active synthetic administrators. The unrepaired historical migration bootstrap makes clean, automated provisioning an open audit item. Do not silently skip that limitation or run these tests against hosted Staging/Live. It is intentionally not included in cloud CI until isolated provisioning is complete.
+All data is synthetic. The 16 groups are:
 
-Android's `testDebugUnitTest` now runs 13 JUnit cases, including five former standalone suites. The test-only JSON dependency allows actual AppState tests instead of Android's throwing JSON stubs. SUNMI paper, power and lifecycle tests remain a separate hardware gate.
+1. Late commit changes the visible checkpoint.
+2. Concurrent/idempotent ETA commands.
+3. Durable/uncertain printing, fencing and operator review.
+4. Session revocation transaction.
+5. Last-admin guard.
+6. Concurrent last-admin changes.
+7. Customer replay before mutable eligibility.
+8. Internal RPC privileges.
+9. 168 role/status/action cases.
+10. Two lanes, 50 orders, 200 transitions.
+11. Working-set visibility, old active orders and cancellation acknowledgements.
+12. 50,000 archived orders, full customer totals, bounded pages and generic query plans.
+13. Keyset pagination with tied timestamps and cursor scope.
+14. Date/query/customer/branch filters.
+15. Late working-set commit.
+16. New history/statistics RPC privileges.
+
+The Staging PR workflow provisions the isolated database on official PostgreSQL 17.6 pinned by digest. Four historical pg_net installation statements are explicitly skipped on this platform; remaining SQL executes with documented source-derived fresh-install adjustments. This is not full Supabase Auth/Storage/Realtime testing or a restore drill.
+
+## Android
+
+Inside staging-v10.73-v5.62/android/source:
+
+```sh
+./gradlew --no-daemon testDebugUnitTest assembleDebug
+node VERIFY_V5_62_REPEATABLE_MODIFIERS.js
+```
+
+Use gradlew.bat on Windows. Thirteen JUnit cases cover print completion, receipt/revision snapshots, action intents and stale order merging. Physical SUNMI paper, power/Doze, history UI and lifecycle tests remain separate acceptance gates.

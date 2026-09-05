@@ -458,6 +458,9 @@ html[dir="rtl"] #adminApp .cc-admin-nav-group-head{text-align:right}
   body:not(.login-view) .dashboard-order-total{gap:7px;margin-top:4px;padding-top:4px;font-size:12px;line-height:15px}
   body:not(.login-view) .dashboard-order-total b{font-size:12px;line-height:15px}
 }
+.history-page-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-block:12px}
+.history-page-controls input{width:auto;max-width:100%;min-height:44px;flex:1 1 140px}
+.history-page-controls button{min-height:44px}
 
 /* v10.80 final authority: legacy admin breakpoints must not reshape the drawer. */
 #adminApp .cc-admin-shell,#adminApp.cc-admin-nav-collapsed .cc-admin-shell{display:block!important;grid-template-columns:none!important;width:100%!important}

@@ -48,19 +48,27 @@ final class ApiClient {
     Result uiConfig() throws Exception { return request(UI_CONFIG, "GET", null, null); }
     private String checkpointToken = "", ordersCheckpoint = "";
     synchronized Result bootstrap(String token) throws Exception {
-        Result result=request(LIVE_SYNC + "/bootstrap", "GET", token, null);
+        Result result=request(LIVE_SYNC + "/bootstrap?ordersScope=working-v1", "GET", token, null);
         if(result.ok()&&(result.body.optJSONObject("state")==null||result.body.optJSONObject("versions")==null))throw new IllegalStateException("Invalid bootstrap response");
         return result;
     }
     synchronized Result changes(String token, String cursor) throws Exception {
         String c = cursor == null ? "" : cursor;
         String checkpoint=token.equals(checkpointToken)?ordersCheckpoint:"";
-        Result result=request(LIVE_SYNC + "/changes?since=" + URLEncoder.encode(c, "UTF-8") + "&ordersCheckpoint=" + URLEncoder.encode(checkpoint,"UTF-8"), "GET", token, null);
+        Result result=request(LIVE_SYNC + "/changes?ordersScope=working-v1&since=" + URLEncoder.encode(c, "UTF-8") + "&ordersCheckpoint=" + URLEncoder.encode(checkpoint,"UTF-8"), "GET", token, null);
         if(result.ok()&&result.body.optJSONArray("rows")==null)throw new IllegalStateException("Invalid synchronization response");
         return result;
     }
     synchronized void acknowledgeOrdersCheckpoint(String token,Result result) {
         if(result.ok()){checkpointToken=token;ordersCheckpoint=result.body.optString("ordersCheckpoint","");}
+    }
+
+    Result orderHistory(String token,String kind,String query,String date,JSONObject cursor) throws Exception {
+        String url=LIVE_SYNC+"/order-history?kind="+URLEncoder.encode(kind,"UTF-8")+"&query="+URLEncoder.encode(query,"UTF-8")+"&date="+URLEncoder.encode(date,"UTF-8");
+        if(cursor!=null)url+="&cursor="+URLEncoder.encode(cursor.toString(),"UTF-8");
+        Result result=request(url,"GET",token,null);
+        if(result.ok()&&result.body.optJSONArray("rows")==null)throw new IllegalStateException("Invalid history response");
+        return result;
     }
 
     Result updateState(String token, String key, JSONObject value, String expectedUpdatedAt) throws Exception {

@@ -7,6 +7,7 @@ on:
       - 'staging-v10.73-v5.62/backend-supabase/**'
       - 'tests/call-center-submissions/**'
       - 'tests/reliability-hardening/**'
+      - 'tools/database-rebuild/**'
       - 'staging-v10.73-v5.62/customer-web/**'
       - 'staging-v10.73-v5.62/android/source/**'
       - '.github/workflows/call-center-submissions.yml'
@@ -17,6 +18,7 @@ on:
       - 'staging-v10.73-v5.62/backend-supabase/**'
       - 'tests/call-center-submissions/**'
       - 'tests/reliability-hardening/**'
+      - 'tools/database-rebuild/**'
       - 'staging-v10.73-v5.62/customer-web/**'
       - 'staging-v10.73-v5.62/android/source/**'
       - '.github/workflows/call-center-submissions.yml'
@@ -35,14 +37,51 @@ jobs:
         run: node staging-v10.73-v5.62/web/editable-source/VERIFY_STAGING_LOCAL.js
       - name: Actual failure recovery and Customer Web contract checks
         run: |
-          node --test --test-isolation=none tests/reliability-hardening/local.test.cjs
+          node --test --test-isolation=none tests/reliability-hardening/local.test.cjs tests/reliability-hardening/history.test.cjs
           npm run check --prefix staging-v10.73-v5.62/customer-web
       - name: Install pinned local browser harness
         run: |
           npm ci --ignore-scripts --prefix tests/reliability-hardening
           tests/reliability-hardening/node_modules/.bin/playwright install --with-deps chromium
       - name: Browser storage and offline boot (external traffic blocked)
-        run: node tests/reliability-hardening/browser.cjs
+        run: |
+          node tests/reliability-hardening/browser.cjs
+          node tests/reliability-hardening/history-browser.cjs
+  database-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17.6@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:55437:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CC_TEST_PSQL: psql
+      CC_TEST_DB: city_center_rebuild_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install local SQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Rebuild from empty (explicit PostgreSQL platform, no pg_net)
+        run: node tools/database-rebuild/rebuild.cjs --local-platform
+      - name: Seed synthetic identities separately and run real database cases
+        run: |
+          node tests/reliability-hardening/seed-rebuild.cjs
+          node --test --test-isolation=none tests/reliability-hardening/database.test.cjs tests/reliability-hardening/history-database.test.cjs
+      - name: Preserve per-migration replay evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-database-rebuild-evidence
+          path: outputs/local-rebuild-*.json
   android-checks:
     runs-on: ubuntu-latest
     timeout-minutes: 20

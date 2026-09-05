@@ -36,6 +36,7 @@ node_modules/
 **/.supabase/
 .android-audit/
 **/.android-audit/
+/outputs/
 
 # IDE, operating-system, and temporary files
 .idea/

@@ -31,6 +31,24 @@ final class NativeRepository {
     interface OrderCallback { void done(boolean ok, String error, OrderModel order); }
     interface SimpleCallback { void done(boolean ok, String error); }
     interface PrintJobsCallback { void done(boolean ok, String error, JSONArray jobs); }
+    interface HistoryCallback { void done(boolean ok, JSONArray rows, JSONObject nextCursor); }
+    private final AtomicLong historyRequestGeneration = new AtomicLong(0);
+    private final ExecutorService historyWorker = Executors.newSingleThreadExecutor(r -> {
+        Thread t=new Thread(r,"cc-native-history");t.setDaemon(true);return t;
+    });
+
+    void loadHistory(String kind,String query,String date,JSONObject cursor,HistoryCallback callback) {
+        final SessionContext context=sessionContext();
+        final long generation=historyRequestGeneration.incrementAndGet();
+        if(context==null){callback.done(false,new JSONArray(),null);return;}
+        historyWorker.execute(()->{
+            if(generation!=historyRequestGeneration.get())return;
+            try{
+                ApiClient.Result result=api.orderHistory(context.session.token,kind,query,date,cursor);
+                postIfCurrent(context,()->{if(generation==historyRequestGeneration.get())callback.done(result.ok(),result.body.optJSONArray("rows"),result.body.optJSONObject("nextCursor"));});
+            }catch(Exception e){postIfCurrent(context,()->{if(generation==historyRequestGeneration.get())callback.done(false,new JSONArray(),null);});}
+        });
+    }
 
     private final ApiClient api = new ApiClient();
     private final SecureStore secure;

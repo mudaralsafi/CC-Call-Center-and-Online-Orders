@@ -146,6 +146,10 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     private long lastUiConfigKickMs;
     private long alarmRenderGeneration;
     private long historyRenderGeneration;
+    private JSONObject historyCursor;
+    private final ArrayList<JSONObject> historyPrevious=new ArrayList<>();
+    private String historyFilterKey="";
+    private boolean historyLoading;
     private long lastDiagnosticsRenderMs;
     private final Map<String,View> availabilityRowViews=new HashMap<>();
     private final Map<String,FrameLayout> availabilityToggleViews=new HashMap<>();
@@ -1035,9 +1039,10 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     }
 
     private void showHistory(){
+        historyLoading=false;historyCursor=null;historyPrevious.clear();historyFilterKey="";
         toolbarTitle.setText(ct("nav.history","Order History","سجل الطلبات"));
         LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setPadding(Ui.dp(this,Ui.SCREEN_PAD_H_DP),Ui.dp(this,Ui.SCREEN_PAD_TOP_DP),Ui.dp(this,Ui.SCREEN_PAD_H_DP),0);page.setLayoutDirection(lang.direction());page.setBackgroundColor(Ui.screenBg("history"));content.addView(page,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
-        historySearch=input(lang.t("Search order, customer or phone","ابحث برقم الطلب أو الزبون أو الهاتف"),false);historySearch.setText(historyQuery);if(Ui.SHOW_HISTORY_SEARCH)page.addView(historySearch,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.HISTORY_SEARCH_HEIGHT_DP)));
+        historySearch=input(lang.t("Search order, customer or phone","ابحث برقم الطلب أو الزبون أو الهاتف"),false);historySearch.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(100)});historySearch.setText(historyQuery);if(Ui.SHOW_HISTORY_SEARCH)page.addView(historySearch,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.HISTORY_SEARCH_HEIGHT_DP)));
         historySearch.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){historyQuery=s.toString();if(screen==Screen.HISTORY){main.removeCallbacks(historyRefreshRunnable);main.postDelayed(historyRefreshRunnable,140L);}}public void afterTextChanged(Editable e){}});
         LinearLayout dateRow=new LinearLayout(this);dateRow.setGravity(Gravity.CENTER_VERTICAL);dateRow.setLayoutDirection(lang.direction());LinearLayout.LayoutParams drp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.HISTORY_DATE_HEIGHT_DP));drp.topMargin=Ui.dp(this,6);if(Ui.SHOW_HISTORY_DATE_FILTER)page.addView(dateRow,drp);
         historyDateButton=Ui.outlineButton(this,historyDateLabel());dateRow.addView(historyDateButton,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1));
@@ -1057,11 +1062,29 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     private void renderHistoryTabs(){if(historyDelivered==null)return;boolean d="delivered".equals(historyKind),c="cancelled".equals(historyKind),f="failed".equals(historyKind);historyDelivered.setTextColor(d?Ui.TAB_ACTIVE_TEXT:Ui.TAB_INACTIVE_TEXT);historyDelivered.setBackground(Ui.roundRect(d?Ui.TAB_ACTIVE_BG:Color.TRANSPARENT,Ui.BUTTON_RADIUS,this));historyCancelled.setTextColor(c?Ui.TAB_ACTIVE_TEXT:Ui.TAB_INACTIVE_TEXT);historyCancelled.setBackground(Ui.roundRect(c?Ui.TAB_ACTIVE_BG:Color.TRANSPARENT,Ui.BUTTON_RADIUS,this));historyFailed.setTextColor(f?Ui.TAB_ACTIVE_TEXT:Ui.TAB_INACTIVE_TEXT);historyFailed.setBackground(Ui.roundRect(f?Ui.TAB_ACTIVE_BG:Color.TRANSPARENT,Ui.BUTTON_RADIUS,this));}
     private void renderHistoryItems(){
         if(screen!=Screen.HISTORY||historyList==null)return;
+        String filter=branch()+"|"+historyKind+"|"+historyQuery+"|"+historyDateKey;
+        if(!filter.equals(historyFilterKey)){historyFilterKey=filter;historyCursor=null;historyPrevious.clear();historyLoading=false;}
+        if(historyLoading)return;
         final long generation=++historyRenderGeneration;
-        historyList.removeAllViews();List<OrderModel> source=repo.state().history(branch(),historyKind,historyQuery);ArrayList<OrderModel> rows=new ArrayList<>();for(OrderModel o:source)if(matchesHistoryDate(o))rows.add(o);
-        if(rows.isEmpty()){TextView empty=Ui.text(this,lang.t("No orders found","لا توجد طلبات"),14,Ui.MUTED,true);empty.setGravity(Gravity.CENTER);historyList.addView(empty,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,96)));return;}
-        int limit=Math.min(80,rows.size());int first=Math.min(18,limit);for(int i=0;i<first;i++)addHistoryCard(rows.get(i));
-        if(first<limit)main.post(()->appendHistoryBatch(rows,first,limit,generation));
+        historyLoading=true;historyList.removeAllViews();historyList.addView(Ui.text(this,lang.t("Loading history…","جارٍ تحميل السجل…"),14,Ui.MUTED,true));
+        repo.loadHistory(historyKind,historyQuery.trim(),historyDateKey,historyCursor,(ok,data,next)->{
+            if(generation!=historyRenderGeneration)return;historyLoading=false;
+            if(screen!=Screen.HISTORY||historyList==null)return;
+            historyList.removeAllViews();
+            if(!ok){historyList.addView(Ui.text(this,lang.t("Could not load history. Your active orders are unaffected.","تعذر تحميل السجل. الطلبات النشطة لم تتأثر."),14,Ui.MUTED,true));
+                TextView retry=Ui.outlineButton(this,lang.t("Retry","إعادة المحاولة"));historyList.addView(retry);retry.setOnClickListener(v->renderHistoryItems());return;}
+            LinearLayout navigation=new LinearLayout(this);navigation.setOrientation(LinearLayout.HORIZONTAL);
+            TextView previous=Ui.outlineButton(this,lang.t("Previous","السابق")),more=Ui.outlineButton(this,lang.t("Next","التالي")),refresh=Ui.outlineButton(this,lang.t("Refresh","تحديث"));
+            navigation.addView(previous,new LinearLayout.LayoutParams(0,Ui.dp(this,48),1));navigation.addView(refresh,new LinearLayout.LayoutParams(0,Ui.dp(this,48),1));navigation.addView(more,new LinearLayout.LayoutParams(0,Ui.dp(this,48),1));historyList.addView(navigation);
+            previous.setEnabled(!historyPrevious.isEmpty());more.setEnabled(next!=null);
+            previous.setOnClickListener(v->{historyCursor=historyPrevious.remove(historyPrevious.size()-1);renderHistoryItems();});
+            more.setOnClickListener(v->{historyPrevious.add(historyCursor);historyCursor=next;renderHistoryItems();});
+            refresh.setOnClickListener(v->{historyCursor=null;historyPrevious.clear();renderHistoryItems();});
+            if(data.length()==0)historyList.addView(Ui.text(this,lang.t("No orders found","لا توجد طلبات"),14,Ui.MUTED,true));
+            ArrayList<OrderModel> rows=new ArrayList<>();for(int i=0;i<data.length();i++){JSONObject row=data.optJSONObject(i);if(row!=null)rows.add(new OrderModel(row));}
+            int first=Math.min(18,rows.size());for(int i=0;i<first;i++)addHistoryCard(rows.get(i));
+            if(first<rows.size())main.post(()->appendHistoryBatch(rows,first,rows.size(),generation));
+        });
     }
     private void appendHistoryBatch(List<OrderModel> rows,int start,int limit,long generation){
         if(screen!=Screen.HISTORY||historyList==null||generation!=historyRenderGeneration)return;

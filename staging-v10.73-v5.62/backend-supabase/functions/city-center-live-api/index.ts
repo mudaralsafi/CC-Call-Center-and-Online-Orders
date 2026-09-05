@@ -314,7 +314,7 @@ async function getStateRow(key: string, session?: any) {
   const rows = await r.json();
   return Array.isArray(rows) && rows.length ? rows[0] : null;
 }
-async function getStateRows(session: any, since?: string, upperBound?: string, knownOrders = "") {
+async function getStateRows(session: any, since?: string, upperBound?: string, knownOrders = "", workingSet = false) {
   const role = String(session?.role || "");
   const readsOrders = roleCanRead(role, "cc6_orders");
   const lowerFilter = since
@@ -329,6 +329,15 @@ async function getStateRows(session: any, since?: string, upperBound?: string, k
   // Static state and the order probe are independent. Running them together
   // avoids adding a second database-network round trip to every sync request.
   const orderProbe = !readsOrders ? Promise.resolve(null) : (async () => {
+    if (workingSet) {
+      const response = await rest("rpc/cc_order_working_set_v1", {
+        method: "POST", body: JSON.stringify({ p_branch: session.role === "Branch Manager" ? session.branch : "", p_known: knownOrders }),
+      });
+      if (!response.ok) throw new Error("Order synchronization temporarily unavailable");
+      const result = await response.json();
+      if (result?.scope !== "working-v1" || typeof result.checkpoint !== "string" || (result.row !== null && !Array.isArray(result.row?.value))) throw new Error("Invalid order synchronization response");
+      return result;
+    }
     const response = await rest("rpc/cc_order_sync_checkpoint_v1", {
       method: "POST", body: JSON.stringify({ p_branch: session.role === "Branch Manager" ? session.branch : "" }),
     });
@@ -344,13 +353,17 @@ async function getStateRows(session: any, since?: string, upperBound?: string, k
   if (readsOrders) {
     // Compare visible row identities, never commit order inferred from timestamps.
     // Older clients without a checkpoint safely receive the complete projection.
+    if (workingSet) {
+      if (probedOrders.row) readableRows.push(probedOrders.row);
+    } else {
     const includeOrders = !knownOrders || knownOrders !== probedOrders;
     if (includeOrders) {
       const orders = await getStateRow("cc6_orders", session);
       if (orders) readableRows.push(orders);
     }
+    }
   }
-  (readableRows as any).ordersCheckpoint = probedOrders || "";
+  (readableRows as any).ordersCheckpoint = (workingSet ? probedOrders?.checkpoint : probedOrders) || "";
   return readableRows.sort((a: any, b: any) =>
     String(a.updated_at || "").localeCompare(String(b.updated_at || "")),
   );
@@ -673,7 +686,8 @@ Deno.serve(async (req) => {
     }
 
     if (path === "bootstrap" && req.method === "GET") {
-      const rows = await getStateRows(session);
+      const workingSet = url.searchParams.get("ordersScope") === "working-v1";
+      const rows = await getStateRows(session, undefined, undefined, "", workingSet);
       const state: Record<string, unknown> = {};
       const versions: Record<string, string> = {};
       let serverCursor = new Date(0).toISOString();
@@ -687,6 +701,7 @@ Deno.serve(async (req) => {
         versions,
         cursor: serverCursor,
         ordersCheckpoint: (rows as any).ordersCheckpoint,
+        ordersScope: workingSet ? "working-v1" : "all",
         user: publicUser(session.user),
         role: session.role,
         branch: session.branch,
@@ -697,7 +712,8 @@ Deno.serve(async (req) => {
       const since = url.searchParams.get("since") || new Date(0).toISOString();
       // The timestamp cursor is configuration-only. Orders use visibility fingerprints.
       const upperBound = new Date().toISOString();
-      const rows = await getStateRows(session, since, upperBound, url.searchParams.get("ordersCheckpoint") || "");
+      const workingSet = url.searchParams.get("ordersScope") === "working-v1";
+      const rows = await getStateRows(session, since, upperBound, url.searchParams.get("ordersCheckpoint") || "", workingSet);
       let cursor = upperBound;
       for (const row of rows) {
         const rowMs = Date.parse(String(row.updated_at || ""));
@@ -705,7 +721,32 @@ Deno.serve(async (req) => {
         if (Number.isFinite(rowMs) && (!Number.isFinite(cursorMs) || rowMs >= cursorMs))
           cursor = String(row.updated_at);
       }
-      return json({ rows, cursor, ordersCheckpoint: (rows as any).ordersCheckpoint });
+      return json({ rows, cursor, ordersCheckpoint: (rows as any).ordersCheckpoint, ordersScope: workingSet ? "working-v1" : "all" });
+    }
+
+    if ((path === "order-history" || path === "customer-order-stats") && req.method === "GET") {
+      if (!roleCanRead(session.role, "cc6_orders")) return json({ error: "Forbidden" }, 403);
+      // Never accept a branch override for a branch-bound account.
+      const branch = session.role === "Branch Manager" ? String(session.branch || "") : (url.searchParams.get("branch") || "");
+      if ((session.role === "Branch Manager" && !branch) || (branch && !BRANCHES.has(branch))) return json({ error: "Invalid branch" }, 400);
+      const phone = url.searchParams.get("phone") || "";
+      if (phone.length > 64 || (path === "customer-order-stats" && !phone)) return json({ error: "Invalid customer phone" }, 400);
+      let args: any = { p_phone: phone, p_branch: branch };
+      let rpcName = "cc_customer_order_stats_v1";
+      if (path === "order-history") {
+        const kind = url.searchParams.get("kind") || "", query = (url.searchParams.get("query") || "").trim(), date = url.searchParams.get("date") || "";
+        let cursor: any = null;
+        try { cursor = JSON.parse(url.searchParams.get("cursor") || "null"); } catch { return json({ error: "Invalid history cursor" }, 400); }
+        if (!["", "delivered", "cancelled", "failed", "closed"].includes(kind) || query.length > 100 || (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date))))) return json({ error: "Invalid history filter" }, 400);
+        if (cursor && (typeof cursor !== "object" || JSON.stringify(cursor.scope) !== JSON.stringify([branch,kind,phone,query,date]) || typeof cursor.id !== "string" || !cursor.id || !Number.isFinite(Date.parse(cursor.at)) || !Number.isFinite(Date.parse(cursor.asOf)))) return json({ error: "Invalid history cursor" }, 400);
+        args = { ...args, p_kind: kind, p_query: query, p_date: date, p_cursor: cursor, p_limit: 50 };
+        rpcName = "cc_order_history_page_v1";
+      }
+      const response = await rest("rpc/" + rpcName, { method: "POST", body: JSON.stringify(args) });
+      if (!response.ok) return json({ error: "History temporarily unavailable", code: "TEMPORARILY_UNAVAILABLE" }, 503);
+      const result = await response.json();
+      if (!result || typeof result !== "object" || (path === "order-history" && !Array.isArray(result.rows)) || (path === "customer-order-stats" && !Number.isFinite(result.count))) return json({ error: "History temporarily unavailable", code: "TEMPORARILY_UNAVAILABLE" }, 503);
+      return json(result);
     }
 
     if (path === "state" && req.method === "PUT") {

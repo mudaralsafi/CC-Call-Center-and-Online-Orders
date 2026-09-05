@@ -10,9 +10,9 @@ const activity=read('app/src/main/java/com/citycentercallcenter/MainActivity.jav
 const gradle=read('app/build.gradle.kts');
 const api=read('app/src/main/java/com/citycentercallcenter/ApiClient.java');
 
-requireText(gradle,'versionCode = 98','Android version code');
+requireText(gradle,'versionCode = 99','Android version code');
 requireText(gradle,'applicationId = "com.citycentercallcenter.staging"','staging application ID');
-requireText(gradle,'versionName = "5.63-reliability-staging"','Android version name');
+requireText(gradle,'versionName = "5.64-history-reliability-staging"','Android version name');
 requireText(api,'https://crtaidddnnybksaupidx.supabase.co/functions/v1','staging backend routing');
 requireText(model,'final int quantity','modifier quantity model');
 requireText(model,'x.optInt("quantity",x.optInt("qty",1))','legacy quantity fallback');

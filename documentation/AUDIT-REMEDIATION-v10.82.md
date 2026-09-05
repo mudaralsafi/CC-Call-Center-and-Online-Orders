@@ -1,5 +1,7 @@
 # Audit remediation candidate — Staging only
 
+Historical candidate report. The unmerged [v10.83 continuation](AUDIT-HISTORY-REBUILD-v10.83.md) supersedes its history/rebuild status and version/count claims. Results below describe the earlier v10.82 run, not a deployment.
+
 5 September 2026. **Draft, not deployed; not production-ready certification.**
 
 Base fetched from GitHub: `origin/staging` = `64753ad469a481649617476ed62cf2b18f302dd5` (v10.81). `origin/main` remains `dcdaeceaa6f815416af7aaf2897b033a894569bb`. These branches are no longer identical because v10.81 was Staging-only. Work is isolated on `audit-reliability-hardening-20260905-b72f4e`. No Live source, infrastructure or main branch was modified. No hosted migration, Edge Function deployment, device installation or branch merge was performed for this candidate.

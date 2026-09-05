@@ -19,7 +19,7 @@ const appState = android(path.join('app', 'src', 'main', 'java', 'com', 'citycen
 const orderVersionMerge = android(path.join('app', 'src', 'main', 'java', 'com', 'citycentercallcenter', 'OrderVersionMerge.java'));
 const build = android(path.join('app', 'build.gradle.kts'));
 
-requireText(html, 'STAGING v10.82.0', 'web release identity');
+requireText(html, 'STAGING v10.83.0', 'web release identity');
 requireText(app, 'performOrderAction(order,action', 'shared web action path');
 requireText(app, "queueOrderSubmission('create'", 'independent new-order creation path');
 requireText(app, "state.sessionUser?.id", 'actor-scoped web command identity');
@@ -49,7 +49,7 @@ requireText(appState, 'OrderVersionMerge.shouldReplaceOrder', 'same-order respon
 requireText(appState, 'OrderVersionMerge.preserveCollectionVersion', 'collection cursor preservation');
 if (appState.includes('replaceKey("cc6_orders",next,updatedAt)')) throw new Error('Per-order response still passes through collection-wide stale gate');
 requireText(orderVersionMerge, 'incomingStateUpdatedAt', 'per-order state timestamp comparison');
-requireText(build, 'versionCode = 98', 'Android version code');
-requireText(build, 'versionName = "5.63-reliability-staging"', 'Android version name');
+requireText(build, 'versionCode = 99', 'Android version code');
+requireText(build, 'versionName = "5.64-history-reliability-staging"', 'Android version name');
 
 console.log('PASS v10.67 durable action static verification');
