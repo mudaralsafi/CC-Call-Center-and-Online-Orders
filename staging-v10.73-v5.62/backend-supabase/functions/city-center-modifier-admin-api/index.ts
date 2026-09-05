@@ -1,3 +1,4 @@
+import { authAwareFetch, AuthenticationUnavailable } from "../_shared/auth-fetch.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const SUPABASE_URL=Deno.env.get("SUPABASE_URL")!;
@@ -7,7 +8,7 @@ const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"au
 const json=(d:unknown,s=200)=>new Response(JSON.stringify(d),{status:s,headers:cors});
 function bytesToHex(b:Uint8Array){return[...b].map(x=>x.toString(16).padStart(2,"0")).join("")}
 async function sha256Hex(s:string){return bytesToHex(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))))}
-async function rest(path:string,init:RequestInit={}){const h=new Headers(init.headers||{});h.set("apikey",SERVICE_KEY);if(!SERVICE_KEY.startsWith("sb_secret_"))h.set("Authorization",`Bearer ${SERVICE_KEY}`);if(!h.has("Content-Type"))h.set("Content-Type","application/json");return fetch(`${SUPABASE_URL}/rest/v1/${path}`,{...init,headers:h})}
+async function rest(path:string,init:RequestInit={}){const h=new Headers(init.headers||{});h.set("apikey",SERVICE_KEY);if(!SERVICE_KEY.startsWith("sb_secret_"))h.set("Authorization",`Bearer ${SERVICE_KEY}`);if(!h.has("Content-Type"))h.set("Content-Type","application/json");return authAwareFetch(`${SUPABASE_URL}/rest/v1/${path}`,{...init,headers:h})}
 async function adminSession(req:Request){
  const a=req.headers.get("Authorization")||"",token=a.startsWith("Bearer ")?a.slice(7).trim():"";if(!token)return null;
  const hash=await sha256Hex(token);
@@ -36,5 +37,5 @@ Deno.serve(async(req)=>{
    return json(data);
   }
   return json({error:"Method not allowed"},405);
- }catch(e){console.error(e);return json({error:e instanceof Error?e.message:String(e)},500)}
+ }catch(e){ if (e instanceof AuthenticationUnavailable) return json({ error: e.message, code: "TEMPORARILY_UNAVAILABLE" }, 503);console.error(e);return json({error:e instanceof Error?e.message:String(e)},500)}
 });

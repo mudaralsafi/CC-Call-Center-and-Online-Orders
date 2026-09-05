@@ -33,9 +33,9 @@ test('double click while edit preflight is slow cannot enqueue two revisions',as
  const first=h.run();await h.run();assert.equal(calls,1);done();await first;assert.equal(sent,1);assert.equal(h.ctx.state.confirmPageBusy,false);
 });
 test('late single-order response cannot regress status/version or advance collection cursor',()=>{
- let cache=[];const ctx=vm.createContext({Date,Number,JSON,String,orders:()=>cache,localStorage:{setItem:(k,v)=>cache=JSON.parse(v)},liveVersions:{cc6_orders:'original'},rerenderForRemote(){}});
+ let cache=[];const ctx=vm.createContext({Date,Number,JSON,String,orders:()=>cache,cacheOrderProjection:v=>cache=v,liveVersions:{cc6_orders:'original'},rerenderForRemote(){}});
  for(const n of ['stableOrderStatus','orderContentVersion'])vm.runInContext(app.split(/\r?\n/).find(l=>l.startsWith('function '+n+'(')),ctx);
- for(const n of ['operationalStatusLevel','applyAtomicOrder'])vm.runInContext(extract(n),ctx);
+ for(const n of ['operationalStatusLevel','incomingOrderWins','applyAtomicOrder'])vm.runInContext(extract(n),ctx);
  const apply=o=>{ctx.order=o;vm.runInContext("applyAtomicOrder(order,'later')",ctx);};
  apply({id:'one',status:'dispatched',contentVersion:3,stateUpdatedAt:'2026-09-05T10:01:00Z'});
  apply({id:'one',status:'accepted',contentVersion:2,stateUpdatedAt:'2026-09-05T10:00:00Z'});

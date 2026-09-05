@@ -237,6 +237,7 @@ final class NativeRepository {
                 @SuppressWarnings("unchecked") final Set<String>[] changedHolder=new Set[]{Collections.emptySet()};
                 if(!runIfCurrent(responseContext,()->{
                     changedHolder[0]=state.applyBootstrap(r.body);
+                    api.acknowledgeOrdersCheckpoint(responseContext.session.token,r);
                     if(reconcileAreaAssignments(responseContext)){
                         Set<String> withAreas=new HashSet<>(changedHolder[0]);withAreas.add("cc6_branch_load");changedHolder[0]=withAreas;
                     }
@@ -359,6 +360,7 @@ final class NativeRepository {
                         SessionContext responseContext=active;
                         if(!runIfCurrent(responseContext,()->{
                             keysHolder[0]=state.applyChanges(r.body);
+                            api.acknowledgeOrdersCheckpoint(responseContext.session.token,r);
                             if(reconcileAreaAssignments(responseContext)){
                                 Set<String> withAreas=new HashSet<>(keysHolder[0]);withAreas.add("cc6_branch_load");keysHolder[0]=withAreas;
                             }
@@ -481,8 +483,27 @@ final class NativeRepository {
     void updateBranchBusy(String branch, boolean busy, SimpleCallback cb) {
         branchOps(branch, Boolean.valueOf(busy), null, cb);
     }
-    void updateBranchDelay(String branch, int minutes, SimpleCallback cb) {
-        branchOps(branch, null, Integer.valueOf(Math.max(0,Math.min(180,minutes))), cb);
+    void adjustBranchDelay(String branch,int delta,boolean reset,SimpleCallback cb){durableBranchCommand(branch,"",delta,reset,cb);}
+    void requestManualPrint(String orderId,SimpleCallback cb){SessionContext c=sessionContext();if(c==null){post(()->cb.done(false,"Session expired"));return;}durableBranchCommand(c.session.branch(),orderId,0,false,cb);}
+    private void durableBranchCommand(String branch,String orderId,int delta,boolean reset,SimpleCallback cb){
+        SessionContext context=sessionContext();if(context==null){post(()->cb.done(false,"Session expired"));return;}
+        boolean manual=!orderId.isEmpty();String scope=context.session.user.optString("id")+":"+branch+":"+(manual?"print:"+orderId:"delay");
+        controlWorker.execute(()->{
+            try{
+                JSONObject intent=new JSONObject();intent.put("branch",branch);
+                if(manual)intent.put("orderId",orderId);else{intent.put("action","delay");intent.put("delta",delta);intent.put("reset",reset);}
+                JSONObject command=secure.branchCommand(scope,intent),payload=new JSONObject(command.getJSONObject("intent").toString());payload.put("requestId",command.getString("requestId"));
+                if(!isCurrent(context))return;
+                ApiClient.Result r=api.durableBranchCommand(context.session.token,manual,payload);
+                if(!isCurrent(context))return;
+                if(r.status==401){expire(context);return;}
+                if(!r.ok()){postIfCurrent(context,()->cb.done(false,r.error("Command unconfirmed; retry the same action")));return;}
+                secure.finishBranchCommand(scope);
+                JSONObject whole=r.body.optJSONObject("state");
+                if(!manual&&whole!=null)runIfCurrent(context,()->state.replaceKey("cc6_branch_load",whole,r.body.optString("updatedAt","")));
+                postIfCurrent(context,()->cb.done(true,null));if(!manual){changed(context,singleton("cc6_branch_load"));bootstrap();}
+            }catch(Exception e){postIfCurrent(context,()->cb.done(false,friendly(e)));}
+        });
     }
     private void branchOps(String branch, Boolean busy, Integer delay, SimpleCallback cb) {
         SessionContext context=sessionContext();if(context==null){post(()->cb.done(false,"Session expired."));return;}SecureStore.Session s=context.session;
@@ -607,6 +628,8 @@ final class NativeRepository {
         });
     }
 
+    private volatile boolean printReviewRequired;
+    boolean needsPrintReview(){return printReviewRequired;}
     void claimPrintJobs(int limit, PrintJobsCallback cb) {
         SessionContext context=sessionContext();
         if(context==null){post(()->cb.done(false,"Session expired.",new JSONArray()));return;}
@@ -626,7 +649,7 @@ final class NativeRepository {
         });
     }
 
-    void completePrintJob(String jobId, boolean success, String error, SimpleCallback cb) {
+    void completePrintJob(String jobId, int attempt, boolean success, String error, SimpleCallback cb) {
         String id=jobId==null?"":jobId.trim();
         if(id.isEmpty()){post(()->cb.done(false,"Print job ID is missing."));return;}
         SessionContext context=sessionContext();
@@ -635,12 +658,28 @@ final class NativeRepository {
         String branch=s.branch();
         printQueueWorker.execute(()->{
             try{
-                ApiClient.Result r=api.completePrintJob(s.token,branch,secure.deviceId(),id,success,error);
+                ApiClient.Result r=api.completePrintJob(s.token,branch,secure.deviceId(),id,attempt,success,error);
                 if(!isCurrent(context))return;
                 if(r.status==401){expire(context);post(()->cb.done(false,"Session expired."));return;}
                 if(!r.ok()){postIfCurrent(context,()->cb.done(false,r.error("Could not complete the print job.")));return;}
                 postIfCurrent(context,()->cb.done(true,null));
             }catch(Exception e){if(isCurrent(context))postIfCurrent(context,()->cb.done(false,friendly(e)));}
+        });
+    }
+
+    void reviewPrintJobs(String id,int attempt,String decision,PrintJobsCallback cb) {
+        SessionContext context=sessionContext();
+        if(context==null){post(()->cb.done(false,"Session expired",new JSONArray()));return;}
+        printQueueWorker.execute(()->{
+            try{
+                ApiClient.Result r=api.reviewPrintJob(context.session.token,context.session.branch(),id,attempt,decision);
+                if(!isCurrent(context))return;
+                if(r.status==401){expire(context);return;}
+                JSONArray jobs=r.body.optJSONArray("jobs");
+                boolean needsReview=r.body.optBoolean("reviewRequired",false);
+                if(needsReview!=printReviewRequired){printReviewRequired=needsReview;changed(context,singleton("print_review"));}
+                postIfCurrent(context,()->cb.done(r.ok(),r.ok()?null:r.error("Print review failed"),jobs==null?new JSONArray():jobs));
+            }catch(Exception e){postIfCurrent(context,()->cb.done(false,friendly(e),new JSONArray()));}
         });
     }
 

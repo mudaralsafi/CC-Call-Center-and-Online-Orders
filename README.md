@@ -1,7 +1,7 @@
-# City Center complete source handoff — corrected
+# City Center platform
 
-This corrected package contains a sanitized, editable Live reference baseline and the locally captured Staging source for web v10.73 and Android v5.62. It corrects the final 15 migration filenames, packaged verification paths, Staging test classification, documentation, inventory, and integrity manifests.
+GitHub is the development source of truth. Active Staging source is under `staging-v10.73-v5.62`; that directory name is historical, not the current version. The Live reference baseline is immutable. Never deploy that folder or Staging configuration to Live.
 
-Start with `documentation/HANDOFF.md`. The Live folder is an immutable reference and must not be deployed.
+Current proposed reliability changes and explicit release blockers: [v10.82 audit remediation](documentation/AUDIT-REMEDIATION-v10.82.md). Previous Staging submission fix: [v10.81](documentation/CALL-CENTER-DURABLE-SUBMISSIONS-v10.81.md).
 
-No cloud service or device was accessed, queried, changed, or deployed while this package was prepared.
+`documentation/HANDOFF.md`, the handoff inventory/manifests, and the packaged compiled/APK copies describe the historical export. They are not attestations of this checkout or current deployments. Build from editable source; do not deploy stale packaged artifacts.

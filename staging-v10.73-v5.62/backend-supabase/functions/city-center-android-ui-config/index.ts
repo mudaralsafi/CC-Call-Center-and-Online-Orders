@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { authAwareFetch, AuthenticationUnavailable } from "../_shared/auth-fetch.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SECRET_KEYS = (() => { try { return JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}") } catch { return {} } })();
@@ -21,7 +22,7 @@ async function rest(path: string, init: RequestInit = {}) {
   h.set("apikey", SERVICE_KEY);
   if (!SERVICE_KEY.startsWith("sb_secret_")) h.set("Authorization", `Bearer ${SERVICE_KEY}`);
   if (!h.has("Content-Type")) h.set("Content-Type", "application/json");
-  return fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers: h });
+  return authAwareFetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers: h });
 }
 async function activeConfig() {
   const r = await rest("cc_android_ui_config_versions?select=version,config,note,created_at&is_active=eq.true&limit=1");
@@ -74,6 +75,7 @@ Deno.serve(async (req) => {
     }
     return json({ error: "Method not allowed" }, 405);
   } catch (e) {
+    if (e instanceof AuthenticationUnavailable) return json({error:e.message,code:'TEMPORARILY_UNAVAILABLE'},503);
     console.error(e);
     return json({ error: e instanceof Error ? e.message : String(e) }, 500);
   }

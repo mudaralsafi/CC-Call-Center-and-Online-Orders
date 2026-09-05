@@ -1,3 +1,4 @@
+import { authAwareFetch, AuthenticationUnavailable } from "../_shared/auth-fetch.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -40,7 +41,7 @@ async function rest(path: string, init: RequestInit = {}) {
     headers.set("Authorization", `Bearer ${SERVICE_KEY}`);
   if (!headers.has("Content-Type"))
     headers.set("Content-Type", "application/json");
-  return fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers });
+  return authAwareFetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers });
 }
 async function session(req: Request) {
   const authorization = req.headers.get("Authorization") || "";
@@ -126,6 +127,10 @@ Deno.serve(async (req) => {
         p_actor_label: actor,
         p_actor_role: user.role,
       });
+    } else if (action === "delay") {
+      const delta=Number(body.delta),reset=body.reset;
+      if(!Number.isInteger(delta)||delta<0||delta>180||typeof reset!=="boolean"||!body.requestId) return json({error:"Invalid ETA command"},400);
+      operation=await rpc("cc_adjust_branch_delay_v1",{p_branch:branch,p_delta:delta,p_reset:reset,p_request_id:String(body.requestId),p_actor_user_id:user.id,p_actor_label:actor,p_actor_role:user.role});
     } else if (action === "modifierAvailability") {
       const optionId = String(body.option || "").trim();
       if (!optionId || typeof body.available !== "boolean")
@@ -209,7 +214,7 @@ Deno.serve(async (req) => {
       );
     }
     return json(operation.body, 200);
-  } catch (error) {
+  } catch (error) { if (error instanceof AuthenticationUnavailable) return json({ error: error.message, code: "TEMPORARILY_UNAVAILABLE" }, 503);
     console.error(error);
     return json(
       { error: error instanceof Error ? error.message : String(error) },

@@ -28,23 +28,34 @@ let sessionPersistent=localStorage.getItem('cc_keep_signed_in')==='1';
 if(!sessionPersistent&&localStorage.getItem('cc_live_token')){sessionPersistent=true;localStorage.setItem('cc_keep_signed_in','1')}
 let liveToken=(sessionPersistent?localStorage.getItem('cc_live_token'):sessionStorage.getItem('cc_live_token'))||'';
 let liveVersions={},liveCursor=new Date(0).toISOString(),livePollTimer=null,deviceHealthTimer=null,liveApplying=false,livePollInFlight=false,deviceHealthPollInFlight=false;
-let livePollFailures=0;
+let livePollFailures=0,liveOrdersCheckpoint='',lastFullReconcile=0,liveSyncTail=Promise.resolve();
 const liveQueues={};
-const store=(k,d)=>{try{return JSON.parse(localStorage.getItem(k)||JSON.stringify(d))}catch{return JSON.parse(JSON.stringify(d))}};
+let orderMemoryCache;
+const store=(k,d)=>{if(k==='cc6_orders'&&orderMemoryCache!==undefined)return orderMemoryCache;let value;try{value=JSON.parse(localStorage.getItem(k)||JSON.stringify(d))}catch{value=JSON.parse(JSON.stringify(d))}if(k==='cc6_orders')orderMemoryCache=value;return value};
+function cacheOrderProjection(value){
+ orderMemoryCache=value;
+ try{localStorage.setItem('cc6_orders',JSON.stringify(value))}catch{
+  // Cache persistence is optional; it must not turn a committed order into a failure.
+  try{localStorage.removeItem('cc6_orders')}catch{}
+  console.warn('Order cache is memory-only; reconnect to restore it after reloading.');
+ }
+}
+window.addEventListener('storage',e=>{if(e.key==='cc6_orders'||e.key===null)orderMemoryCache=undefined});
 const liveChipState={status:'',ok:false};
 function renderLiveChip(){const el=$('liveChip');if(!el)return;const status=String(liveChipState.status||'');const translated=window.CCI18N?.t?window.CCI18N.t(status):status;const env=window.CCI18N?.language==='ar'?(ENV_LABEL==='LIVE'?'مباشر':ENV_LABEL==='STAGING'?'تجريبي':ENV_LABEL):ENV_LABEL;const next=env+' · '+translated;if(el.textContent!==next)el.textContent=next;el.classList.toggle('live-ok',!!liveChipState.ok);el.classList.toggle('live-bad',!liveChipState.ok);el.dataset.liveState=status;el.dataset.liveOk=String(!!liveChipState.ok)}
 function setLiveChip(text,ok=false){const status=String(text||''),good=!!ok;if(liveChipState.status===status&&liveChipState.ok===good)return;liveChipState.status=status;liveChipState.ok=good;renderLiveChip()}
 window.renderLiveChip=renderLiveChip;
 async function apiFetch(base,path,options={},timeoutMs=8000){
+ const requestToken=liveToken;
  const headers={'Content-Type':'application/json',...(options.headers||{})};
- if(liveToken)headers.Authorization='Bearer '+liveToken;
+ if(requestToken)headers.Authorization='Bearer '+requestToken;
  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),timeoutMs);
- let r;
- try{r=await fetch(base+(path?'/'+path:''),{...options,headers,signal:controller.signal})}
- finally{clearTimeout(timeout)}
- let body=null;try{body=await r.json()}catch{body={error:'Invalid server response'}}
- if(r.status===401&&path!=='login'){showLoggedOut('Your session expired. Please sign in again.');setLiveChip('session expired',false)}
+ try{
+ const r=await fetch(base+(path?'/'+path:''),{...options,headers,signal:controller.signal});
+ let body;try{body=await r.json()}catch{throw new Error('Invalid server response')}
+ if(r.status===401&&path!=='login'&&requestToken===liveToken){showLoggedOut('Your session expired. Please sign in again.');setLiveChip('session expired',false)}
  return{r,body};
+ }finally{clearTimeout(timeout)}
 }
 async function liveFetch(path,options={}){return apiFetch(LIVE_API,path,options)}
 async function coreFetch(path,options={}){return apiFetch(CORE_API,path,options)}
@@ -217,13 +228,21 @@ function preserveOrderOperationalProgress(remoteOrder,localOrder){
  }
  return next;
 }
-function protectOrdersFromVisualRegression(remoteValue){
+function incomingOrderWins(remote,local){
+ if(!local)return true;
+ if(orderContentVersion(remote)<orderContentVersion(local))return false;
+ const before=Date.parse(local.stateUpdatedAt||''),after=Date.parse(remote.stateUpdatedAt||'');
+ if(Number.isFinite(before)&&Number.isFinite(after)&&after<before)return false;
+ return operationalStatusLevel(remote.status)>=operationalStatusLevel(local.status);
+}
+function protectOrdersFromVisualRegression(remoteValue,updatedAt){
  const remote=Array.isArray(remoteValue)?remoteValue:[];
  const local=orders();
  const localById=new Map(local.map(o=>[String(o.id),o]));
- return remote.map(ro=>{
+ const result=remote.map(ro=>{
    const lo=localById.get(String(ro?.id));
    if(!lo)return ro;
+   if(!incomingOrderWins(ro,lo))return lo;
    const ls=stableOrderStatus(lo.status),rs=stableOrderStatus(ro?.status);
    if(ls===rs)return ro;
    const remoteAuthoritative=Date.parse(ro?.stateUpdatedAt||''),localAuthoritative=Date.parse(lo?.stateUpdatedAt||'');
@@ -238,19 +257,23 @@ function protectOrdersFromVisualRegression(remoteValue){
     if(operationalStatusLevel(ls)>operationalStatusLevel(rs))return preserveOrderOperationalProgress(ro,lo);
    return ro;
  });
+ // An in-flight snapshot may predate a successful direct create response.
+ const ids=new Set(remote.map(o=>String(o.id))),cutoff=Date.parse(updatedAt||'');
+ for(const lo of local)if(!ids.has(String(lo.id))&&Date.parse(lo.stateUpdatedAt||'')>cutoff)result.push(lo);
+ return result;
 }
 function liveVersionMs(value){const ms=new Date(value||0).getTime();return Number.isFinite(ms)?ms:null}
 function applyRemoteKey(key,value,updatedAt){
  const incomingMs=liveVersionMs(updatedAt),currentMs=liveVersionMs(liveVersions[key]);
- if(incomingMs!==null&&currentMs!==null&&incomingMs<currentMs)return false;
- if(key==='cc6_orders')value=protectOrdersFromVisualRegression(value);
+ if(key!=='cc6_orders'&&incomingMs!==null&&currentMs!==null&&incomingMs<currentMs)return false;
+ if(key==='cc6_orders')value=protectOrdersFromVisualRegression(value,updatedAt);
  const serialized=JSON.stringify(value),existing=localStorage.getItem(key);
  // /changes is intentionally queried with overlap. An exact replay is a no-op,
  // but a different payload at the same timestamp must still be applied.
  if(existing===serialized){if(updatedAt&&(currentMs===null||incomingMs===null||incomingMs>=currentMs))liveVersions[key]=updatedAt;return false}
  liveApplying=true;
  try{
-  localStorage.setItem(key,serialized);
+  if(key==='cc6_orders')cacheOrderProjection(value);else localStorage.setItem(key,serialized);
   if(key==='cc74_menu')MENU=value;
   if(key==='cc76_categories'){CATEGORIES=value;if(!CATEGORIES.includes(state.category))state.category=CATEGORIES[0];if(!CATEGORIES.includes(state.availabilityCategory))state.availabilityCategory=CATEGORIES[0]}
   if(key==='cc6_branches'){BRANCHES=Array.isArray(value)&&value.length?value.slice():DEFAULT_BRANCHES.slice();refreshBranchSelectors()}
@@ -302,21 +325,30 @@ function rerenderForRemote(keys){
  if(s.has('cc6_branches')){refreshBranchSelectors();if(!$('adminApp').classList.contains('hidden')&&state.adminTab==='branch')renderBranchManagement();if(!$('adminApp').classList.contains('hidden')&&state.adminTab==='areas')renderAreaManagement();if(state.adminTab==='users')renderUsers()}
  if(s.has('cc6_audit'))renderAudit();
 }
+function serializeLiveSync(task){
+ const token=liveToken;
+ const run=liveSyncTail.catch(()=>{}).then(()=>token&&token===liveToken?task(token):false);
+ liveSyncTail=run.catch(()=>{});
+ return run;
+}
 async function liveBootstrap(){
- if(!liveToken)return false;
+ return serializeLiveSync(async token=>{
  setLiveChip('connecting…',false);
  try{
   const{r,body}=await coreFetch('bootstrap');
+  if(token!==liveToken)return false;
   if(!r.ok)throw new Error(body?.error||'Bootstrap failed');
+  if(!body?.state||typeof body.state!=='object'||!body.versions||typeof body.versions!=='object')throw new Error('Invalid bootstrap response');
   if(body.user){state.sessionUser=body.user;state.sessionRole=body.user.role||body.role||state.sessionRole;state.sessionBranch=body.user.branch||body.branch||null;saveLiveSession({token:liveToken,user:body.user,role:state.sessionRole,branch:state.sessionBranch});sanitizeLocalStateForRole(state.sessionRole)}renderSessionChip();
   const changed=[];
   for(const[key,value]of Object.entries(body.state||{})){applyRemoteKey(key,value,body.versions?.[key]);changed.push(key)}
-  liveCursor=body.cursor||new Date(0).toISOString();
+  liveCursor=body.cursor||new Date(0).toISOString();liveOrdersCheckpoint=body.ordersCheckpoint||'';lastFullReconcile=Date.now();
   rerenderForRemote(changed);
   livePollFailures=0;
   setLiveChip('connected',true);
   return true;
- }catch(e){console.error(e);setLiveChip('offline cache',false);return false}
+ }catch(e){if(token===liveToken){livePollFailures++;setLiveChip('offline cache',false)}return false}
+ });
 }
 let lastLiveSaveNoticeAt=0,lastLiveSaveNoticeKey='';
 function reportLiveSaveFailure(key,body){
@@ -345,7 +377,7 @@ async function liveWriteKey(key,value){
 }
 function save(k,v){
  const snapshot=JSON.parse(JSON.stringify(v));
- localStorage.setItem(k,JSON.stringify(snapshot));
+ if(k==='cc6_orders')cacheOrderProjection(snapshot);else localStorage.setItem(k,JSON.stringify(snapshot));
  if(liveToken&&LIVE_KEYS.has(k)&&!liveApplying){
    const queued=(liveQueues[k]||Promise.resolve(true)).then(()=>liveWriteKey(k,snapshot)).catch(e=>{reportLiveSaveFailure(k,{error:e?.message||String(e)});return false});
    liveQueues[k]=queued;
@@ -354,26 +386,31 @@ function save(k,v){
  return Promise.resolve(true);
 }
 async function livePoll(){
- if(!liveToken||livePollInFlight)return;
+ return serializeLiveSync(async token=>{
  livePollInFlight=true;
  try{
   const baseMs=Number.isFinite(new Date(liveCursor).getTime())?new Date(liveCursor).getTime():0;
   const safeSince=new Date(Math.max(0,baseMs-3000)).toISOString();
-  const{r,body}=await coreFetch('changes?since='+encodeURIComponent(safeSince));
+  const{r,body}=await coreFetch('changes?since='+encodeURIComponent(safeSince)+'&ordersCheckpoint='+encodeURIComponent(liveOrdersCheckpoint));
+  if(token!==liveToken)return;
   if(!r.ok)throw new Error(body?.error||'poll failed');
+  if(!Array.isArray(body?.rows))throw new Error('Invalid sync response');
   const changed=[];
   for(const row of body.rows||[]){if(applyRemoteKey(row.key,row.value,row.updated_at))changed.push(row.key)}
   if(body.cursor&&new Date(body.cursor).getTime()>new Date(liveCursor).getTime())liveCursor=body.cursor;
+  liveOrdersCheckpoint=body.ordersCheckpoint||'';
   if(changed.length)rerenderForRemote([...new Set(changed)]);
   livePollFailures=0;
   setLiveChip('connected',true);
- }catch(e){console.error(e);livePollFailures++;if(livePollFailures>=3)setLiveChip('reconnecting…',false)}
+ }catch(e){if(token===liveToken){livePollFailures++;if(livePollFailures>=3)setLiveChip('reconnecting…',false)}}
  finally{livePollInFlight=false}
+ });
 }
 async function runLivePollLoop(){
+ const token=liveToken;
  livePollTimer=null;
- await livePoll();
- if(!liveToken)return;
+ if(Date.now()-lastFullReconcile>=60000)await liveBootstrap();else await livePoll();
+ if(!liveToken||token!==liveToken)return;
  const delay=livePollFailures?Math.min(10000,1000*Math.pow(2,Math.min(livePollFailures,3))):1000;
  livePollTimer=setTimeout(runLivePollLoop,delay);
 }
@@ -382,15 +419,10 @@ function applyAtomicOrder(order,updatedAt){
  if(!order)return;
  const all=orders().slice(),idx=all.findIndex(x=>String(x.id)===String(order.id));
  const previous=idx>=0?all[idx]:null;
- if(previous){
-  const before=Date.parse(previous.stateUpdatedAt||''),after=Date.parse(order.stateUpdatedAt||'');
-  if(Number.isFinite(before)&&Number.isFinite(after)&&after<before)return;
-  if(orderContentVersion(order)<orderContentVersion(previous))return;
-  if(stableOrderStatus(previous.status)!==stableOrderStatus(order.status)&&operationalStatusLevel(previous.status)>operationalStatusLevel(order.status))return;
- }
+ if(!incomingOrderWins(order,previous))return;
  if(idx>=0)all[idx]=order;else all.push(order);
  all.sort((a,b)=>new Date(a.createdAt)-new Date(b.createdAt));
- localStorage.setItem('cc6_orders',JSON.stringify(all));
+ cacheOrderProjection(all);
  // A single-order response is not a full-collection synchronization watermark.
  // Only bootstrap/polling may advance liveVersions.cc6_orders.
  rerenderForRemote(['cc6_orders']);
@@ -406,7 +438,7 @@ function saveLiveSession(info,persistent=sessionPersistent){
  if(sessionPersistent)localStorage.setItem('cc_keep_signed_in','1');else localStorage.removeItem('cc_keep_signed_in');
 }
 function sanitizeLocalStateForRole(role){const readable={Admin:LIVE_KEYS,'Call Center Agent':LIVE_KEYS,'Branch Manager':new Set(['cc74_menu','cc76_categories','cc74_item_mods','cc6_area_routes','cc6_orders','cc6_audit','cc6_avail','cc6_modifier_avail','cc6_branch_load','cc6_hours','cc6_layout','cc6_branches']),Supervisor:new Set(['cc6_branches','cc6_area_routes','cc6_orders','cc6_audit','cc6_avail','cc6_modifier_avail','cc6_branch_load','cc6_hours'])}[role]||new Set();for(const k of LIVE_KEYS)if(!readable.has(k))localStorage.removeItem(k)}
-function clearLiveSession(){livePollFailures=0;liveToken='';sessionPersistent=false;state.sessionRole=null;state.sessionBranch=null;state.sessionUser=null;window.CCOrderSubmissions?.sessionChanged();state.deviceHealth={};state.deviceHealthFetchedAt=0;state.deviceHealthStatus='checking';state.deviceHealthLastAttemptAt=0;['cc_live_token','cc_live_role','cc_live_branch','cc_live_user'].forEach(k=>{localStorage.removeItem(k);sessionStorage.removeItem(k)});localStorage.removeItem('cc_keep_signed_in');if(livePollTimer)clearTimeout(livePollTimer);if(deviceHealthTimer)clearInterval(deviceHealthTimer);livePollTimer=null;deviceHealthTimer=null}
+function clearLiveSession(){orderMemoryCache=[];liveOrdersCheckpoint='';lastFullReconcile=0;try{localStorage.removeItem('cc6_orders')}catch{}livePollFailures=0;liveToken='';sessionPersistent=false;state.sessionRole=null;state.sessionBranch=null;state.sessionUser=null;window.CCOrderSubmissions?.sessionChanged();state.deviceHealth={};state.deviceHealthFetchedAt=0;state.deviceHealthStatus='checking';state.deviceHealthLastAttemptAt=0;['cc_live_token','cc_live_role','cc_live_branch','cc_live_user'].forEach(k=>{localStorage.removeItem(k);sessionStorage.removeItem(k)});localStorage.removeItem('cc_keep_signed_in');if(livePollTimer)clearTimeout(livePollTimer);if(deviceHealthTimer)clearInterval(deviceHealthTimer);livePollTimer=null;deviceHealthTimer=null}
 function currentUserLabel(){return state.sessionUser?.fullName||state.sessionUser?.username||currentRole()}
 function sessionLabel(){const u=state.sessionUser;if(!u)return 'Not signed in';return `${u.fullName||u.username} · ${u.role}${u.branch?' · '+u.branch:''}`}
 function sessionInitials(u){const raw=String(u?.fullName||u?.username||'').trim();if(!raw)return '?';const parts=raw.split(/\s+/).filter(Boolean);return (parts.length>1?(parts[0][0]+parts[parts.length-1][0]):raw.slice(0,2)).toUpperCase()}
@@ -1369,7 +1401,24 @@ function etaInfoForBranch(z,branch,when='now',scheduledAt=null,now=Date.now()){
 }
 function setBranchOpsSync(text,kind='idle'){const el=$('branchOpsSync');if(!el)return;el.textContent=text;el.className='branch-ops-sync '+kind}
 async function updateBranchOperationsAtomic(branch,patch={}){setBranchOpsSync('Saving…','saving');const{r,body}=await branchOpsFetch({method:'POST',body:JSON.stringify({branch,...patch})});if(!r.ok){setBranchOpsSync('Not synced','error');throw new Error(body?.error||'Could not update branch operations.')}if(body?.state)applyRemoteKey('cc6_branch_load',body.state,body.updatedAt);const s=body?.settings||branchLoadSettings()[branch];if(patch.manualBusy!==undefined&&!!s?.manualBusy!==!!patch.manualBusy){setBranchOpsSync('Sync mismatch','error');throw new Error('Branch Busy status was not confirmed by the server.')}if(patch.delayMinutes!==undefined&&Number(s?.delayMinutes||0)!==Number(patch.delayMinutes)){setBranchOpsSync('Sync mismatch','error');throw new Error('Branch ETA delay was not confirmed by the server.')}setBranchOpsSync('Synced','ok');setTimeout(()=>setBranchOpsSync('Live','idle'),1800);rerenderForRemote(['cc6_branch_load']);return s}
-async function changeBranchDelay(branch,delta=null,reset=false){const current=Math.max(0,Number(branchLoadSettings()[branch]?.delayMinutes||0));const next=reset?0:Math.min(180,current+Math.max(0,Number(delta||0)));try{await updateBranchOperationsAtomic(branch,{delayMinutes:next});audit('Branch ETA delay',`${branch} → ${next?`+${next} min`:'NORMAL ETA'} · future orders only`);renderBranchLoadBar();renderBranch();renderLiveOrders();renderDashboard()}catch(e){console.error(e);alert(e?.message||'Could not update branch ETA.');await livePoll()}}
+const delayCommands=window.CCDurableOutbox.indexedDBStore(window.indexedDB,'cc-branch-commands-v1');
+const delayCommandsBusy=new Set();
+async function changeBranchDelay(branch,delta=null,reset=false){
+ const id=BRANCH_OPS_API+'|'+String(state.sessionUser?.id||'')+'|'+branch;
+ if(delayCommandsBusy.has(id))return;delayCommandsBusy.add(id);
+ const intent={delta:Math.max(0,Math.min(180,Number(delta||0))),reset:!!reset};
+ try{
+  const saved=await delayCommands.mutate(id,old=>{
+   if(old){if(JSON.stringify(old.intent)!==JSON.stringify(intent))throw new Error('Retry the previous ETA command first: '+JSON.stringify(old.intent));return old}
+   return {id,scope:id,intent,requestId:crypto.randomUUID()};
+  });
+  const settings=await updateBranchOperationsAtomic(branch,{action:'delay',...saved.intent,requestId:saved.requestId});
+  await delayCommands.mutate(id,current=>current?.requestId===saved.requestId?null:undefined);
+  audit('Branch ETA delay',branch+' → '+Number(settings?.delayMinutes||0)+' min · future orders only');
+  renderBranchLoadBar();renderBranch();renderLiveOrders();renderDashboard();
+ }catch(e){alert(e?.message||'Could not update branch ETA.');await livePoll()}
+ finally{delayCommandsBusy.delete(id)}
+}
 function orderReceivedAt(o){
  if(o.branchReceivedAt)return o.branchReceivedAt;
  if(o.deliveryWhen==='later'&&o.scheduledAt){
@@ -1394,7 +1443,7 @@ function formatReceivedTime(start){
  if(Number.isNaN(d.getTime()))return '';
  return d.toLocaleTimeString(uiLocale(), {hour:'2-digit',minute:'2-digit',second:'2-digit'});
 }
-function updateOrderTimers(){document.querySelectorAll('[data-order-timer]').forEach(el=>{const start=el.dataset.start;el.textContent=formatElapsedDuration(start)});document.querySelectorAll('[data-order-clock]').forEach(el=>{const o=orders().find(x=>String(x.id)===String(el.dataset.orderClock));if(!o)return;const info=orderTimingInfo(o);el.textContent=info.text;el.classList.remove('remaining','overdue','delivered','cancelled');el.classList.add(info.kind)})}
+function updateOrderTimers(){if(document.hidden)return;const byId=new Map(orders().map(o=>[String(o.id),o]));document.querySelectorAll('[data-order-timer]').forEach(el=>{const start=el.dataset.start;el.textContent=formatElapsedDuration(start)});document.querySelectorAll('[data-order-clock]').forEach(el=>{const o=byId.get(String(el.dataset.orderClock));if(!o)return;const info=orderTimingInfo(o);el.textContent=info.text;el.classList.remove('remaining','overdue','delivered','cancelled');el.classList.add(info.kind)})}
 function activeOrderCount(branch){return orders().filter(o=>o.branch===branch&&['waiting','accepted','dispatched'].includes(o.status)&&orderDueNow(o)).length}
 function branchBusyInfo(branch){const s=branchLoadSettings()[branch],count=activeOrderCount(branch),auto=!!s.autoBusy&&count>=Math.max(1,Number(s.maxActive||8));return{busy:!!s.manualBusy||auto,manual:!!s.manualBusy,auto,count,max:Math.max(1,Number(s.maxActive||8)),delayMinutes:Math.max(0,Number(s.delayMinutes||0))}}
 function branchDeviceInfo(branch){const hasSnapshot=state.deviceHealthFetchedAt>0,status=state.deviceHealthStatus==='unavailable'&&!hasSnapshot?'unavailable':state.deviceHealthStatus==='checking'&&!hasSnapshot?'checking':'ready',known=status==='ready',rec=state.deviceHealth?.[branch]||null,lastSeenAt=rec?.lastSeenAt||null,lastMs=lastSeenAt?new Date(lastSeenAt).getTime():NaN,cutoff=Math.max(10,Number(state.deviceHealthOfflineAfterSeconds||20))*1000,online=known&&Number.isFinite(lastMs)&&(Date.now()-lastMs)<=cutoff;return{status,known,online,offline:known&&!online,lastSeenAt,lastMs,ageMs:Number.isFinite(lastMs)?Math.max(0,Date.now()-lastMs):null}}

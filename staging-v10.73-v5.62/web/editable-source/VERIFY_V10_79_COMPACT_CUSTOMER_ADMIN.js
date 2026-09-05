@@ -29,10 +29,10 @@ for(const [value,label] of [
   ['.cc-theme-copy-search','website-text search styling'],
 ])requireText(css,value,label);
 
-requireText(html,'STAGING v10.81.0','release title');
-requireText(html,'data-admin-ui-version="10.81.0"','release identity');
+requireText(html,'STAGING v10.82.0','release title');
+requireText(html,'data-admin-ui-version="10.82.0"','release identity');
 requireText(html,'customer_channel_admin.js?v=10.79.0-staging','fresh admin bundle cache key');
-requireText(html,'styles.css?v=10.81.0-staging','fresh stylesheet cache key');
+requireText(html,'styles.css?v=10.82.0-staging','fresh stylesheet cache key');
 
 if(/function homeCards\(\)[\s\S]{0,800}cards\.map\(card/.test(admin))throw new Error('Homepage still renders every card before section filtering');
 console.log('PASS v10.79 compact Customer Web admin sections and collapsed editors.');

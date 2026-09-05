@@ -1,3 +1,4 @@
+import { authAwareFetch, AuthenticationUnavailable } from "../_shared/auth-fetch.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const SUPABASE_URL=Deno.env.get("SUPABASE_URL")!;
@@ -8,7 +9,7 @@ const json=(d:unknown,s=200)=>new Response(JSON.stringify(d),{status:s,headers:c
 function hex(b:Uint8Array){return[...b].map(x=>x.toString(16).padStart(2,"0")).join("")}
 async function sha(s:string){return hex(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))))}
 function b64u(b:Uint8Array){let s="";for(const x of b)s+=String.fromCharCode(x);return btoa(s).replaceAll("+","-").replaceAll("/","_").replaceAll("=","")}
-async function rest(path:string,init:RequestInit={}){const h=new Headers(init.headers||{});h.set("apikey",SERVICE_KEY);if(!SERVICE_KEY.startsWith("sb_secret_"))h.set("Authorization",`Bearer ${SERVICE_KEY}`);if(!h.has("Content-Type"))h.set("Content-Type","application/json");return fetch(`${SUPABASE_URL}/rest/v1/${path}`,{...init,headers:h})}
+async function rest(path:string,init:RequestInit={}){const h=new Headers(init.headers||{});h.set("apikey",SERVICE_KEY);if(!SERVICE_KEY.startsWith("sb_secret_"))h.set("Authorization",`Bearer ${SERVICE_KEY}`);if(!h.has("Content-Type"))h.set("Content-Type","application/json");return authAwareFetch(`${SUPABASE_URL}/rest/v1/${path}`,{...init,headers:h})}
 function clientIp(req:Request){return String(req.headers.get("x-forwarded-for")||req.headers.get("cf-connecting-ip")||req.headers.get("x-real-ip")||"unknown").split(",")[0].trim().slice(0,128)}
 async function enforcePairRateLimit(req:Request){const ip=clientIp(req),ipHash=await sha(`companion-ip:${ip}`),userHash=await sha("companion-global"),pairHash=await sha(`companion-pair:${ip}`);const r=await rest("rpc/cc_login_attempt_allow",{method:"POST",body:JSON.stringify({p_ip_hash:ipHash,p_user_hash:userHash,p_pair_hash:pairHash})});if(!r.ok)return{ok:false,allowed:false,retryAfterSeconds:0};const x=await r.json().catch(()=>({}));return{ok:true,allowed:!!x?.allowed,retryAfterSeconds:Number(x?.retry_after_seconds||0)}}
 async function userById(id:string){const r=await rest(`cc_users?select=id,username,full_name,role,active&id=eq.${encodeURIComponent(id)}&limit=1`);if(!r.ok)return null;const rows=await r.json();return Array.isArray(rows)&&rows.length?rows[0]:null}
@@ -70,5 +71,5 @@ Deno.serve(async(req)=>{
    const body=await req.json().catch(()=>({})),id=String(body.id||"");if(!id)return json({error:"Event id required"},400);const now=new Date().toISOString(),r=await rest(`cc_call_events?id=eq.${encodeURIComponent(id)}&user_id=eq.${encodeURIComponent(u.id)}`,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({acknowledged_at:now})});if(!r.ok)return json({error:await r.text()},500);return json({ok:true})
   }
   return json({error:"Not found"},404)
- }catch(e){console.error(e);return json({error:e instanceof Error?e.message:String(e)},500)}
+ }catch(e){ if (e instanceof AuthenticationUnavailable) return json({ error: e.message, code: "TEMPORARILY_UNAVAILABLE" }, 503);console.error(e);return json({error:e instanceof Error?e.message:String(e)},500)}
 });

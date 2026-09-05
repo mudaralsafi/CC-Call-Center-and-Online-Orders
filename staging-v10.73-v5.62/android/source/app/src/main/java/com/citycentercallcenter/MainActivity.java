@@ -174,7 +174,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         main.removeCallbacksAndMessages(null);repo.removeListener(this);alarm.release();printer.unbind(this);printerWorker.shutdownNow();super.onDestroy();
     }
 
-    @Override protected void onStart(){super.onStart();if(repo!=null&&repo.hasSession())main.post(()->{scheduleAlarmAfterVisibleFrame();checkActionAlerts();});}
+    @Override protected void onStart(){super.onStart();if(repo!=null&&repo.hasSession())main.post(()->{scheduleAlarmAfterVisibleFrame();checkActionAlerts();if(repo.needsPrintReview())showPrintReview();});}
     @Override protected void onStop(){if(alarm!=null){alarm.setActive(false);alarm.setAttentionActive(false);}super.onStop();}
 
     private void requestNotificationPermissionIfNeeded(){
@@ -672,7 +672,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     }
     private void changeDelay(int add,boolean reset){
         if(optimisticBranchDelay!=null)return;JSONObject st=visibleBranchSettings();int current=Math.max(0,st.optInt("delayMinutes",0));final int next=reset?0:Math.min(180,current+add);optimisticBranchDelay=Integer.valueOf(next);renderVisibleBranchStatus();
-        repo.updateBranchDelay(branch(),next,(ok,error)->{optimisticBranchDelay=null;if(!ok)feedbackError(error);else feedbackSuccess(next>0?(lang.isArabic()?"تم ضبط الوقت الإضافي على +"+next+" دقيقة":"Extra ETA set to +"+next+" min"):lang.t("Extra time cancelled","تم إلغاء الوقت الإضافي"));renderVisibleBranchStatus();});
+        repo.adjustBranchDelay(branch(),add,reset,(ok,error)->{optimisticBranchDelay=null;if(!ok)feedbackError(error);else feedbackSuccess(lang.t("ETA adjustment saved","تم حفظ تعديل الوقت الإضافي"));renderVisibleBranchStatus();});
     }
 
     private void showAvailability(){
@@ -1151,16 +1151,11 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     }
 
     private void printOrder(OrderModel input,ReceiptRenderer.PrintContext context){
-        if(input==null)return;OrderModel latest=currentOrder(input.id);final OrderModel order=latest==null?input:latest;final ReceiptRenderer.PrintContext printContext=context==null?ReceiptRenderer.PrintContext.INITIAL:context;
-        if(printContext==ReceiptRenderer.PrintContext.MANUAL&&order.hasPendingBranchEvent()){feedbackError(order.hasPendingRevision()?lang.t("Approve or reject the pending modification before printing.","اعتمد التعديل المعلق أو ارفضه قبل الطباعة."):lang.t("Acknowledge the pending note before printing.","أكد الاطلاع على الملاحظة قبل الطباعة."));checkActionAlerts();return;}
-        if(!printer.isReady()){feedbackError(lang.isArabic()?printerStatusLabel():lang.t("Printer: ","الطابعة: ")+printer.statusMessage());return;}
-        final String ledgerKey=(order.branch==null?"":order.branch.trim())+"|"+(order.id==null||order.id.trim().isEmpty()?order.orderNo:order.id);
-        if(!printJobsInFlight.add(ledgerKey)){feedback(lang.t("This order is already printing.","هذا الطلب قيد الطباعة الآن."));return;}
-        feedback(lang.t("Printing…","جارٍ الطباعة…"));printerWorker.execute(()->{
-            ReceiptRenderer.ReceiptDocument receipt=null;String failure=null;int recordedCopy=0;
-            try{int copyNumber=secure.successfulPrintCount(ledgerKey)+1;receipt=receiptRenderer.renderDocument(order,printContext,copyNumber);printer.printDocument(receipt);recordedCopy=secure.rememberSuccessfulPrint(ledgerKey);}
-            catch(Exception e){failure=e.getMessage()==null?printer.statusMessage():e.getMessage();}
-            finally{if(receipt!=null)receipt.close();final String error=failure;final int successfulCopy=recordedCopy;main.post(()->{printJobsInFlight.remove(ledgerKey);if(error!=null)feedbackError(uiMessage(error));else if(successfulCopy>1)feedbackSuccess(lang.isArabic()?"تمت إعادة طباعة الإيصال رقم "+successfulCopy:"Receipt reprint #"+successfulCopy+" printed");else feedbackSuccess(lang.t("Printed","تمت الطباعة"));});}
+        if(input==null)return;
+        if(!printJobsInFlight.add(input.id)){feedback(lang.t("Print request is already sending","طلب الطباعة قيد الإرسال"));return;}
+        repo.requestManualPrint(input.id,(ok,error)->{
+            printJobsInFlight.remove(input.id);
+            if(!ok)feedbackError(uiMessage(error));else feedbackSuccess(lang.t("Receipt queued; completion will be recorded by the printer","تمت إضافة الإيصال للطباعة؛ سيتم تسجيل النتيجة بعد اكتمال الطباعة"));
         });
     }
 
@@ -1281,10 +1276,34 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         TextView test=Ui.primaryButton(this,lang.t("TEST PRINTER","اختبار الطابعة"));LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.PRINTER_TEST_BUTTON_HEIGHT_DP));tp.topMargin=Ui.dp(this,18);page.addView(test,tp);
         printerTestResult=Ui.text(this,"",14,Ui.MUTED,true);printerTestResult.setGravity(Gravity.CENTER);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);rp.topMargin=Ui.dp(this,12);page.addView(printerTestResult,rp);
         test.setOnClickListener(v->runPrinterTest());
+        TextView review=Ui.secondaryButton(this,lang.t("Review unconfirmed receipts","مراجعة الإيصالات غير المؤكدة"));
+        page.addView(review,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,56)));
+        review.setOnClickListener(v->showPrintReview());
     }
 
     private String printerStatusLabel(){String s=printer.statusMessage();if(!lang.isArabic())return s;if("Ready".equals(s))return "جاهزة";if(s.contains("initializing"))return "جارٍ تهيئة الطابعة";if(s.contains("out of paper"))return "نفد ورق الطابعة";if(s.contains("overheating"))return "حرارة الطابعة مرتفعة";if(s.contains("cover is open"))return "غطاء الطابعة مفتوح";if(s.contains("not available")||s.contains("does not exist"))return "الطابعة المدمجة غير متوفرة";if(s.contains("hardware"))return "خلل في الطابعة";if(s.contains("service error"))return "خطأ في خدمة الطابعة";return "حالة الطابعة غير معروفة";}
 
+    private boolean printReviewOpen;
+    private void showPrintReview(){
+        if(printReviewOpen||isFinishing())return;printReviewOpen=true;
+        repo.reviewPrintJobs("",0,"",(ok,error,jobs)->{
+            if(isFinishing()){printReviewOpen=false;return;}
+            if(!ok){printReviewOpen=false;feedbackError(uiMessage(error));return;}
+            if(jobs.length()==0){printReviewOpen=false;feedbackSuccess(lang.t("No receipts need review","لا توجد إيصالات تحتاج مراجعة"));return;}
+            JSONObject job=jobs.optJSONObject(0);if(job==null){printReviewOpen=false;return;}
+            new AlertDialog.Builder(this).setTitle(lang.t("Check receipt #","تحقق من إيصال #")+job.optString("orderId"))
+                .setMessage(lang.t("Printing could not be confirmed. Inspect the actual paper. Choose printed only if the COMPLETE receipt is present. Otherwise request one new copy; duplicates are possible.","لم يتم تأكيد الطباعة. افحص الورق فعلياً. اختر تمت الطباعة فقط إذا كان الإيصال كاملاً. وإلا اطلب نسخة جديدة؛ قد توجد نسخة مكررة."))
+                .setNegativeButton(lang.t("Later","لاحقاً"),null)
+                .setNeutralButton(lang.t("Print another copy","طباعة نسخة أخرى"),(d,w)->resolvePrintReview(job,"retry"))
+                .setPositiveButton(lang.t("Complete receipt is present","الإيصال الكامل موجود"),(d,w)->resolvePrintReview(job,"printed"))
+                .setOnDismissListener(d->printReviewOpen=false).show();
+        });
+    }
+    private void resolvePrintReview(JSONObject job,String decision){
+        repo.reviewPrintJobs(job.optString("jobId"),job.optInt("attempts"),decision,(ok,error,ignored)->{
+            if(!ok)feedbackError(uiMessage(error));else{feedbackSuccess(lang.t("Review recorded","تم حفظ المراجعة"));showPrintReview();}
+        });
+    }
     private void confirmLogout(){new AlertDialog.Builder(this).setTitle(lang.t("Sign out?","تسجيل الخروج؟")).setMessage(lang.t("This stops order receiving on this branch terminal until someone signs in again.","سيؤدي ذلك إلى إيقاف استقبال الطلبات على جهاز الفرع حتى يتم تسجيل الدخول مرة أخرى.")).setNegativeButton(lang.t("Keep Receiving","استمرار الاستقبال"),null).setPositiveButton(lang.t("Sign Out","خروج"),(d,w)->{alarm.setActive(false);alarm.setAttentionActive(false);if(orderNoticeDialog!=null){orderNoticeDialog.setOnDismissListener(null);orderNoticeDialog.dismiss();orderNoticeDialog=null;}app.stopOrderReceiver();repo.logout((ok,error)->showLogin(null));}).show();}
 
     @Override public void onBackPressed(){
@@ -1465,7 +1484,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         if(latest==null||!noticeStillPending(latest,orderNoticeType)||!orderNoticeKey.equals(latestKey)){if(alarm!=null)alarm.setAttentionActive(false);dialog.dismiss();}
     }
 
-    @Override public void onStateChanged(Set<String> keys){markDirtyScreens(keys);renderRelevant(keys);dirtyScreens.remove(screen);if(keys==null||keys.contains("cc6_orders")){reconcileOpenOrderNotice();checkActionAlerts();}}
+    @Override public void onStateChanged(Set<String> keys){if(keys!=null&&keys.contains("print_review")&&repo.needsPrintReview())showPrintReview();markDirtyScreens(keys);renderRelevant(keys);dirtyScreens.remove(screen);if(keys==null||keys.contains("cc6_orders")){reconcileOpenOrderNotice();checkActionAlerts();}}
     @Override public void onConnectionChanged(boolean online,String message){
         if(online)serverSyncConfirmed=true;
         boolean changed=!hasConnectionState||lastConnectionOnline!=online;

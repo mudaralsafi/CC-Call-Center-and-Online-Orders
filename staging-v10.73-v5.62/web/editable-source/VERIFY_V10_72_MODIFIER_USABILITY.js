@@ -8,8 +8,8 @@ const html=fs.readFileSync(path.join(__dirname,'index.html'),'utf8');
 
 function requireText(source,text,label){if(!source.includes(text))throw new Error(`Missing ${label}: ${text}`)}
 
-requireText(html,'STAGING v10.81.0','release title');
-requireText(html,'data-admin-ui-version="10.81.0"','release identity');
+requireText(html,'STAGING v10.82.0','release title');
+requireText(html,'data-admin-ui-version="10.82.0"','release identity');
 requireText(app,'data-max-select="${max}"','configured maximum on each modifier group');
 requireText(app,"input.disabled=atMax&&!input.checked",'immediate maximum-selection lock');
 requireText(app,'modifierRuleText(min,max,checked)','live selection counter');

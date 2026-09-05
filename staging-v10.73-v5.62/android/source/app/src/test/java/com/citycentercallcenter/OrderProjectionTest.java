@@ -1,0 +1,36 @@
+package com.citycentercallcenter;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public final class OrderProjectionTest {
+    private JSONObject order(String id,int version,String status,String at,String note) throws Exception {
+        return new JSONObject().put("id",id).put("contentVersion",version).put("status",status).put("stateUpdatedAt",at).put("generalNotes",note);
+    }
+    private JSONObject list(String at,JSONObject... orders) throws Exception {
+        return new JSONObject().put("rows",new JSONArray().put(new JSONObject().put("key","cc6_orders").put("updated_at",at).put("value",new JSONArray(orders))));
+    }
+    @Test public void directResponseDoesNotAdvanceCollectionAndOldListKeepsNewNote() throws Exception {
+        AppState state=new AppState();String first="2026-09-05T10:00:00Z",newer="2026-09-05T10:00:03Z";
+        state.applyChanges(list(first,order("1",1,"accepted",first,"old")));
+        state.upsertOrder(order("1",2,"accepted",newer,"new"),newer);
+        assertEquals(first,state.version("cc6_orders"));
+        state.applyChanges(list(first,order("1",1,"accepted",first,"old")));
+        assertEquals("new",state.array("cc6_orders").getJSONObject(0).getString("generalNotes"));
+    }
+    @Test public void lateCommittedRowIsAppliedEvenWithOlderCollectionTimestamp() throws Exception {
+        AppState state=new AppState();String at="2026-09-05T10:00:03Z",earlier="2026-09-05T10:00:00Z";
+        state.applyChanges(list(at,order("1",3,"dispatched",at,"new")));
+        state.applyChanges(list(earlier,order("1",2,"accepted",earlier,"old"),order("late",1,"waiting",earlier,"late")));
+        assertEquals(2,state.array("cc6_orders").length());
+        assertEquals("dispatched",state.array("cc6_orders").getJSONObject(0).getString("status"));
+    }
+    @Test public void bootstrapCannotRegressNewerDirectResult() throws Exception {
+        AppState state=new AppState();String at="2026-09-05T10:00:03Z",earlier="2026-09-05T10:00:00Z";
+        state.upsertOrder(order("1",3,"dispatched",at,"new"),at);
+        state.applyBootstrap(new JSONObject().put("state",new JSONObject().put("cc6_orders",new JSONArray().put(order("1",2,"accepted",earlier,"old")))).put("versions",new JSONObject().put("cc6_orders",earlier)));
+        assertEquals("new",state.array("cc6_orders").getJSONObject(0).getString("generalNotes"));
+    }
+}

@@ -6,6 +6,9 @@ on:
       - 'staging-v10.73-v5.62/web/editable-source/**'
       - 'staging-v10.73-v5.62/backend-supabase/**'
       - 'tests/call-center-submissions/**'
+      - 'tests/reliability-hardening/**'
+      - 'staging-v10.73-v5.62/customer-web/**'
+      - 'staging-v10.73-v5.62/android/source/**'
       - '.github/workflows/call-center-submissions.yml'
   push:
     branches: [staging]
@@ -13,6 +16,9 @@ on:
       - 'staging-v10.73-v5.62/web/editable-source/**'
       - 'staging-v10.73-v5.62/backend-supabase/**'
       - 'tests/call-center-submissions/**'
+      - 'tests/reliability-hardening/**'
+      - 'staging-v10.73-v5.62/customer-web/**'
+      - 'staging-v10.73-v5.62/android/source/**'
       - '.github/workflows/call-center-submissions.yml'
 permissions:
   contents: read
@@ -27,3 +33,30 @@ jobs:
           node-version: '24'
       - name: Existing local verifiers and actual submission behavior
         run: node staging-v10.73-v5.62/web/editable-source/VERIFY_STAGING_LOCAL.js
+      - name: Actual failure recovery and Customer Web contract checks
+        run: |
+          node --test --test-isolation=none tests/reliability-hardening/local.test.cjs
+          npm run check --prefix staging-v10.73-v5.62/customer-web
+      - name: Install pinned local browser harness
+        run: |
+          npm ci --ignore-scripts --prefix tests/reliability-hardening
+          tests/reliability-hardening/node_modules/.bin/playwright install --with-deps chromium
+      - name: Browser storage and offline boot (external traffic blocked)
+        run: node tests/reliability-hardening/browser.cjs
+  android-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Staging Android source checks
+        run: node staging-v10.73-v5.62/android/source/VERIFY_V5_62_REPEATABLE_MODIFIERS.js
+      - name: Run actual unit tests and build Staging APK
+        working-directory: staging-v10.73-v5.62/android/source
+        run: bash ./gradlew --no-daemon testDebugUnitTest assembleDebug

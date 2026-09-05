@@ -678,7 +678,34 @@ Deno.serve(async (req) => {
           { error: operation.body?.message || operation.body?.error || "Could not claim print jobs" },
           409,
         );
-      return json({ jobs: Array.isArray(operation.body) ? operation.body : [] }, 200);
+      const review = await rest(`cc_print_jobs?select=job_id&branch=eq.${encodeURIComponent(branch)}&status=eq.uncertain&limit=1`);
+      const reviewRows = review.ok ? await review.json() : [];
+      return json({ jobs: Array.isArray(operation.body) ? operation.body : [], reviewRequired: Array.isArray(reviewRows) && reviewRows.length > 0 }, 200);
+    }
+
+    if (path === "request-manual-print") {
+      if (!["Branch Manager", "Admin"].includes(user.role)) return json({ error: "Branch permission required" }, 403);
+      const branch=String(user.role==="Branch Manager"?user.branch:body.branch||"").trim();
+      if (!branch) return json({error:"Branch required"},400);
+      const result=await rpc("cc_request_manual_print_v1",{p_branch:branch,p_order_id:String(body.orderId||""),p_request_id:String(body.requestId||""),p_actor_user_id:user.id,p_actor_label:user.full_name||user.username});
+      return json(result.response.ok?result.body:{error:result.body?.message||"Could not request receipt"},result.response.ok?200:409);
+    }
+    if (path === "review-print-job" || path === "complete-print-job-v2") {
+      if (!["Branch Manager", "Admin"].includes(user.role)) return json({ error: "Branch permission required" }, 403);
+      const branch = String(user.role === "Branch Manager" ? user.branch : body.branch || "").trim();
+      if (!branch) return json({ error: "Branch is required" }, 400);
+      const jobId = String(body.jobId || ""), attempt = Number(body.attempt || 0);
+      const isReview = path === "review-print-job";
+      if ((!isReview || jobId) && (!jobId || !Number.isInteger(attempt) || attempt < 1)) return json({ error: "Print attempt is required" }, 400);
+      const operation = await rpc(isReview ? "cc_review_print_job_v1" : "cc_complete_print_job_v2", isReview ? {
+        p_branch: branch, p_job_id: jobId, p_attempt: attempt, p_decision: String(body.decision || ""),
+        p_actor_user_id: user.id, p_actor_label: user.full_name || user.username,
+      } : {
+        p_job_id: jobId, p_branch: branch, p_device_id: String(body.deviceId || ""), p_attempt: attempt,
+        p_outcome: String(body.outcome || ""), p_error: String(body.error || "").slice(0,1000),
+      });
+      if (!operation.response.ok) return json({ error: operation.body?.message || "Print result could not be saved" }, 409);
+      return json(isReview && !jobId ? { jobs: operation.body } : operation.body);
     }
 
     if (path === "complete-print-job") {

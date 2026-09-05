@@ -12,10 +12,10 @@ for(const [value,label] of [
   ['id="adminSidebarDrawer"','admin navigation drawer'],
   ['id="adminSidebarBackdrop"','drawer backdrop'],
   ['aria-controls="adminSidebarDrawer"','drawer accessibility relationship'],
-  ['STAGING v10.81.0','release title'],
-  ['data-admin-ui-version="10.81.0"','release identity'],
-  ['styles.css?v=10.81.0-staging','fresh stylesheet cache key'],
-  ['app.js?v=10.81.0-staging','fresh application cache key'],
+  ['STAGING v10.82.0','release title'],
+  ['data-admin-ui-version="10.82.0"','release identity'],
+  ['styles.css?v=10.82.0-staging','fresh stylesheet cache key'],
+  ['app.js?v=10.82.0-staging','fresh application cache key'],
 ])requireText(html,value,label);
 
 for(const [value,label] of [

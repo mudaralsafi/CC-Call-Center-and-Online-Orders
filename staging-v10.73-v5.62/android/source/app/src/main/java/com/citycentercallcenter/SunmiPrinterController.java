@@ -7,6 +7,7 @@ import com.sunmi.peripheral.printer.InnerPrinterCallback;
 import com.sunmi.peripheral.printer.InnerPrinterException;
 import com.sunmi.peripheral.printer.InnerPrinterManager;
 import com.sunmi.peripheral.printer.SunmiPrinterService;
+import com.sunmi.peripheral.printer.InnerResultCallback;
 
 /**
  * SUNMI printer bridge.
@@ -84,6 +85,10 @@ final class SunmiPrinterController {
         catch (RemoteException e) { return false; }
     }
 
+    static final class OutputUncertainException extends RemoteException {
+        OutputUncertainException() { super("PRINT_RESULT_UNKNOWN: Check the paper before requesting another copy."); }
+    }
+
     void printDocument(ReceiptRenderer.ReceiptDocument document) throws RemoteException {
         synchronized (PHYSICAL_PRINTER_LOCK) {
             SunmiPrinterService s = service;
@@ -91,12 +96,15 @@ final class SunmiPrinterController {
             if (s.updatePrinterState() != 1) throw new RemoteException(statusMessage());
             if (document == null || document.parts.isEmpty()) throw new RemoteException("Receipt is empty");
 
+            boolean submitted = false;
+            try {
+            s.enterPrinterBuffer(true);
             s.printerInit(null);
             boolean currentBold = false;
 
             for (ReceiptRenderer.Part part : document.parts) {
                 if (part.kind == ReceiptRenderer.ReceiptDocument.KIND_BITMAP) {
-                    if (part.bitmap == null || part.bitmap.isRecycled()) continue;
+                    if (part.bitmap == null || part.bitmap.isRecycled()) throw new RemoteException("Receipt image is unavailable");
                     if (currentBold) { s.sendRAWData(BOLD_OFF, null); currentBold = false; }
                     s.setAlignment(1, null);
                     s.printBitmap(part.bitmap, null);
@@ -129,6 +137,25 @@ final class SunmiPrinterController {
             s.setAlignment(0, null);
             try { s.autoOutPaper(null); }
             catch (RemoteException e) { s.lineWrap(3, null); }
+            PrintCompletion completion = new PrintCompletion();
+            submitted = true; // A lost Binder reply after this point is ambiguous.
+            s.exitPrinterBufferWithCallback(true, new InnerResultCallback() {
+                @Override public void onRunResult(boolean success) { /* command accepted, not printed */ }
+                @Override public void onReturnString(String value) { }
+                @Override public void onRaiseException(int code, String message) { /* await the transaction result */ }
+                @Override public void onPrintResult(int code, String message) { completion.onPrintResult(code); }
+            });
+            if (!completion.awaitSuccess(60000L)) throw new OutputUncertainException();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new OutputUncertainException();
+            } catch (RemoteException e) {
+                if (submitted) throw new OutputUncertainException();
+                throw e;
+            } finally {
+                // Discard only unsubmitted buffered commands; never resubmit on failure.
+                if (!submitted) { try { s.enterPrinterBuffer(true); s.exitPrinterBuffer(false); } catch (Exception ignored) { } }
+            }
         }
     }
 }

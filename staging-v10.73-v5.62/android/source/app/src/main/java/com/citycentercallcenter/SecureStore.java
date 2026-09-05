@@ -296,8 +296,32 @@ final class SecureStore {
             for (String value : ids) next.put(value);
             // A successful physical print must be durable before the server is
             // told it completed, otherwise a process death could reprint it.
-            prefs.edit().putString("durable_print_jobs_v1", encrypt(next.toString())).commit();
-        } catch (Exception ignored) { }
+            if (!prefs.edit().putString("durable_print_jobs_v1", encrypt(next.toString())).commit())
+                throw new IllegalStateException("Print completion could not be saved");
+        } catch (Exception e) { throw new IllegalStateException("PRINT_RESULT_UNKNOWN: Print completion could not be saved", e); }
+    }
+
+    synchronized JSONObject branchCommand(String scope,JSONObject intent) throws Exception {
+        String key="branch_command:"+scope,raw=getEncrypted(key);
+        if(raw==null&&prefs.contains(key))throw new IllegalStateException("Saved command is unreadable; operator review required");
+        if(raw!=null){JSONObject old=new JSONObject(raw);if(!old.getJSONObject("intent").toString().equals(intent.toString()))throw new IllegalStateException("Retry the previous command first");return old;}
+        JSONObject next=new JSONObject();next.put("intent",intent);next.put("requestId",java.util.UUID.randomUUID().toString());
+        if(!prefs.edit().putString(key,encrypt(next.toString())).commit())throw new IllegalStateException("Command could not be saved; nothing sent");
+        return next;
+    }
+    synchronized void finishBranchCommand(String scope){
+        if(!prefs.edit().remove("branch_command:"+scope).commit())throw new IllegalStateException("Command result could not be saved; retry the same command");
+    }
+    synchronized boolean hasUnconfirmedPrint(String jobId, int attempt) {
+        return prefs.getBoolean("print_attempt:" + jobId + ":" + attempt, false);
+    }
+    synchronized void beginPrintAttempt(String jobId, int attempt) {
+        if (!prefs.edit().putBoolean("print_attempt:" + jobId + ":" + attempt, true).commit())
+            throw new IllegalStateException("Cannot safely persist the print attempt");
+    }
+    synchronized void clearPrintAttempt(String jobId, int attempt) {
+        if (!prefs.edit().remove("print_attempt:" + jobId + ":" + attempt).commit())
+            throw new IllegalStateException("Cannot save the print attempt result");
     }
 
     private JSONObject loadPrintLedger() {

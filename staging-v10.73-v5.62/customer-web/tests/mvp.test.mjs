@@ -53,7 +53,7 @@ assert.match(adminApi, /cc_sessions/, "Customer Admin API must reuse the existin
 assert.match(adminApi, /role\s*!==\s*"Admin"/, "Customer channel configuration must remain Admin-only");
 assert.doesNotMatch(adminApi, /mwlathgxxzhgawtxreqa/, "Admin API must never reference Live");
 
-for (const path of ["styles.css?v=5.14.0", "app.js?v=5.14.0", "assets/logo.png"]) {
+for (const path of ["styles.css?v=5.14.0", "submission.js?v=5.15.0", "app.js?v=5.15.0", "assets/logo.png"]) {
   assert.ok(`${html}\n${app}`.includes(path), `Restored app must reference ${path}`);
 }
 
