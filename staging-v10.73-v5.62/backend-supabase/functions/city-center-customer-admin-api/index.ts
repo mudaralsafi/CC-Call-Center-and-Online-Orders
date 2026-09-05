@@ -1,0 +1,638 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const SECRET_KEYS = (() => {
+  try { return JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}"); }
+  catch { return {}; }
+})();
+const SERVICE_KEY = SECRET_KEYS.default || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const CHANNEL = "customer_web";
+const CARD_BUCKET = "customer-web-cards";
+const CARD_SECTIONS = new Set(["service", "exclusive", "category", "loyalty", "bestseller", "deal", "banner"]);
+const CARD_TARGETS = new Set(["none", "view", "service", "category", "item", "promotion"]);
+const THEME_ASSET_KEYS = new Set([
+  "logo", "splashLogo", "homeLogo", "welcomeArtwork",
+  "menu", "search", "back", "home", "receipt", "bell", "drink", "cart",
+  "delivery", "pickup", "pin", "chevron", "tag", "heart", "heartFilled",
+  "orders", "offers", "addresses", "language", "logout",
+  "close", "add", "minus", "delete", "check", "arrow", "dropdown",
+  "emptySearch", "emptyCart", "emptyOrders", "emptyOffers",
+  "productPlaceholder",
+  "sectionExclusive", "sectionMenu", "sectionBestseller", "sectionDeal",
+]);
+const THEME_COLOR_KEYS = new Set([
+  "primary", "accent", "background", "surface", "text", "muted", "border",
+  "success", "warning", "danger", "navigation", "navigationText",
+]);
+const THEME_FONT_KEYS = new Set(["system", "tajawal", "cairo", "noto", "arial"]);
+const CARD_MIME_TYPES = new Map([
+  ["image/jpeg", "jpg"], ["image/png", "png"], ["image/webp", "webp"], ["image/avif", "avif"],
+]);
+const MAX_CARD_FILE_BYTES = 8 * 1024 * 1024;
+const ALLOWED_ORIGIN = /^https:\/\/(?:[a-z0-9]+--)?city-center-call-center-staging\.netlify\.app$/i;
+
+function cors(req: Request) {
+  const origin = req.headers.get("origin") || "";
+  const allowed = ALLOWED_ORIGIN.test(origin) ? origin : "https://city-center-call-center-staging.netlify.app";
+  return {
+    "Access-Control-Allow-Origin": allowed,
+    "Vary": "Origin",
+    "Access-Control-Allow-Headers": "authorization, content-type, x-client-info, apikey",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,OPTIONS",
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+  };
+}
+const json = (req: Request, data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: cors(req) });
+
+async function sha256Hex(value: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+
+async function rest(path: string, init: RequestInit = {}) {
+  const headers = new Headers(init.headers || {});
+  headers.set("apikey", SERVICE_KEY);
+  if (!SERVICE_KEY.startsWith("sb_secret_")) headers.set("Authorization", `Bearer ${SERVICE_KEY}`);
+  if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  return fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers });
+}
+
+async function readRows(path: string) {
+  const response = await rest(path);
+  if (!response.ok) throw new Error(`Database read failed (${response.status})`);
+  const body = await response.json();
+  return Array.isArray(body) ? body : [];
+}
+
+async function sessionFromRequest(req: Request) {
+  const authorization = req.headers.get("Authorization") || "";
+  const token = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+  if (!token) return null;
+  const tokenHash = await sha256Hex(token);
+  const sessions = await readRows(
+    `cc_sessions?select=token_hash,user_id,expires_at&token_hash=eq.${tokenHash}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&limit=1`,
+  );
+  if (!sessions.length || !sessions[0].user_id) return null;
+  const users = await readRows(
+    `cc_users?select=id,username,full_name,role,active&id=eq.${encodeURIComponent(sessions[0].user_id)}&limit=1`,
+  );
+  const user = users[0];
+  if (!user || !user.active || user.role !== "Admin") return null;
+  return { tokenHash, user };
+}
+
+function text(value: unknown, max = 200) { return String(value ?? "").trim().slice(0, max); }
+function hasArabicText(value: unknown) { return /[\u0600-\u06ff]/u.test(String(value ?? "")); }
+function number(value: unknown, fallback = 0) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+function bool(value: unknown, fallback = false) {
+  return value === undefined || value === null ? fallback : Boolean(value);
+}
+function optionalUuid(value: unknown) {
+  const result = text(value, 80);
+  return result || null;
+}
+
+async function writeRow(table: string, record: Record<string, unknown>, conflict: string) {
+  const response = await rest(`${table}?on_conflict=${encodeURIComponent(conflict)}`, {
+    method: "POST",
+    headers: { Prefer: "resolution=merge-duplicates,return=representation" },
+    body: JSON.stringify(record),
+  });
+  if (!response.ok) throw new Error(await response.text());
+  const rows = await response.json();
+  return Array.isArray(rows) ? rows[0] : null;
+}
+
+async function patchRows(table: string, filter: string, record: Record<string, unknown>) {
+  const response = await rest(`${table}?${filter}`, {
+    method: "PATCH",
+    headers: { Prefer: "return=representation" },
+    body: JSON.stringify(record),
+  });
+  if (!response.ok) throw new Error(await response.text());
+  const rows = await response.json();
+  return Array.isArray(rows) ? rows : [];
+}
+
+async function uploadCardImage(file: File, section: string, language: string) {
+  const extension = CARD_MIME_TYPES.get(file.type);
+  if (!extension) throw new Error("Use a JPG, PNG, WebP, or AVIF image");
+  if (!file.size || file.size > MAX_CARD_FILE_BYTES) throw new Error("Card image must be smaller than 8 MB");
+  const path = `home/${section}/${language}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
+  const headers = new Headers({
+    "apikey": SERVICE_KEY,
+    "Content-Type": file.type,
+    "Cache-Control": "31536000",
+    "x-upsert": "false",
+  });
+  if (!SERVICE_KEY.startsWith("sb_secret_")) headers.set("Authorization", `Bearer ${SERVICE_KEY}`);
+  const response = await fetch(`${SUPABASE_URL}/storage/v1/object/${CARD_BUCKET}/${path}`, {
+    method: "POST",
+    headers,
+    body: await file.arrayBuffer(),
+  });
+  if (!response.ok) throw new Error(`Image upload failed (${response.status})`);
+  return {
+    path,
+    url: `${SUPABASE_URL}/storage/v1/object/public/${CARD_BUCKET}/${path.split("/").map(encodeURIComponent).join("/")}`,
+  };
+}
+
+async function uploadThemeAsset(file: File, assetKey: string) {
+  const extension = CARD_MIME_TYPES.get(file.type);
+  if (!extension) throw new Error("Use a JPG, PNG, WebP, or AVIF image");
+  if (!file.size || file.size > MAX_CARD_FILE_BYTES) throw new Error("Theme image must be smaller than 8 MB");
+  if (!THEME_ASSET_KEYS.has(assetKey)) throw new Error("Choose a valid logo or icon slot");
+  const path = `theme/${assetKey}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
+  const headers = new Headers({
+    "apikey": SERVICE_KEY,
+    "Content-Type": file.type,
+    "Cache-Control": "31536000",
+    "x-upsert": "false",
+  });
+  if (!SERVICE_KEY.startsWith("sb_secret_")) headers.set("Authorization", `Bearer ${SERVICE_KEY}`);
+  const response = await fetch(`${SUPABASE_URL}/storage/v1/object/${CARD_BUCKET}/${path}`, {
+    method: "POST",
+    headers,
+    body: await file.arrayBuffer(),
+  });
+  if (!response.ok) throw new Error(`Theme image upload failed (${response.status})`);
+  return {
+    path,
+    url: `${SUPABASE_URL}/storage/v1/object/public/${CARD_BUCKET}/${path.split("/").map(encodeURIComponent).join("/")}`,
+  };
+}
+
+function copyObject(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const result: Record<string, string> = {};
+  for (const [rawKey, rawValue] of Object.entries(value as Record<string, unknown>).slice(0, 240)) {
+    const key = text(rawKey, 80);
+    if (!/^[a-zA-Z0-9_.-]+$/.test(key)) continue;
+    result[key] = String(rawValue ?? "").trim().slice(0, 500);
+  }
+  return result;
+}
+
+function colorObject(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const result: Record<string, string> = {};
+  for (const key of THEME_COLOR_KEYS) {
+    const color = String((value as Record<string, unknown>)[key] ?? "").trim();
+    if (/^#[0-9a-f]{6}$/i.test(color)) result[key] = color.toUpperCase();
+  }
+  return result;
+}
+
+function typographyObject(value: unknown) {
+  const source = value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+  const fontAr = THEME_FONT_KEYS.has(String(source.fontAr)) ? String(source.fontAr) : "system";
+  const fontEn = THEME_FONT_KEYS.has(String(source.fontEn)) ? String(source.fontEn) : "system";
+  return {
+    fontAr,
+    fontEn,
+    scale: Math.max(75, Math.min(150, Math.round(number(source.scale, 100)))),
+    headingWeight: Math.max(400, Math.min(950, Math.round(number(source.headingWeight, 900) / 50) * 50)),
+    bodyWeight: Math.max(300, Math.min(900, Math.round(number(source.bodyWeight, 500) / 50) * 50)),
+  };
+}
+
+function assetObject(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const result: Record<string, { url: string; path: string | null }> = {};
+  for (const key of THEME_ASSET_KEYS) {
+    const raw = (value as Record<string, any>)[key];
+    const url = text(typeof raw === "string" ? raw : raw?.url, 1000);
+    if (!url || !/^https:\/\//i.test(url)) continue;
+    result[key] = { url, path: text(raw?.path, 500) || null };
+  }
+  return result;
+}
+
+async function audit(session: any, action: string, type: string, id: unknown, before: unknown, after: unknown) {
+  const response = await rest("cc_channel_admin_audit", {
+    method: "POST",
+    headers: { Prefer: "return=minimal" },
+    body: JSON.stringify({
+      channel_code: CHANNEL,
+      actor_user_id: session.user.id,
+      actor_label: session.user.full_name || session.user.username || "Admin",
+      action: text(action, 120),
+      resource_type: text(type, 80),
+      resource_id: id == null ? null : text(id, 160),
+      before_value: before ?? null,
+      after_value: after ?? null,
+    }),
+  });
+  if (!response.ok) console.error("Customer channel audit write failed", await response.text());
+}
+
+async function adminBootstrap() {
+  const [settings, providers, categories, items, groups, options, channelBranches,
+    coreBranches, hours, areas, backups, availability, homeCards, theme, promotions, auditRows] = await Promise.all([
+    readRows(`cc_sales_channels?select=*&code=eq.${CHANNEL}&limit=1`),
+    readRows(`cc_channel_delivery_providers?select=*&channel_code=eq.${CHANNEL}&order=name_en.asc`),
+    readRows(`cc_channel_menu_categories?select=*&channel_code=eq.${CHANNEL}&order=sort_order.asc,name_en.asc`),
+    readRows(`cc_channel_menu_items?select=*&channel_code=eq.${CHANNEL}&order=sort_order.asc,name_en.asc`),
+    readRows(`cc_channel_modifier_groups?select=*&channel_code=eq.${CHANNEL}&order=sort_order.asc,name_en.asc`),
+    readRows(`cc_channel_modifier_options?select=*&channel_code=eq.${CHANNEL}&order=sort_order.asc,name_en.asc`),
+    readRows(`cc_channel_branches?select=*&channel_code=eq.${CHANNEL}&order=sort_order.asc`),
+    readRows("cc_branches_core?select=id,legacy_name,code,name_en,name_ar,active,accepting_orders&order=name_en.asc"),
+    readRows(`cc_channel_branch_hours?select=*&channel_code=eq.${CHANNEL}&order=branch_id.asc,day_of_week.asc`),
+    readRows(`cc_channel_delivery_areas?select=*&channel_code=eq.${CHANNEL}&order=area.asc`),
+    readRows(`cc_channel_area_backups?select=*&channel_code=eq.${CHANNEL}&order=area_id.asc,rank.asc`),
+    readRows(`cc_channel_item_availability?select=*&channel_code=eq.${CHANNEL}`),
+    readRows(`cc_customer_home_cards?select=*&channel_code=eq.${CHANNEL}&order=section_key.asc,sort_order.asc`),
+    readRows(`cc_customer_web_theme?select=*&channel_code=eq.${CHANNEL}&limit=1`),
+    readRows("cc_customer_promotions?select=id,code,title_en,title_ar,active&order=sort_order.asc,title_en.asc"),
+    readRows(`cc_channel_admin_audit?select=id,actor_label,action,resource_type,resource_id,created_at&channel_code=eq.${CHANNEL}&order=created_at.desc&limit=100`),
+  ]);
+  const branchById = new Map(coreBranches.map((branch: any) => [String(branch.id), branch]));
+  const branches = channelBranches.map((row: any) => {
+    const core = branchById.get(String(row.branch_id)) || {};
+    return {
+      ...core,
+      ...row,
+      id: row.branch_id,
+      name_en: row.name_en || core.name_en || core.legacy_name || "",
+      name_ar: row.name_ar || core.name_ar || "",
+    };
+  });
+  return {
+    channel: CHANNEL,
+    settings: settings[0] || null,
+    providers,
+    categories,
+    items,
+    modifierGroups: groups,
+    modifierOptions: options,
+    branches,
+    coreBranches,
+    branchHours: hours,
+    areas,
+    backups,
+    availability,
+    homeCards,
+    theme: theme[0] || null,
+    promotions,
+    audit: auditRows,
+  };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
+  if (!["GET", "POST", "PUT"].includes(req.method)) return json(req, { error: "Method not allowed" }, 405);
+  try {
+    const session = await sessionFromRequest(req);
+    if (!session) return json(req, { error: "Admin permission required" }, 403);
+    const parts = new URL(req.url).pathname.split("/").filter(Boolean);
+    const slugIndex = parts.lastIndexOf("city-center-customer-admin-api");
+    const action = slugIndex >= 0 ? (parts[slugIndex + 1] || "bootstrap") : (parts.at(-1) || "bootstrap");
+    if (action === "bootstrap" && req.method === "GET") return json(req, await adminBootstrap());
+
+    if (action === "card-image") {
+      const form = await req.formData();
+      const file = form.get("file");
+      const section = text(form.get("section"), 40);
+      const language = text(form.get("language"), 2).toLowerCase();
+      if (!(file instanceof File)) return json(req, { error: "Choose an image to upload" }, 400);
+      if (!CARD_SECTIONS.has(section)) return json(req, { error: "Choose a valid homepage section" }, 400);
+      if (!new Set(["ar", "en"]).has(language)) return json(req, { error: "Choose Arabic or English artwork" }, 400);
+      const uploaded = await uploadCardImage(file, section, language);
+      await audit(session, "upload", "home_card_image", uploaded.path, null, { language, image_url: uploaded.url });
+      return json(req, { imageUrl: uploaded.url, imagePath: uploaded.path });
+    }
+
+    if (action === "theme-asset") {
+      const form = await req.formData();
+      const file = form.get("file");
+      const assetKey = text(form.get("assetKey"), 80);
+      if (!(file instanceof File)) return json(req, { error: "Choose an image to upload" }, 400);
+      const uploaded = await uploadThemeAsset(file, assetKey);
+      await audit(session, "upload", "theme_asset", assetKey, null, { image_url: uploaded.url });
+      return json(req, { assetKey, imageUrl: uploaded.url, imagePath: uploaded.path });
+    }
+
+    const body = await req.json().catch(() => ({}));
+
+    if (action === "theme") {
+      const before = (await readRows(`cc_customer_web_theme?select=*&channel_code=eq.${CHANNEL}&limit=1`))[0] || null;
+      const saved = await writeRow("cc_customer_web_theme", {
+        channel_code: CHANNEL,
+        copy_ar: copyObject(body.copyAr),
+        copy_en: copyObject(body.copyEn),
+        typography: typographyObject(body.typography),
+        colors: colorObject(body.colors),
+        assets: assetObject(body.assets),
+        updated_at: new Date().toISOString(),
+      }, "channel_code");
+      await audit(session, "update", "theme", CHANNEL, before, saved);
+      return json(req, { theme: saved });
+    }
+
+    if (action === "home-card") {
+      const id = optionalUuid(body.id) || crypto.randomUUID();
+      const before = (await readRows(`cc_customer_home_cards?select=*&channel_code=eq.${CHANNEL}&id=eq.${id}&limit=1`))[0] || null;
+      const section = text(body.sectionKey || before?.section_key, 40);
+      const targetType = text(body.targetType || before?.target_type || "none", 40);
+      const targetValue = targetType === "none" ? null : text(body.targetValue, 200) || null;
+      const imageUrlAr = text(body.imageUrlAr || before?.image_url_ar || before?.image_url, 1000);
+      const imageUrlEn = text(body.imageUrlEn || before?.image_url_en || before?.image_url, 1000);
+      const imageUrl = text(body.imageUrl || imageUrlAr || imageUrlEn || before?.image_url, 1000);
+      const rawSlot = text(body.slotKey || before?.slot_key || `card-${id}`, 80).toLowerCase();
+      const slotKey = rawSlot.replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+      const altTextEn = text(body.altTextEn || before?.alt_text_en, 240);
+      const altTextAr = text(body.altTextAr || before?.alt_text_ar, 240);
+      if (!CARD_SECTIONS.has(section)) return json(req, { error: "Choose a valid homepage section" }, 400);
+      if (!CARD_TARGETS.has(targetType)) return json(req, { error: "Choose a valid tap action" }, 400);
+      if (!imageUrlAr || !imageUrlEn) return json(req, { error: "Upload both Arabic and English artwork" }, 400);
+      if (!altTextEn || !hasArabicText(altTextAr)) return json(req, { error: "Enter English accessibility text and a valid Arabic accessibility description" }, 400);
+      if (targetType !== "none" && !targetValue) return json(req, { error: "Choose where this card should open" }, 400);
+      if (!slotKey) return json(req, { error: "Card key is required" }, 400);
+      const saved = await writeRow("cc_customer_home_cards", {
+        channel_code: CHANNEL,
+        id,
+        slot_key: slotKey,
+        section_key: section,
+        image_url: imageUrl,
+        image_path: text(body.imagePath || before?.image_path, 500) || null,
+        image_url_ar: imageUrlAr,
+        image_path_ar: text(body.imagePathAr || before?.image_path_ar || before?.image_path, 500) || null,
+        image_url_en: imageUrlEn,
+        image_path_en: text(body.imagePathEn || before?.image_path_en || before?.image_path, 500) || null,
+        alt_text_en: altTextEn,
+        alt_text_ar: altTextAr,
+        target_type: targetType,
+        target_value: targetValue,
+        sort_order: Math.round(number(body.sortOrder, before?.sort_order || 0)),
+        is_active: bool(body.active, true),
+        updated_at: new Date().toISOString(),
+      }, "channel_code,id");
+      await audit(session, before ? "update" : "create", "home_card", id, before, saved);
+      return json(req, { homeCard: saved });
+    }
+
+    if (action === "settings") {
+      const before = (await readRows(`cc_sales_channels?select=*&code=eq.${CHANNEL}&limit=1`))[0] || null;
+      const rows = await patchRows("cc_sales_channels", `code=eq.${CHANNEL}`, {
+        name_en: text(body.nameEn || before?.name_en || "Customer Web", 120),
+        name_ar: text(body.nameAr || before?.name_ar || "", 120) || null,
+        active: bool(body.active, before?.active !== false),
+        default_min_order: Math.max(0, number(body.defaultMinOrder, before?.default_min_order || 0)),
+        allow_scheduled_orders: bool(body.allowScheduledOrders, before?.allow_scheduled_orders !== false),
+        inherit_physical_item_availability: bool(body.inheritPhysicalAvailability, before?.inherit_physical_item_availability !== false),
+      });
+      await audit(session, "update", "settings", CHANNEL, before, rows[0]);
+      return json(req, { settings: rows[0] });
+    }
+
+    if (action === "provider") {
+      const id = optionalUuid(body.id) || crypto.randomUUID();
+      const before = (await readRows(`cc_channel_delivery_providers?select=*&channel_code=eq.${CHANNEL}&id=eq.${id}&limit=1`))[0] || null;
+      const record = {
+        channel_code: CHANNEL,
+        id,
+        code: text(body.code, 40).toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, ""),
+        name_en: text(body.nameEn, 120),
+        name_ar: text(body.nameAr, 120) || null,
+        provider_type: ["in_house", "third_party", "pickup"].includes(body.providerType) ? body.providerType : "in_house",
+        active: bool(body.active, true),
+        eta_buffer_minutes: Math.max(0, Math.min(1440, Math.round(number(body.etaBufferMinutes, 0)))),
+        contact_label: text(body.contactLabel, 160) || null,
+      };
+      if (!record.code || !record.name_en || !hasArabicText(record.name_ar)) return json(req, { error: "Provider code, English name, and a valid Arabic name are required" }, 400);
+      const saved = await writeRow("cc_channel_delivery_providers", record, "channel_code,id");
+      await audit(session, before ? "update" : "create", "provider", id, before, saved);
+      return json(req, { provider: saved });
+    }
+
+    if (action === "category") {
+      const id = optionalUuid(body.id) || crypto.randomUUID();
+      const before = (await readRows(`cc_channel_menu_categories?select=*&channel_code=eq.${CHANNEL}&id=eq.${id}&limit=1`))[0] || null;
+      const nameEn = text(body.nameEn, 160);
+      const nameAr = text(body.nameAr, 160);
+      if (!nameEn || !hasArabicText(nameAr)) return json(req, { error: "English name and a valid Arabic category name are required" }, 400);
+      const saved = await writeRow("cc_channel_menu_categories", {
+        channel_code: CHANNEL,
+        id,
+        source_category_id: before?.source_category_id || null,
+        code: text(body.code, 80) || before?.code || null,
+        legacy_name: text(body.legacyName || nameEn, 160),
+        name_en: nameEn,
+        name_ar: nameAr,
+        description_en: text(body.descriptionEn, 500) || null,
+        description_ar: text(body.descriptionAr, 500) || null,
+        image_url: text(body.imageUrl, 1000) || null,
+        sort_order: Math.round(number(body.sortOrder, before?.sort_order || 0)),
+        is_active: bool(body.active, true),
+      }, "channel_code,id");
+      await audit(session, before ? "update" : "create", "category", id, before, saved);
+      return json(req, { category: saved });
+    }
+
+    if (action === "item") {
+      const id = optionalUuid(body.id) || crypto.randomUUID();
+      const before = (await readRows(`cc_channel_menu_items?select=*&channel_code=eq.${CHANNEL}&id=eq.${id}&limit=1`))[0] || null;
+      const sku = text(body.sku || before?.sku, 80).toUpperCase();
+      const nameEn = text(body.nameEn, 200);
+      const nameAr = text(body.nameAr, 200);
+      if (!sku || !nameEn || !hasArabicText(nameAr)) return json(req, { error: "SKU plus English and a valid Arabic product name are required" }, 400);
+      const saved = await writeRow("cc_channel_menu_items", {
+        channel_code: CHANNEL,
+        id,
+        source_item_id: before?.source_item_id || null,
+        sku,
+        category_id: optionalUuid(body.categoryId),
+        name_en: nameEn,
+        name_ar: nameAr,
+        description_en: text(body.descriptionEn, 1000) || null,
+        description_ar: text(body.descriptionAr, 1000) || null,
+        price: Math.max(0, number(body.price, 0)),
+        image_url: text(body.imageUrl, 1000) || null,
+        allow_item_notes: bool(body.allowItemNotes, true),
+        sort_order: Math.round(number(body.sortOrder, before?.sort_order || 0)),
+        is_active: bool(body.active, true),
+      }, "channel_code,id");
+      await audit(session, before ? "update" : "create", "item", id, before, saved);
+      return json(req, { item: saved });
+    }
+
+    if (action === "modifier-group") {
+      const id = optionalUuid(body.id) || crypto.randomUUID();
+      const before = (await readRows(`cc_channel_modifier_groups?select=*&channel_code=eq.${CHANNEL}&id=eq.${id}&limit=1`))[0] || null;
+      const min = Math.max(0, Math.round(number(body.minSelect, 0)));
+      const max = Math.max(min, Math.round(number(body.maxSelect, 99)));
+      const nameEn = text(body.nameEn, 160);
+      const nameAr = text(body.nameAr, 160);
+      if (!nameEn || !hasArabicText(nameAr)) return json(req, { error: "English name and a valid Arabic modifier group name are required" }, 400);
+      const saved = await writeRow("cc_channel_modifier_groups", {
+        channel_code: CHANNEL,
+        id,
+        source_group_id: before?.source_group_id || null,
+        item_id: optionalUuid(body.itemId),
+        sort_order: Math.round(number(body.sortOrder, before?.sort_order || 0)),
+        name_en: nameEn,
+        name_ar: nameAr,
+        selection_type: body.selectionType === "single" ? "single" : "multi",
+        required: bool(body.required, false),
+        min_select: min,
+        max_select: max,
+        is_active: bool(body.active, true),
+      }, "channel_code,id");
+      await audit(session, before ? "update" : "create", "modifier_group", id, before, saved);
+      return json(req, { modifierGroup: saved });
+    }
+
+    if (action === "modifier-option") {
+      const id = optionalUuid(body.id) || crypto.randomUUID();
+      const before = (await readRows(`cc_channel_modifier_options?select=*&channel_code=eq.${CHANNEL}&id=eq.${id}&limit=1`))[0] || null;
+      const nameEn = text(body.nameEn, 160);
+      const nameAr = text(body.nameAr, 160);
+      if (!nameEn || !hasArabicText(nameAr)) return json(req, { error: "English name and a valid Arabic modifier option name are required" }, 400);
+      const saved = await writeRow("cc_channel_modifier_options", {
+        channel_code: CHANNEL,
+        id,
+        source_option_id: before?.source_option_id || null,
+        group_id: optionalUuid(body.groupId),
+        sort_order: Math.round(number(body.sortOrder, before?.sort_order || 0)),
+        name_en: nameEn,
+        name_ar: nameAr,
+        price_delta: number(body.priceDelta, 0),
+        is_active: bool(body.active, true),
+      }, "channel_code,id");
+      await audit(session, before ? "update" : "create", "modifier_option", id, before, saved);
+      return json(req, { modifierOption: saved });
+    }
+
+    if (action === "branch") {
+      const branchId = optionalUuid(body.branchId);
+      if (!branchId) return json(req, { error: "Branch is required" }, 400);
+      const before = (await readRows(`cc_channel_branches?select=*&channel_code=eq.${CHANNEL}&branch_id=eq.${branchId}&limit=1`))[0] || null;
+      if (!before) return json(req, { error: "Customer-web branch was not found" }, 404);
+      const nameEn = text(body.nameEn || before.name_en, 160);
+      const nameAr = text(body.nameAr || before.name_ar, 160);
+      if (!nameEn || !hasArabicText(nameAr)) return json(req, { error: "English name and a valid Arabic branch name are required" }, 400);
+      const rows = await patchRows("cc_channel_branches", `channel_code=eq.${CHANNEL}&branch_id=eq.${branchId}`, {
+        name_en: nameEn,
+        name_ar: nameAr,
+        provider_id: optionalUuid(body.providerId),
+        active: bool(body.active, before.active),
+        delivery_enabled: bool(body.deliveryEnabled, before.delivery_enabled),
+        pickup_enabled: bool(body.pickupEnabled, before.pickup_enabled),
+        accepting_orders: bool(body.acceptingOrders, before.accepting_orders),
+        pickup_eta_minutes: Math.max(1, Math.min(1440, Math.round(number(body.pickupEtaMinutes, before.pickup_eta_minutes)))),
+        extra_delay_minutes: Math.max(0, Math.min(1440, Math.round(number(body.extraDelayMinutes, before.extra_delay_minutes)))),
+      });
+      await audit(session, "update", "branch", branchId, before, rows[0]);
+      return json(req, { branch: rows[0] });
+    }
+
+    if (action === "area") {
+      const id = optionalUuid(body.id) || crypto.randomUUID();
+      const before = (await readRows(`cc_channel_delivery_areas?select=*&channel_code=eq.${CHANNEL}&id=eq.${id}&limit=1`))[0] || null;
+      const areaName = text(body.area, 160);
+      const nameEn = text(body.nameEn || before?.name_en || areaName, 160);
+      const nameAr = text(body.nameAr || before?.name_ar, 160);
+      const primaryBranchId = optionalUuid(body.primaryBranchId);
+      if (!areaName || !nameEn || !hasArabicText(nameAr) || !primaryBranchId) return json(req, { error: "Routing key, English name, valid Arabic area name, and primary branch are required" }, 400);
+      const saved = await writeRow("cc_channel_delivery_areas", {
+        channel_code: CHANNEL,
+        id,
+        source_route_id: before?.source_route_id || null,
+        city: text(body.city || "Baghdad", 120),
+        area: areaName,
+        normalized_area: areaName,
+        name_en: nameEn,
+        name_ar: nameAr,
+        primary_branch_id: primaryBranchId,
+        provider_id: optionalUuid(body.providerId),
+        delivery_fee: Math.max(0, number(body.deliveryFee, 0)),
+        base_eta_minutes: Math.max(1, Math.min(1440, Math.round(number(body.baseEtaMinutes, 45)))),
+        minimum_order: Math.max(0, number(body.minimumOrder, 0)),
+        backup_mode: body.backupMode === "manual" ? "manual" : "auto",
+        active: bool(body.active, true),
+      }, "channel_code,id");
+      if (Array.isArray(body.backups)) {
+        const deletion = await rest(`cc_channel_area_backups?channel_code=eq.${CHANNEL}&area_id=eq.${id}`, { method: "DELETE" });
+        if (!deletion.ok) throw new Error(await deletion.text());
+        const backupRows = body.backups
+          .map((entry: any, index: number) => ({
+            channel_code: CHANNEL, area_id: id, branch_id: optionalUuid(entry.branchId),
+            rank: Math.max(1, Math.round(number(entry.rank, index + 1))), active: entry.active !== false,
+          }))
+          .filter((entry: any) => entry.branch_id && entry.branch_id !== primaryBranchId);
+        if (backupRows.length) {
+          const inserted = await rest("cc_channel_area_backups", {
+            method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(backupRows),
+          });
+          if (!inserted.ok) throw new Error(await inserted.text());
+        }
+      }
+      await audit(session, before ? "update" : "create", "area", id, before, saved);
+      return json(req, { area: saved });
+    }
+
+    if (action === "hours") {
+      const branchId = optionalUuid(body.branchId);
+      const day = Math.round(number(body.dayOfWeek, -1));
+      if (!branchId || day < 0 || day > 6) return json(req, { error: "Valid branch and day are required" }, 400);
+      const saved = await writeRow("cc_channel_branch_hours", {
+        channel_code: CHANNEL, branch_id: branchId, day_of_week: day,
+        enabled: bool(body.enabled, true), open_time: text(body.openTime || "00:00", 8),
+        close_time: text(body.closeTime || "23:59", 8),
+      }, "channel_code,branch_id,day_of_week");
+      await audit(session, "update", "branch_hours", `${branchId}:${day}`, null, saved);
+      return json(req, { hours: saved });
+    }
+
+    if (action === "availability") {
+      const branchId = optionalUuid(body.branchId);
+      const itemId = optionalUuid(body.itemId);
+      if (!branchId || !itemId) return json(req, { error: "Branch and item are required" }, 400);
+      const saved = await writeRow("cc_channel_item_availability", {
+        channel_code: CHANNEL, branch_id: branchId, item_id: itemId,
+        available: bool(body.available, true), changed_at: new Date().toISOString(),
+        changed_by_user_id: session.user.id,
+        changed_by_label: session.user.full_name || session.user.username || "Admin",
+      }, "channel_code,branch_id,item_id");
+      await audit(session, "update", "availability", `${branchId}:${itemId}`, null, saved);
+      return json(req, { availability: saved });
+    }
+
+    if (action === "archive") {
+      const type = text(body.type, 40);
+      const id = optionalUuid(body.id);
+      const resources: Record<string, { table: string; id: string; activeColumn: string }> = {
+        provider: { table: "cc_channel_delivery_providers", id: "id", activeColumn: "active" },
+        category: { table: "cc_channel_menu_categories", id: "id", activeColumn: "is_active" },
+        item: { table: "cc_channel_menu_items", id: "id", activeColumn: "is_active" },
+        modifier_group: { table: "cc_channel_modifier_groups", id: "id", activeColumn: "is_active" },
+        modifier_option: { table: "cc_channel_modifier_options", id: "id", activeColumn: "is_active" },
+        area: { table: "cc_channel_delivery_areas", id: "id", activeColumn: "active" },
+      };
+      const resource = resources[type];
+      if (!resource || !id) return json(req, { error: "Valid resource is required" }, 400);
+      const before = (await readRows(`${resource.table}?select=*&channel_code=eq.${CHANNEL}&${resource.id}=eq.${id}&limit=1`))[0] || null;
+      if (!before) return json(req, { error: "Resource not found" }, 404);
+      const rows = await patchRows(
+        resource.table,
+        `channel_code=eq.${CHANNEL}&${resource.id}=eq.${id}`,
+        { [resource.activeColumn]: false },
+      );
+      await audit(session, "archive", type, id, before, rows[0]);
+      return json(req, { archived: true });
+    }
+
+    return json(req, { error: "Not found" }, 404);
+  } catch (error) {
+    console.error(error);
+    return json(req, { error: error instanceof Error ? error.message : String(error) }, 409);
+  }
+});

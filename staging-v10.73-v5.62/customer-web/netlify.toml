@@ -1,0 +1,13 @@
+# STAGING ONLY: GitHub deployments for this site track the staging branch.
+[build]
+  command = "npm run build"
+  publish = "public"
+
+[build.environment]
+  NODE_VERSION = "24"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+

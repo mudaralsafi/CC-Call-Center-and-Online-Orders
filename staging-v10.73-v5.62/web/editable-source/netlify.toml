@@ -1,3 +1,4 @@
+# STAGING ONLY: GitHub deployments for this site track the staging branch.
 [build]
   publish = "."
 

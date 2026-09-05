@@ -1,0 +1,48 @@
+# Local environment and credentials
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+local.properties
+**/local.properties
+bootstrap-admin.local.sql
+**/bootstrap-admin.local.sql
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.idsig
+
+# Local database exports and backups
+*.dump
+*.backup
+*.bak
+*.sqlite
+*.sqlite3
+*.db
+
+# Dependencies, generated builds, and service caches
+node_modules/
+**/node_modules/
+.gradle/
+**/.gradle/
+**/build/
+.netlify/
+**/.netlify/
+.supabase/
+**/.supabase/
+.android-audit/
+**/.android-audit/
+
+# IDE, operating-system, and temporary files
+.idea/
+.vscode/
+*.iml
+*.log
+*.tmp
+*.swp
+.DS_Store
+Thumbs.db

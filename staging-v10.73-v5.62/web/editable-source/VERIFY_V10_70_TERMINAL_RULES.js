@@ -15,8 +15,8 @@ const rejectText = (source, value, label) => {
   if (source.includes(value)) throw new Error(`Unexpected ${label}: ${value}`);
 };
 
-requireText(html, 'STAGING v10.73.0', 'web release identity');
-requireText(html, 'data-admin-ui-version="10.73.0"', 'admin UI release identity');
+requireText(html, 'STAGING v10.80.0', 'web release identity');
+requireText(html, 'data-admin-ui-version="10.80.0"', 'admin UI release identity');
 requireText(web, "if(role==='Admin')return['waiting','accepted','dispatched'].includes(o?.status)", 'Admin cancellation UI rule');
 rejectText(web, "['waiting','accepted','dispatched','failed','delivered'].includes(o?.status)", 'terminal cancellation UI rule');
 

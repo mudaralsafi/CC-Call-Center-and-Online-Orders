@@ -10,10 +10,10 @@ const admin=read('modifier_groups.js');
 const agentCss=read('agent_ui_v10_57.css');
 const adminCss=read('styles.css');
 
-requireText(html,'STAGING v10.73.0','release title');
+requireText(html,'STAGING v10.80.0','release title');
 requireText(app,"const ENV_LABEL='STAGING'",'staging environment label');
 requireText(app,'https://crtaidddnnybksaupidx.supabase.co','staging backend routing');
-requireText(html,'data-admin-ui-version="10.73.0"','release identity');
+requireText(html,'data-admin-ui-version="10.80.0"','release identity');
 requireText(admin,'data-opt="repeatable"','admin repeatable control');
 requireText(admin,'data-opt="maxQuantity"','admin maximum-quantity control');
 requireText(admin,'row.repeatable','runtime option repeatability');

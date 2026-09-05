@@ -1,18 +1,522 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
-const SUPABASE_URL=Deno.env.get("SUPABASE_URL")!;
-const SECRET_KEYS=(()=>{try{return JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")||"{}")}catch{return{}}})();
-const SERVICE_KEY=SECRET_KEYS.default||Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, content-type, apikey, x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS","Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"};
-const json=(d:unknown,s=200)=>new Response(JSON.stringify(d),{status:s,headers:cors});
-function b64url(s:string){s=s.replaceAll("-","+").replaceAll("_","/");while(s.length%4)s+="=";return atob(s)}
-function authUserId(req:Request){const a=req.headers.get("Authorization")||"";const t=a.startsWith("Bearer ")?a.slice(7).trim():"";if(!t)return null;try{const p=JSON.parse(b64url(t.split(".")[1]||""));return typeof p.sub==="string"&&p.sub?p.sub:null}catch{return null}}
-async function rest(path:string,init:RequestInit={}){const h=new Headers(init.headers||{});h.set("apikey",SERVICE_KEY);if(!SERVICE_KEY.startsWith("sb_secret_"))h.set("Authorization",`Bearer ${SERVICE_KEY}`);if(!h.has("Content-Type"))h.set("Content-Type","application/json");return fetch(`${SUPABASE_URL}/rest/v1/${path}`,{...init,headers:h})}
-async function rpc(name:string,args:any){const r=await rest(`rpc/${name}`,{method:"POST",body:JSON.stringify(args)});let body:any=null;try{body=await r.json()}catch{body={error:await r.text()}}return{r,body}}
-async function customerIdForAuth(uid:string){const r=await rest(`cc_customers_core?select=id&auth_user_id=eq.${encodeURIComponent(uid)}&limit=1`);if(!r.ok)return null;const rows=await r.json();return Array.isArray(rows)&&rows.length?rows[0].id:null}
-function publicQuote(q:any){if(!q||typeof q!=="object")return q;const r=q.route||{};return{items:q.items||[],addressId:q.addressId||null,subtotal:q.subtotal||0,deliveryFee:q.deliveryFee||0,discount:q.discount||0,finalTotal:q.finalTotal||0,eta:Number(r.eta||0),area:r.area||"",branch:r.branch||""}}
-function publicOrder(x:any){const o=x?.order||{};return{created:x?.created!==false,order:{orderNo:o.orderNo??o.id,status:o.status||"waiting",source:o.source||"",branch:o.branch||"",eta:o.eta||null,finalTotal:o.finalTotal||0,createdAt:o.createdAt||null,scheduledAt:o.scheduledAt||null}}}
-Deno.serve(async req=>{if(req.method==="OPTIONS")return new Response(null,{status:204,headers:cors});if(req.method!=="POST")return json({error:"Method not allowed"},405);try{const uid=authUserId(req);if(!uid)return json({error:"Unauthorized"},401);const path=new URL(req.url).pathname.split("/").filter(Boolean).pop()||"";const body=await req.json().catch(()=>({}));const cid=await customerIdForAuth(uid);if(!cid)return json({error:"Customer profile is not linked"},403);
- if(path==="quote"){const out=await rpc("cc_quote_customer_order_secure",{p_customer_id:cid,p_address_id:String(body.addressId||""),p_items:Array.isArray(body.items)?body.items:[],p_delivery_when:body.deliveryWhen==="later"?"later":"now",p_scheduled_at:body.deliveryWhen==="later"?(body.scheduledAt||null):null});if(!out.r.ok)return json({error:"Order cannot be quoted",detail:out.body?.message||out.body?.error||null},409);return json({quote:publicQuote(out.body)});}
- if(path==="create-order"){const platform=String(body.platform||"").toLowerCase(),source=platform==="android"?"customer_android":platform==="ios"?"customer_ios":platform==="web"?"customer_web":"";if(!source)return json({error:"Invalid client platform"},400);const requestId=String(body.clientRequestId||"").trim();if(!requestId)return json({error:"clientRequestId is required"},400);const out=await rpc("cc_create_customer_order_secure",{p_auth_user_id:uid,p_source_code:source,p_client_request_id:requestId,p_address_id:String(body.addressId||""),p_items:Array.isArray(body.items)?body.items:[],p_delivery_when:body.deliveryWhen==="later"?"later":"now",p_scheduled_at:body.deliveryWhen==="later"?(body.scheduledAt||null):null,p_general_notes:String(body.generalNotes||"").slice(0,1000),p_payment:"Cash"});if(!out.r.ok)return json({error:"Order cannot be created",detail:out.body?.message||out.body?.error||null},409);return json(publicOrder(out.body),200);}
- return json({error:"Not found"},404)}catch(e){console.error(e);return json({error:"Server error"},500)}});
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const CUSTOMER_CHANNEL = "customer_web";
+const SECRET_KEYS = (() => { try { return JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}") } catch { return {} } })();
+const SERVICE_KEY = SECRET_KEYS.default || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-client-info",
+  "Access-Control-Allow-Methods": "POST,OPTIONS",
+  "Content-Type": "application/json; charset=utf-8",
+  "Cache-Control": "no-store",
+};
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: cors });
+
+function b64url(value: string) {
+  let s = value.replaceAll("-", "+").replaceAll("_", "/");
+  while (s.length % 4) s += "=";
+  return atob(s);
+}
+function claims(req: Request) {
+  const auth = req.headers.get("Authorization") || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  if (!token) return null;
+  try {
+    const payload = JSON.parse(b64url(token.split(".")[1] || ""));
+    if (!payload?.sub) return null;
+    return { uid: String(payload.sub), phone: String(payload.phone || ""), payload, token };
+  } catch {
+    return null;
+  }
+}
+function cleanText(value: unknown, max = 200) { return String(value ?? "").trim().slice(0, max); }
+function normalizedPhone(value: unknown) {
+  const display = cleanText(value, 40);
+  const digits = display.replace(/\D/g, "");
+  if (digits.length < 8 || digits.length > 15) throw new Error("A valid phone number is required");
+  let e164 = digits;
+  if (e164.startsWith("00964")) e164 = e164.slice(2);
+  else if (e164.startsWith("0")) e164 = `964${e164.slice(1)}`;
+  else if (!e164.startsWith("964")) e164 = `964${e164}`;
+  return { display, digits: e164, e164: `+${e164}` };
+}
+function num(value: unknown, fallback = 0) { const n = Number(value); return Number.isFinite(n) ? n : fallback; }
+function round250(value: number) { return Math.round(value / 250) * 250; }
+
+async function rest(path: string, init: RequestInit = {}) {
+  const headers = new Headers(init.headers || {});
+  headers.set("apikey", SERVICE_KEY);
+  if (!SERVICE_KEY.startsWith("sb_secret_")) headers.set("Authorization", `Bearer ${SERVICE_KEY}`);
+  if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  return fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers });
+}
+async function readRows(path: string) {
+  const response = await rest(path);
+  if (!response.ok) throw new Error(`Database read failed (${response.status})`);
+  const body = await response.json();
+  return Array.isArray(body) ? body : [];
+}
+async function rpc(name: string, args: any) {
+  const response = await rest(`rpc/${name}`, { method: "POST", body: JSON.stringify(args) });
+  let body: any = null;
+  try { body = await response.json() } catch { body = { error: await response.text() } }
+  return { response, body };
+}
+
+async function ensureCustomer(auth: any, providedPhone: unknown = "") {
+  const byUid = await readRows(`cc_customers_core?select=*&auth_user_id=eq.${encodeURIComponent(auth.uid)}&limit=1`);
+  if (byUid.length) return byUid[0];
+
+  const verifiedPhone = cleanText(auth.phone, 40);
+  const suppliedPhone = cleanText(providedPhone, 40);
+  if (!verifiedPhone && !suppliedPhone) throw new Error("Phone number is required for first account setup");
+  const phone = normalizedPhone(verifiedPhone || suppliedPhone);
+  const isVerifiedPhone = Boolean(verifiedPhone);
+
+  let existing: any[] = [];
+  existing = await readRows(`cc_customers_core?select=*&phone_e164=eq.${encodeURIComponent(phone.e164)}&limit=1`);
+  if (!existing.length) existing = await readRows(`cc_customers_core?select=*&normalized_phone=eq.${encodeURIComponent(phone.digits)}&limit=1`);
+  if (!existing.length) existing = await readRows(`cc_customers_core?select=*&phone=eq.${encodeURIComponent(phone.display)}&limit=1`);
+
+  if (existing.length) {
+    const row = existing[0];
+    if (!isVerifiedPhone) throw new Error("This phone number already belongs to a customer. Phone verification is required to link it.");
+    if (row.auth_user_id && row.auth_user_id !== auth.uid) throw new Error("This phone is linked to another customer account");
+    const response = await rest(`cc_customers_core?id=eq.${encodeURIComponent(row.id)}`, {
+      method: "PATCH",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ auth_user_id: auth.uid, phone_e164: phone.e164, normalized_phone: phone.digits, updated_at: new Date().toISOString() }),
+    });
+    if (!response.ok) throw new Error("Could not link customer profile");
+    const rows = await response.json();
+    return rows[0] || row;
+  }
+
+  const response = await rest("cc_customers_core", {
+    method: "POST",
+    headers: { Prefer: "return=representation" },
+    body: JSON.stringify({
+      normalized_phone: phone.digits,
+      phone: phone.display,
+      phone_e164: phone.e164,
+      auth_user_id: auth.uid,
+      first_name: "",
+      last_name: "",
+      legacy_present: false,
+      legacy_payload: {
+        source: "customer_web",
+        accountBootstrap: isVerifiedPhone ? "verified_phone" : "staging_email_placeholder",
+        phoneVerified: isVerifiedPhone,
+      },
+    }),
+  });
+  if (!response.ok) throw new Error("Could not create customer profile");
+  const rows = await response.json();
+  if (!Array.isArray(rows) || !rows.length) throw new Error("Customer profile was not created");
+  return rows[0];
+}
+function publicCustomer(c: any) {
+  return {
+    id: c.id,
+    phone: c.phone_e164 || c.phone || "",
+    firstName: c.first_name || "",
+    lastName: c.last_name || "",
+    vip: Boolean(c.vip),
+    canOrder: !Boolean(c.blacklist),
+  };
+}
+function publicAddress(a: any) {
+  return {
+    id: a.id,
+    label: a.label || "",
+    city: a.city || "Baghdad",
+    area: a.area || "",
+    street: a.street || "",
+    details: a.details || "",
+    latitude: a.latitude ?? null,
+    longitude: a.longitude ?? null,
+    sortOrder: Number(a.sort_order || 0),
+  };
+}
+function addressFingerprint(a: any) {
+  return [a?.label, a?.area, a?.street, a?.details]
+    .map(value => cleanText(value, 400).toLocaleLowerCase())
+    .join("|");
+}
+function uniquePublicAddresses(rows: any[]) {
+  const seen = new Set<string>();
+  return rows.filter(address => {
+    const fingerprint = addressFingerprint(address);
+    if (seen.has(fingerprint)) return false;
+    seen.add(fingerprint);
+    return true;
+  });
+}
+async function addressesFor(customerId: string) {
+  const rows = await readRows(`cc_customer_addresses_core?select=id,label,city,area,street,details,latitude,longitude,sort_order&customer_id=eq.${encodeURIComponent(customerId)}&is_active=eq.true&order=sort_order.asc,created_at.asc`);
+  return uniquePublicAddresses(rows.map(publicAddress));
+}
+
+async function promotionFor(codeRaw: string, customerId: string, serviceType: string, subtotal: number) {
+  const code = cleanText(codeRaw, 40).toUpperCase();
+  if (!code) return { promotion: null, discount: 0, code: "" };
+
+  const rows = await readRows(`cc_customer_promotions?select=*&code=eq.${encodeURIComponent(code)}&active=eq.true&limit=1`);
+  if (!rows.length) throw new Error("Promo code is not valid");
+  const promo = rows[0];
+  const now = Date.now();
+  if (promo.starts_at && Date.parse(promo.starts_at) > now) throw new Error("Promo code is not active yet");
+  if (promo.ends_at && Date.parse(promo.ends_at) < now) throw new Error("Promo code has expired");
+  if (promo.service_type !== "all" && promo.service_type !== serviceType) throw new Error("Promo code does not apply to this order type");
+  if (subtotal < num(promo.min_order)) throw new Error(`Minimum order for this promo is ${num(promo.min_order).toLocaleString()} IQD`);
+
+  if (promo.first_order_only) {
+    const [normalizedPrior, legacyPrior] = await Promise.all([
+      readRows(`cc_orders?select=order_id&customer_id=eq.${encodeURIComponent(customerId)}&status=neq.cancelled&limit=1`),
+      readRows(`cc_orders_core?select=id&customer_id=eq.${encodeURIComponent(customerId)}&status=neq.cancelled&limit=1`),
+    ]);
+    if (normalizedPrior.length || legacyPrior.length) throw new Error("This promo is for the first order only");
+  }
+
+  let discount = promo.discount_type === "percent"
+    ? subtotal * (num(promo.discount_value) / 100)
+    : num(promo.discount_value);
+  if (promo.max_discount != null) discount = Math.min(discount, num(promo.max_discount));
+  discount = Math.max(0, Math.min(subtotal, discount));
+  return { promotion: promo, discount, code };
+}
+
+async function rawQuote(customer: any, body: any) {
+  const serviceType = body.serviceType === "pickup" ? "pickup" : "delivery";
+  const items = Array.isArray(body.items) ? body.items : [];
+  let quote: any;
+
+  if (serviceType === "pickup") {
+    const branchId = cleanText(body.branchId, 80);
+    if (!branchId) throw new Error("Pickup branch is required");
+    const out = await rpc("cc_quote_customer_channel_pickup_order_secure", {
+      p_channel_code: CUSTOMER_CHANNEL,
+      p_customer_id: customer.id,
+      p_branch_id: branchId,
+      p_items: items,
+      p_now: new Date().toISOString(),
+    });
+    if (!out.response.ok) throw new Error(out.body?.message || out.body?.error || "Pickup order cannot be quoted");
+    quote = out.body;
+  } else {
+    const addressId = cleanText(body.addressId, 80);
+    if (!addressId) throw new Error("Delivery address is required");
+    const deliveryWhen = body.deliveryWhen === "later" ? "later" : "now";
+    const out = await rpc("cc_quote_customer_channel_order_secure", {
+      p_channel_code: CUSTOMER_CHANNEL,
+      p_customer_id: customer.id,
+      p_address_id: addressId,
+      p_items: items,
+      p_delivery_when: deliveryWhen,
+      p_scheduled_at: deliveryWhen === "later" ? (body.scheduledAt || null) : null,
+    });
+    if (!out.response.ok) throw new Error(out.body?.message || out.body?.error || "Delivery order cannot be quoted");
+    quote = out.body;
+  }
+
+  const subtotal = num(quote.subtotal);
+  const deliveryFee = num(quote.deliveryFee);
+  const promo = await promotionFor(body.promoCode || "", customer.id, serviceType, subtotal);
+  const rawTotal = Math.max(0, subtotal - promo.discount + deliveryFee);
+  const finalTotal = round250(rawTotal);
+
+  return {
+    serviceType,
+    quote,
+    promo,
+    subtotal,
+    deliveryFee,
+    discount: promo.discount,
+    finalTotal,
+  };
+}
+
+function publicQuote(x: any) {
+  const q = x.quote || {};
+  const route = q.route || {};
+  return {
+    serviceType: x.serviceType,
+    items: q.items || [],
+    addressId: q.addressId || null,
+    branchId: q.branchId || route.branchId || null,
+    branch: q.branch || route.branch || "",
+    area: route.area || "",
+    subtotal: x.subtotal,
+    deliveryFee: x.deliveryFee,
+    discount: x.discount,
+    promoCode: x.promo.code || "",
+    finalTotal: x.finalTotal,
+    eta: Number(q.eta || route.eta || 0),
+    providerId: q.providerId || route.providerId || null,
+    providerCode: q.providerCode || route.providerCode || "",
+    provider: q.provider || route.provider || "",
+  };
+}
+
+async function createOrder(customer: any, body: any, uid: string) {
+  if (!cleanText(customer.first_name, 100) || !cleanText(customer.last_name, 100)) throw new Error("Please complete your first and last name before ordering");
+  const requestId = cleanText(body.clientRequestId, 120);
+  if (!requestId) throw new Error("clientRequestId is required");
+
+  const serviceType = body.serviceType === "pickup" ? "pickup" : "delivery";
+  const deliveryWhen = body.deliveryWhen === "later" && serviceType === "delivery" ? "later" : "now";
+  const scheduledAt = deliveryWhen === "later" ? (body.scheduledAt || null) : null;
+  const out = await rpc("cc_create_customer_channel_order_v1", {
+    p_auth_user_id: uid,
+    p_channel_code: CUSTOMER_CHANNEL,
+    p_client_request_id: requestId,
+    p_service_type: serviceType,
+    p_address_id: serviceType === "delivery" ? cleanText(body.addressId, 80) || null : null,
+    p_branch_id: serviceType === "pickup" ? cleanText(body.branchId, 80) || null : null,
+    p_items: Array.isArray(body.items) ? body.items : [],
+    p_promo_code: cleanText(body.promoCode, 40),
+    p_delivery_when: deliveryWhen,
+    p_scheduled_at: scheduledAt,
+    p_general_notes: cleanText(body.generalNotes, 1000),
+    p_payment: "Cash",
+  });
+  if (!out.response.ok) throw new Error(out.body?.message || out.body?.error || "Order could not be created");
+
+  const order = out.body?.order || {};
+  const orderNo = Number(order.orderNo ?? order.id ?? 0) || null;
+  return {
+    created: out.body?.changed !== false,
+    order: {
+      orderNo,
+      status: order.status || "waiting",
+      source: order.source || "customer_web",
+      serviceType,
+      branch: order.branch || "",
+      eta: Number(order.eta || 0),
+      finalTotal: num(order.finalTotal),
+      createdAt: order.createdAt || new Date().toISOString(),
+      scheduledAt,
+      promoCode: order.promoCode || "",
+      discount: num(order.discount),
+      provider: order.deliveryProvider || "",
+    },
+  };
+}
+
+async function orderHistory(customerId: string) {
+  const [channelRows, legacyRows] = await Promise.all([
+    readRows(`cc_orders?select=order_id,order_no,status,snapshot,created_at,updated_at&customer_id=eq.${encodeURIComponent(customerId)}&source_code=eq.customer_web&order=created_at.desc&limit=50`),
+    readRows(`cc_orders_core?select=id,order_no,status,source_code,created_at,accepted_at,dispatched_at,delivered_at,cancelled_at,final_total,delivery_fee,discount,eta_minutes,legacy_payload&customer_id=eq.${encodeURIComponent(customerId)}&order=created_at.desc&limit=50`),
+  ]);
+  const normalized = channelRows.map((row: any) => {
+    const snapshot = row.snapshot || {};
+    return {
+      orderNo: row.order_no || row.order_id,
+      status: snapshot.status || row.status,
+      serviceType: snapshot.serviceType || "delivery",
+      branch: snapshot.branch || "",
+      createdAt: snapshot.createdAt || row.created_at,
+      acceptedAt: snapshot.acceptedAt || null,
+      dispatchedAt: snapshot.dispatchedAt || null,
+      deliveredAt: snapshot.deliveredAt || null,
+      cancelledAt: snapshot.cancelledAt || null,
+      total: num(snapshot.finalTotal),
+      deliveryFee: num(snapshot.deliveryFee),
+      discount: num(snapshot.discount),
+      eta: snapshot.eta == null ? null : Number(snapshot.eta),
+      promoCode: snapshot.promoCode || "",
+    };
+  });
+  const seen = new Set(normalized.map((order: any) => String(order.orderNo)));
+  const legacy = legacyRows.filter((row: any) => !seen.has(String(row.order_no || row.id))).map((row: any) => ({
+    orderNo: row.order_no || row.id,
+    status: row.status,
+    serviceType: row.legacy_payload?.serviceType || "delivery",
+    branch: row.legacy_payload?.branch || "",
+    createdAt: row.created_at,
+    acceptedAt: row.accepted_at,
+    dispatchedAt: row.dispatched_at,
+    deliveredAt: row.delivered_at,
+    cancelledAt: row.cancelled_at,
+    total: num(row.final_total),
+    deliveryFee: num(row.delivery_fee),
+    discount: num(row.discount),
+    eta: row.eta_minutes == null ? null : Number(row.eta_minutes),
+    promoCode: row.legacy_payload?.promoCode || "",
+  }));
+  return [...normalized, ...legacy]
+    .sort((a: any, b: any) => Date.parse(String(b.createdAt || "")) - Date.parse(String(a.createdAt || "")))
+    .slice(0, 50);
+}
+
+async function trackedOrder(customerId: string, orderNoRaw: unknown) {
+  const orderNo = cleanText(orderNoRaw, 40);
+  if (!orderNo) throw new Error("Order number is required");
+  const channelRows = await readRows(`cc_orders?select=order_id,order_no,status,snapshot,created_at,updated_at&customer_id=eq.${encodeURIComponent(customerId)}&source_code=eq.customer_web&order_no=eq.${encodeURIComponent(orderNo)}&limit=1`);
+  if (channelRows.length) {
+    const current = channelRows[0];
+    const snapshot = current.snapshot || {};
+    const eventRows = await readRows(`cc_order_events?select=event_id,event_type,actor_label,payload,created_at&order_id=eq.${encodeURIComponent(current.order_id)}&order=created_at.asc`);
+    const statusHistory = Array.isArray(snapshot.statusHistory) ? snapshot.statusHistory : [];
+    const events = statusHistory.length
+      ? statusHistory.map((event: any, index: number) => ({ event_no: index + 1, status_text: event.status || "", occurred_at: event.at || null, actor_label: event.by || "" }))
+      : eventRows.map((event: any, index: number) => ({ event_no: index + 1, status_text: event.payload?.status || event.event_type || "", occurred_at: event.created_at, actor_label: event.actor_label || "" }));
+    return {
+      orderNo: current.order_no || current.order_id,
+      status: snapshot.status || current.status,
+      serviceType: snapshot.serviceType || "delivery",
+      branch: snapshot.branch || "",
+      createdAt: snapshot.createdAt || current.created_at,
+      acceptedAt: snapshot.acceptedAt || null,
+      dispatchedAt: snapshot.dispatchedAt || null,
+      deliveredAt: snapshot.deliveredAt || null,
+      cancelledAt: snapshot.cancelledAt || null,
+      eta: snapshot.eta == null ? null : Number(snapshot.eta),
+      subtotal: num(snapshot.subtotal),
+      deliveryFee: num(snapshot.deliveryFee),
+      discount: num(snapshot.discount),
+      finalTotal: num(snapshot.finalTotal),
+      promoCode: snapshot.promoCode || "",
+      address: snapshot.address || {},
+      items: Array.isArray(snapshot.items) ? snapshot.items : [],
+      events,
+    };
+  }
+  const orders = await readRows(`cc_orders_core?select=*&customer_id=eq.${encodeURIComponent(customerId)}&order_no=eq.${encodeURIComponent(orderNo)}&limit=1`);
+  if (!orders.length) throw new Error("Order not found");
+  const o = orders[0];
+  const [items, legacyEvents, currentRows] = await Promise.all([
+    readRows(`cc_order_items_core?select=line_no,sku,name_snapshot,category_snapshot,quantity,base_price,unit_price,line_total,item_note,modifiers_snapshot&order_id=eq.${encodeURIComponent(o.id)}&order=line_no.asc`),
+    readRows(`cc_order_status_events_core?select=event_no,status_text,occurred_at,actor_label&order_id=eq.${encodeURIComponent(o.id)}&order=event_no.asc`),
+    readRows(`cc_orders?select=order_id,status,snapshot,updated_at&order_id=eq.${encodeURIComponent(o.id)}&limit=1`),
+  ]);
+  const current = currentRows[0] || {};
+  const snapshot = current.snapshot || {};
+  const snapshotHistory = Array.isArray(snapshot.statusHistory) ? snapshot.statusHistory : [];
+  const events = snapshotHistory.length
+    ? snapshotHistory.map((event: any, index: number) => ({
+        event_no: index + 1,
+        status_text: event.status || "",
+        occurred_at: event.at || null,
+        actor_label: event.by || "",
+      }))
+    : legacyEvents;
+  return {
+    orderNo: o.order_no || o.id,
+    status: snapshot.status || current.status || o.status,
+    serviceType: snapshot.serviceType || o.legacy_payload?.serviceType || "delivery",
+    branch: snapshot.branch || o.legacy_payload?.branch || "",
+    createdAt: o.created_at,
+    acceptedAt: snapshot.acceptedAt || o.accepted_at,
+    dispatchedAt: snapshot.dispatchedAt || o.dispatched_at,
+    deliveredAt: snapshot.deliveredAt || o.delivered_at,
+    cancelledAt: snapshot.cancelledAt || o.cancelled_at,
+    eta: snapshot.eta == null ? (o.eta_minutes == null ? null : Number(o.eta_minutes)) : Number(snapshot.eta),
+    subtotal: num(snapshot.subtotal ?? o.subtotal),
+    deliveryFee: num(snapshot.deliveryFee ?? o.delivery_fee),
+    discount: num(snapshot.discount ?? o.discount),
+    finalTotal: num(snapshot.finalTotal ?? o.final_total),
+    promoCode: snapshot.promoCode || o.legacy_payload?.promoCode || "",
+    address: snapshot.address || o.address_snapshot || {},
+    items,
+    events,
+  };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+
+  try {
+    const auth = claims(req);
+    if (!auth) return json({ error: "Unauthorized" }, 401);
+    const parts = new URL(req.url).pathname.split("/").filter(Boolean);
+    const path = parts[parts.length - 1] || "profile";
+    const action = path === "city-center-customer-api" ? "profile" : path;
+    const body = await req.json().catch(() => ({}));
+    let customer = await ensureCustomer(auth, body.phone);
+
+    if (action === "profile") {
+      return json({ customer: publicCustomer(customer), addresses: await addressesFor(customer.id) });
+    }
+
+    if (action === "profile-update") {
+      const firstName = cleanText(body.firstName, 80);
+      const lastName = cleanText(body.lastName, 80);
+      if (!firstName || !lastName) return json({ error: "First and last name are required" }, 400);
+      const response = await rest(`cc_customers_core?id=eq.${encodeURIComponent(customer.id)}`, {
+        method: "PATCH", headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ first_name: firstName, last_name: lastName, updated_at: new Date().toISOString() }),
+      });
+      if (!response.ok) return json({ error: "Could not update profile" }, 409);
+      const rows = await response.json(); customer = rows[0] || customer;
+      return json({ customer: publicCustomer(customer) });
+    }
+
+    if (action === "address-save") {
+      const area = cleanText(body.area, 120);
+      const street = cleanText(body.street, 200);
+      const details = cleanText(body.details, 400);
+      const label = cleanText(body.label || "Home", 60) || "Home";
+      if (!area || !street) return json({ error: "Area and street are required" }, 400);
+      const routes = await readRows(`cc_channel_delivery_areas?select=id&channel_code=eq.${CUSTOMER_CHANNEL}&active=eq.true&area=eq.${encodeURIComponent(area)}&limit=1`);
+      if (!routes.length) return json({ error: "This area is not currently covered for delivery" }, 409);
+      const record: any = {
+        label, city: "Baghdad", area, street, details,
+        latitude: body.latitude == null ? null : num(body.latitude),
+        longitude: body.longitude == null ? null : num(body.longitude),
+        location_source: body.latitude != null && body.longitude != null ? "customer_web" : "manual",
+        updated_at: new Date().toISOString(),
+      };
+      let response: Response;
+      const addressId = cleanText(body.id, 80);
+      if (addressId) {
+        response = await rest(`cc_customer_addresses_core?id=eq.${encodeURIComponent(addressId)}&customer_id=eq.${encodeURIComponent(customer.id)}`, {
+          method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(record),
+        });
+      } else {
+        const current = await addressesFor(customer.id);
+        const duplicate = current.find(address => addressFingerprint(address) === addressFingerprint(record));
+        if (duplicate) return json({ address: duplicate, addresses: current, duplicate: true });
+        response = await rest("cc_customer_addresses_core", {
+          method: "POST", headers: { Prefer: "return=representation" },
+          body: JSON.stringify({ ...record, customer_id: customer.id, sort_order: current.length, legacy_payload: { source: "customer_web" } }),
+        });
+      }
+      if (!response.ok) return json({ error: "Could not save address" }, 409);
+      const rows = await response.json();
+      return json({ address: publicAddress(rows[0]), addresses: await addressesFor(customer.id) });
+    }
+
+    if (action === "address-delete") {
+      const addressId = cleanText(body.id, 80);
+      if (!addressId) return json({ error: "Address is required" }, 400);
+      const response = await rest(`cc_customer_addresses_core?id=eq.${encodeURIComponent(addressId)}&customer_id=eq.${encodeURIComponent(customer.id)}`, {
+        method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ is_active: false, updated_at: new Date().toISOString() }),
+      });
+      if (!response.ok) return json({ error: "Could not remove address" }, 409);
+      return json({ addresses: await addressesFor(customer.id) });
+    }
+
+    if (action === "quote") {
+      const qx = await rawQuote(customer, body);
+      return json({ quote: publicQuote(qx) });
+    }
+
+    if (action === "create-order") {
+      const result = await createOrder(customer, body, auth.uid);
+      return json(result);
+    }
+
+    if (action === "orders") return json({ orders: await orderHistory(customer.id) });
+    if (action === "track") return json({ order: await trackedOrder(customer.id, body.orderNo) });
+
+    return json({ error: "Not found" }, 404);
+  } catch (error) {
+    console.error(error);
+    const message = error instanceof Error ? error.message : String(error);
+    return json({ error: message || "Server error" }, 409);
+  }
+});

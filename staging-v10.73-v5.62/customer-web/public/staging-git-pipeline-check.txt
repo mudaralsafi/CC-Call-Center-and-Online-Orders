@@ -1,0 +1,4 @@
+City Center Customer Web
+Environment: STAGING ONLY
+Purpose: GitHub-to-Netlify deployment verification
+Live impact: none

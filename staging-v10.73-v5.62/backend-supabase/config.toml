@@ -12,6 +12,9 @@ verify_jwt = false
 [functions.city-center-customer-api]
 verify_jwt = true
 
+[functions.city-center-customer-admin-api]
+verify_jwt = false
+
 [functions.city-center-customer-public-api]
 verify_jwt = false
 
