@@ -381,10 +381,18 @@ function startLivePolling(){if(livePollTimer)clearTimeout(livePollTimer);if(devi
 function applyAtomicOrder(order,updatedAt){
  if(!order)return;
  const all=orders().slice(),idx=all.findIndex(x=>String(x.id)===String(order.id));
+ const previous=idx>=0?all[idx]:null;
+ if(previous){
+  const before=Date.parse(previous.stateUpdatedAt||''),after=Date.parse(order.stateUpdatedAt||'');
+  if(Number.isFinite(before)&&Number.isFinite(after)&&after<before)return;
+  if(orderContentVersion(order)<orderContentVersion(previous))return;
+  if(stableOrderStatus(previous.status)!==stableOrderStatus(order.status)&&operationalStatusLevel(previous.status)>operationalStatusLevel(order.status))return;
+ }
  if(idx>=0)all[idx]=order;else all.push(order);
  all.sort((a,b)=>new Date(a.createdAt)-new Date(b.createdAt));
  localStorage.setItem('cc6_orders',JSON.stringify(all));
- if(updatedAt)liveVersions.cc6_orders=updatedAt;
+ // A single-order response is not a full-collection synchronization watermark.
+ // Only bootstrap/polling may advance liveVersions.cc6_orders.
  rerenderForRemote(['cc6_orders']);
 }
 function saveLiveSession(info,persistent=sessionPersistent){
@@ -398,7 +406,7 @@ function saveLiveSession(info,persistent=sessionPersistent){
  if(sessionPersistent)localStorage.setItem('cc_keep_signed_in','1');else localStorage.removeItem('cc_keep_signed_in');
 }
 function sanitizeLocalStateForRole(role){const readable={Admin:LIVE_KEYS,'Call Center Agent':LIVE_KEYS,'Branch Manager':new Set(['cc74_menu','cc76_categories','cc74_item_mods','cc6_area_routes','cc6_orders','cc6_audit','cc6_avail','cc6_modifier_avail','cc6_branch_load','cc6_hours','cc6_layout','cc6_branches']),Supervisor:new Set(['cc6_branches','cc6_area_routes','cc6_orders','cc6_audit','cc6_avail','cc6_modifier_avail','cc6_branch_load','cc6_hours'])}[role]||new Set();for(const k of LIVE_KEYS)if(!readable.has(k))localStorage.removeItem(k)}
-function clearLiveSession(){livePollFailures=0;liveToken='';sessionPersistent=false;state.sessionRole=null;state.sessionBranch=null;state.sessionUser=null;state.deviceHealth={};state.deviceHealthFetchedAt=0;state.deviceHealthStatus='checking';state.deviceHealthLastAttemptAt=0;['cc_live_token','cc_live_role','cc_live_branch','cc_live_user'].forEach(k=>{localStorage.removeItem(k);sessionStorage.removeItem(k)});localStorage.removeItem('cc_keep_signed_in');if(livePollTimer)clearTimeout(livePollTimer);if(deviceHealthTimer)clearInterval(deviceHealthTimer);livePollTimer=null;deviceHealthTimer=null}
+function clearLiveSession(){livePollFailures=0;liveToken='';sessionPersistent=false;state.sessionRole=null;state.sessionBranch=null;state.sessionUser=null;window.CCOrderSubmissions?.sessionChanged();state.deviceHealth={};state.deviceHealthFetchedAt=0;state.deviceHealthStatus='checking';state.deviceHealthLastAttemptAt=0;['cc_live_token','cc_live_role','cc_live_branch','cc_live_user'].forEach(k=>{localStorage.removeItem(k);sessionStorage.removeItem(k)});localStorage.removeItem('cc_keep_signed_in');if(livePollTimer)clearTimeout(livePollTimer);if(deviceHealthTimer)clearInterval(deviceHealthTimer);livePollTimer=null;deviceHealthTimer=null}
 function currentUserLabel(){return state.sessionUser?.fullName||state.sessionUser?.username||currentRole()}
 function sessionLabel(){const u=state.sessionUser;if(!u)return 'Not signed in';return `${u.fullName||u.username} · ${u.role}${u.branch?' · '+u.branch:''}`}
 function sessionInitials(u){const raw=String(u?.fullName||u?.username||'').trim();if(!raw)return '?';const parts=raw.split(/\s+/).filter(Boolean);return (parts.length>1?(parts[0][0]+parts[parts.length-1][0]):raw.slice(0,2)).toUpperCase()}
@@ -1640,22 +1648,21 @@ function buildBranchOverrideRecord(autoBranch,finalBranch,reason,at=new Date().t
 function applyOrderFields(target,p,z,when,route,finalBranch,overrideReason){
  target.address=JSON.parse(JSON.stringify(state.address));target.items=JSON.parse(JSON.stringify(state.cart));target.generalNotes=$('generalNotes').value.trim();target.zoneId=z.id;target.primaryBranch=z.branch;target.autoBranch=route.branch;target.branch=finalBranch;target.deviceHealthAware=true;target.rerouteReason=route.rerouted?route.reason:'';target.overrideReason=overrideReason?.changed?overrideReason.reasonText:'';target.branchOverride=buildBranchOverrideRecord(route.branch,finalBranch,overrideReason);target.deliveryFee=p.fee;target.subtotal=p.sub;target.discount=0;target.discountType='none';target.manualDiscountPct=0;target.finalTotal=p.total;target.payment=$('payment').value;target.cashChange=target.payment==='Cash'?$('cashChange').value:'';target.deliveryWhen=when;target.scheduledAt=when==='later'?$('scheduledAt').value:null;const etaInfo=etaInfoForBranch(z,target.branch,when,target.scheduledAt);target.etaBase=etaInfo.base;target.branchDelayMinutes=etaInfo.delay;target.eta=etaInfo.total
 }
+async function queueOrderSubmission(kind,payload){
+ if(!window.CCOrderSubmissions)throw new Error('PENDING_STORAGE_UNAVAILABLE');
+ const order=payload.order||payload.snapshot;
+ return window.CCOrderSubmissions.enqueue(kind,payload,{name:[order.firstName,order.lastName].filter(Boolean).join(' '),phone:order.phone||'',branch:order.branch||'',orderId:kind==='edit'?payload.orderId:null});
+}
+function submissionStorageError(error){return window.CCOrderSubmissions?.errorMessage(error)||dashboardText('تعذر حفظ الإرسال محلياً. مسودتك ما زالت مفتوحة؛ لا تغلق الصفحة.','Could not save the submission locally. Your draft is still open; do not close the page.');}
 async function submitEditedOrderAtomic(order,snapshot,revision,changeMode){
  const expectedStatus=String(order.status||'waiting'),expectedContentVersion=state.editingOrderContentVersion||orderContentVersion(order);
  const idempotencyKey=String(revision?.eventId||revision?.id||'').trim();
- const{r,body}=await orderFetch('edit',{method:'POST',body:JSON.stringify({orderId:String(order.id),expectedStatus,expectedContentVersion,changeMode,snapshot,revision,idempotencyKey})});
- if(!r.ok){
-  if(body?.currentOrder){
-   applyAtomicOrder(body.currentOrder,body.updatedAt);state.editingOrderBaseStatus=String(body.currentOrder.status||expectedStatus);state.editingOrderContentVersion=orderContentVersion(body.currentOrder);
-  }
-  const error=new Error(body?.error||'The order changes were not accepted by the server.');error.status=r.status;error.code=body?.code||'';error.currentOrder=body?.currentOrder||null;error.expectedStatus=expectedStatus;throw error;
- }
- if(!body?.order)throw new Error('Server did not return the updated order.');
- applyAtomicOrder(body.order,body.updatedAt);return body.order;
+ return queueOrderSubmission('edit',{orderId:String(order.id),expectedStatus,expectedContentVersion,changeMode,snapshot,revision,idempotencyKey});
 }
 function beepAlert(){if(!state.soundEnabled)return;try{const C=window.AudioContext||window.webkitAudioContext,ctx=new C(),osc=ctx.createOscillator(),gain=ctx.createGain();osc.frequency.value=880;gain.gain.value=.08;osc.connect(gain);gain.connect(ctx.destination);osc.start();setTimeout(()=>{osc.stop();ctx.close()},350)}catch(e){}}
 function reviewFail(message,focusId=null){return setFlowValidation('reviewValidationMsg',message,focusId,'error')}
 async function confirmAcceptedOrderEdit(order){
+ const submissionAccountId=state.sessionUser?.id;
  clearFlowValidation('reviewValidationMsg');
  if(!state.cart.length)return reviewFail(dashboardText('يجب أن يحتوي الطلب على مادة واحدة على الأقل.','The order must contain at least one item.'),null);
  if(state.revisionSubmitInFlight)return;
@@ -1671,17 +1678,22 @@ async function confirmAcceptedOrderEdit(order){
  const confirmBtn=$('confirmOrder'),oldText=confirmBtn?.textContent||'Confirm & Send';state.revisionSubmitInFlight=true;if(confirmBtn){confirmBtn.disabled=true;confirmBtn.textContent=dashboardText('جارٍ إرسال التعديل...','Sending Changes...')}
  let updated=null;
  try{updated=await submitEditedOrderAtomic(order,submitSnapshot,revision,changeMode)}
- catch(e){console.error(e);const latest=e?.currentOrder;if(pendingBranchEvent(latest))return reviewFail(orderRevisionLockMessage(latest),null);return reviewFail(e?.message||dashboardText('تعذر حفظ تعديل الطلب الآن. مسودتك ما زالت مفتوحة ولم تفقد أي تغييرات. حاول مرة أخرى.','Could not save the order changes right now. Your draft is still open and nothing was lost. Please try again.'),null)}
+ catch(e){return reviewFail(submissionStorageError(e),null)}
  finally{state.revisionSubmitInFlight=false;if(confirmBtn){confirmBtn.disabled=false;confirmBtn.textContent=oldText}}
- if(!updated)return;
- audit(noteOnly?'Accepted-order note sent':'Order modification requested',revision.note,updated.orderNo);
+ if(!updated||state.sessionUser?.id!==submissionAccountId)return;
+ // The durable panel tracks server acknowledgement; do not claim it was sent yet.
  state.editingOrderId=null;state.editingOrderBaseStatus=null;state.editingOrderContentVersion=null;state.cart=[];state.reviewAutoBranch=null;state.reviewSelectedBranch=null;state.reviewBranchManual=false;
  showPage('dashboard');renderDashboard();
 }
 async function confirmOrder(){
+ if(state.confirmPageBusy)return;
+ state.confirmPageBusy=true;
+ const submissionAccountId=state.sessionUser?.id;
+ try{
  if(state.editingOrderId){
    let current;
    try{current=await fetchCurrentOrderAtomic(state.editingOrderId)}catch(e){console.error(e);return reviewFail(dashboardText('تعذر التحقق من أحدث نسخة للطلب. مسودتك محفوظة؛ حاول مرة أخرى.','Could not verify the latest order. Your draft is preserved; please try again.'),null)}
+   if(state.sessionUser?.id!==submissionAccountId)return;
    if(!current)return alert('Original order not found.');
    if(state.editingOrderBaseStatus==='waiting'&&current.status==='accepted'){
      state.editingOrderBaseStatus='accepted';
@@ -1691,7 +1703,7 @@ async function confirmOrder(){
    if(mode!=='full'){
     return reviewFail(dashboardText('تغيرت حالة الطلب أثناء التعديل. تم حفظ مسودتك؛ حدّث الطلب قبل المتابعة.','This order changed to '+String(current.status||'a locked status')+' while you were editing it. Your draft has been preserved; refresh the order before deciding what to do next.'),null);
    }
-   if(current.status==='accepted'){setAcceptedOrderEditMode(true);return confirmAcceptedOrderEdit(current)}
+   if(current.status==='accepted'){setAcceptedOrderEditMode(true);return await confirmAcceptedOrderEdit(current)}
   }
  clearFlowValidation('reviewValidationMsg');
  const customerNames=validatePersonNames(state.customer?.firstName,state.customer?.lastName);if(!customerNames.ok)return reviewFail(customerNames.message,null);
@@ -1749,16 +1761,16 @@ async function confirmOrder(){
    const confirmBtn=$('confirmOrder'),oldText=confirmBtn?.textContent||'Confirm & Send';state.revisionSubmitInFlight=true;if(confirmBtn){confirmBtn.disabled=true;confirmBtn.textContent='Sending Changes...'}
    let updated=null;
    try{updated=await submitEditedOrderAtomic(o,submitSnapshot,revision,changeMode)}
-   catch(e){console.error(e);const current=e?.currentOrder;if(orderHasPendingRevision(current))return reviewFail(dashboardText('يوجد تعديل سابق بانتظار موافقة الفرع. مسودتك محفوظة، وسيصبح الإرسال متاحاً فور اعتماد الفرع للتعديل السابق.','A previous modification is still awaiting branch approval. Your draft is preserved and can be sent as soon as the branch approves it.'),null);reviewFail(dashboardText('تعذر حفظ تعديل الطلب الآن. مسودتك ما زالت مفتوحة ولم تفقد أي تغييرات. حاول مرة أخرى.','Could not save the order changes right now. Your draft is still open and nothing was lost. Please try again.'),null)}
+   catch(e){reviewFail(submissionStorageError(e),null)}
    finally{state.revisionSubmitInFlight=false;if(confirmBtn){confirmBtn.disabled=false;confirmBtn.textContent=oldText}}
-   if(!updated)return;
-   audit(changeMode==='waiting'?'Waiting order updated':changeMode==='note'?'Accepted-order note sent':'Order modification requested',revision.note,updated.orderNo);
+   if(!updated||state.sessionUser?.id!==submissionAccountId)return;
+   // Queued locally; the panel owns server confirmation and any later conflict.
    state.editingOrderId=null;state.editingOrderBaseStatus=null;state.editingOrderContentVersion=null;state.cart=[];state.reviewAutoBranch=null;state.reviewSelectedBranch=null;state.reviewBranchManual=false;
    showPage('dashboard');renderDashboard();return;
  }
 
  if(state.orderSubmitInFlight)return;
- const requestId=state.orderSubmitRequestId||(crypto.randomUUID?crypto.randomUUID():('order-'+Date.now()+'-'+Math.random().toString(36).slice(2)));
+ const requestId=crypto.randomUUID();
  state.orderSubmitRequestId=requestId;state.orderSubmitInFlight=true;
  const confirmBtn=$('confirmOrder'),oldConfirmText=confirmBtn.textContent;confirmBtn.disabled=true;confirmBtn.textContent='Sending Order…';
  const createdAt=new Date().toISOString(),etaNow=etaInfoForBranch(z,finalBranch,when,when==='later'?$('scheduledAt').value:null);
@@ -1772,7 +1784,7 @@ async function confirmOrder(){
   address:JSON.parse(JSON.stringify(state.address)),items:JSON.parse(JSON.stringify(state.cart)),
   customerFlags:{vip:state.customer.vip,blacklist:state.customer.blacklist,blacklistReason:state.customer.blacklistReason},
   customerNotes:state.customer.notes,generalNotes:$('generalNotes').value.trim(),
-  zoneId:z.id,primaryBranch:z.branch,autoBranch:route.branch,branch:finalBranch,
+  zoneId:z.id,primaryBranch:z.branch,autoBranch:route.branch,branch:finalBranch,deviceHealthAware:true,
   rerouteReason:route.rerouted?route.reason:'',rerouteHistory:route.rerouted?[{from:z.branch,to:route.branch,at:createdAt,reason:route.reason}]:[],
   overrideReason:overrideReason.changed?overrideReason.reasonText:'',branchOverride,
   deliveryFee:p.fee,subtotal:p.sub,discount:0,discountType:'none',manualDiscountPct:0,finalTotal:p.total,
@@ -1782,21 +1794,21 @@ async function confirmOrder(){
   branchReceivedAt:when==='later'?new Date(Math.max(Date.now(),new Date($('scheduledAt').value).getTime()-etaNow.total*60000)).toISOString():createdAt,
    contentVersion:1,statusHistory
  };
+ let queued=false;
  try{
-  const{r,body}=await orderFetch('create',{method:'POST',body:JSON.stringify({clientRequestId:requestId,order:draft})});
-  if(!r.ok)throw new Error(body?.error||'Order could not be sent.');
-  const o=body.order;if(!o)throw new Error('Server did not return the created order.');
-  if(String(o.branch)!==String(finalBranch))throw new Error(`Server branch mismatch. Expected ${finalBranch}, received ${o.branch||'none'}.`);
-  applyAtomicOrder(o,body.updatedAt);
-  if(overrideReason.changed)audit('Manual branch override',`${route.branch} → ${finalBranch} · ${overrideReason.reasonText}`,o.orderNo);
-  audit(body.created===false?'Order submit safely retried':'Order created',`${o.branch} · ${money(o.finalTotal)}${route.rerouted?' · AUTO-SHIFTED':''}${overrideReason.changed?' · MANUAL BRANCH CHANGE':''}`,o.orderNo);
-  state.orderSubmitRequestId=null;state.cart=[];state.reviewAutoBranch=null;state.reviewSelectedBranch=null;state.reviewBranchManual=false;
-  renderCart();showPage('dashboard');renderDashboard();
+  await queueOrderSubmission('create',{clientRequestId:requestId,order:draft});
+  queued=true;
  }catch(e){
-  console.error(e);reviewFail((e?.message||'Order could not be sent.')+' The same submission will be retried safely if you press Confirm & Send again.',null);
+  reviewFail(submissionStorageError(e),null);
  }finally{
-  state.orderSubmitInFlight=false;confirmBtn.disabled=false;confirmBtn.textContent=oldConfirmText||'Confirm & Send';
+  state.orderSubmitRequestId=null;state.orderSubmitInFlight=false;confirmBtn.disabled=false;confirmBtn.textContent=oldConfirmText||'Confirm & Send';
  }
+ if(queued&&state.sessionUser?.id===submissionAccountId){
+  state.cart=[];state.reviewAutoBranch=null;state.reviewSelectedBranch=null;state.reviewBranchManual=false;
+  // Local persistence, not network latency, controls when the agent can move on.
+  renderCart();showPage('dashboard');renderDashboard();
+ }
+ }finally{state.confirmPageBusy=false;}
 }
 function renderLiveOrders(){const list=orders().slice().sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));$('liveOrders').innerHTML=list.length?list.map(o=>orderCard(o,true)).join(''):'<div class="card">No orders yet.</div>';bindOrderActions($('liveOrders'));updateOrderTimers()}
 function revisionSummaryHtml(revision){const rows=Array.isArray(revision?.summary)&&revision.summary.length?revision.summary:[revision?.note||'Order changed'];return rows.map(x=>escapeHtml(trText(x))).join('<br>')}

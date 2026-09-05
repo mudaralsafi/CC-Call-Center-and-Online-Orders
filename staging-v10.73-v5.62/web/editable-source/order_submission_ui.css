@@ -1,0 +1,7 @@
+.pending-submissions{margin:12px 20px;padding:12px 18px;border:2px solid #cc8500;border-radius:12px;background:#fff9e8;color:#182339;font-size:16px}
+.submission-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.submission-heading button,.submission-actions button{min-height:44px;padding:8px 16px;font:inherit;font-weight:700;border:1px solid #adb6c5;border-radius:8px;background:#fff;color:#182339;cursor:pointer}
+.submission-explanation{margin:6px 0;font-size:15px}.submission-list{max-height:50vh;overflow:auto;margin-top:10px}.submission-list[hidden]{display:none}
+.submission-entry{display:grid;gap:7px;border:1px solid #c6cfda;border-inline-start:5px solid #cc8500;border-radius:8px;margin:10px 0;padding:12px;background:#fff;overflow-wrap:anywhere}
+.submission-entry>div:first-child{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}.submission-entry.confirmed{border-inline-start-color:#13964f}.submission-entry.review,.submission-entry.paused{border-inline-start-color:#c42430}
+.submission-error{color:#a01420;font-weight:700;margin:5px 0}.submission-details summary{cursor:pointer;min-height:36px;display:list-item}.submission-details li{margin:5px 0}.submission-details small{display:block}.submission-actions{display:flex;gap:10px;flex-wrap:wrap}

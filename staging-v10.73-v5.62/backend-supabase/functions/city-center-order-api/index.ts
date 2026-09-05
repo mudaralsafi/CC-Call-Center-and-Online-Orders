@@ -27,6 +27,15 @@ const cors = {
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: cors });
 
+class TemporarilyUnavailable extends Error {}
+function requireAvailable(response: Response) {
+  if (!response.ok) throw new TemporarilyUnavailable("The server is temporarily unavailable. Retry the same submission.");
+}
+function isTransientOperation(operation: { response: Response; body: any }) {
+  return operation.response.status >= 500 || [408, 425, 429].includes(operation.response.status) ||
+    ["40001", "40P01", "55P03", "57014", "53300"].includes(operation.body?.code);
+}
+
 function bytesToHex(bytes: Uint8Array) {
   return [...bytes].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
@@ -56,14 +65,14 @@ async function session(req: Request) {
   const sessionResponse = await rest(
     `cc_sessions?select=user_id,expires_at&token_hash=eq.${tokenHash}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&limit=1`,
   );
-  if (!sessionResponse.ok) return null;
+  requireAvailable(sessionResponse);
   const sessions = await sessionResponse.json();
   if (!Array.isArray(sessions) || !sessions.length || !sessions[0].user_id)
     return null;
   const userResponse = await rest(
     `cc_users?select=id,username,full_name,role,branch,active&id=eq.${encodeURIComponent(sessions[0].user_id)}&limit=1`,
   );
-  if (!userResponse.ok) return null;
+  requireAvailable(userResponse);
   const users = await userResponse.json();
   const user = Array.isArray(users) && users.length ? users[0] : null;
   return user && user.active ? user : null;
@@ -146,6 +155,19 @@ async function currentOrderState(orderId: string) {
       ? metadataRows[0]?.updated_at || null
       : null,
   };
+}
+
+// Resolve only the authenticated submitter's immutable create/change identity.
+// Mutable updated_by fields cannot establish ownership after branch acceptance.
+async function submissionRecord(kind: string, requestId: string, userId: string) {
+  const route = kind === "create"
+    ? `cc_order_events?select=order_id&event_key=eq.${encodeURIComponent("create:" + requestId)}&actor_user_id=eq.${encodeURIComponent(userId)}&limit=1`
+    : `cc_order_changes?select=order_id,status&idempotency_key=eq.${encodeURIComponent(requestId)}&submitted_by_user_id=eq.${encodeURIComponent(userId)}&limit=1`;
+  const response = await rest(route);
+  requireAvailable(response);
+  const rows = await response.json();
+  if (!Array.isArray(rows)) throw new TemporarilyUnavailable("Could not verify the submission.");
+  return rows[0] || null;
 }
 
 const DEFAULT_ORDER_REJECTION_REASONS = [
@@ -287,6 +309,19 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const actor = user.full_name || user.username || user.role;
 
+    if (path === "submission") {
+      if (!["Call Center Agent", "Admin"].includes(user.role))
+        return json({ error: "Call Center permission required" }, 403);
+      const kind = String(body.kind || ""), requestId = String(body.requestId || "");
+      if (!["create", "edit"].includes(kind) || !/^[a-zA-Z0-9_:.-]{1,120}$/.test(requestId))
+        return json({ error: "Invalid submission identity" }, 400);
+      const record = await submissionRecord(kind, requestId, user.id);
+      if (!record) return json({ found: false }, 200);
+      const current = await currentOrderState(record.order_id);
+      if (!current.order) throw new TemporarilyUnavailable("The saved submission could not be loaded. Retry the same submission.");
+      return json({ found: true, ...current, changeStatus: record.status || null }, 200);
+    }
+
     if (path === "current") {
       if (!['Branch Manager', 'Call Center Agent', 'Admin'].includes(user.role))
         return json({ error: "Order permission required" }, 403);
@@ -317,8 +352,15 @@ Deno.serve(async (req) => {
         Array.isArray(incoming)
       )
         return json({ error: "Invalid order submission" }, 400);
+      // A committed create must remain replayable even if device health changed.
+      const existingResponse = await rest(`cc_orders?select=order_id&create_idempotency_key=eq.${encodeURIComponent(requestId)}&limit=1`);
+      requireAvailable(existingResponse);
+      const existingRows = await existingResponse.json();
+      if (!Array.isArray(existingRows)) throw new TemporarilyUnavailable("Could not verify the submission.");
+      if (existingRows.length && !await submissionRecord("create", requestId, user.id))
+        return json({ error: "Submission identity is not available for this account" }, 409);
       const branch = String(incoming.branch || "").trim();
-      if (incoming.deviceHealthAware === true && branch) {
+      if (!existingRows.length && incoming.deviceHealthAware === true && branch) {
         const deviceOnline = await branchDeviceOnline(branch);
         if (deviceOnline === null)
           return json(
@@ -342,6 +384,7 @@ Deno.serve(async (req) => {
         p_actor_user_id: user.id,
         p_actor_role: user.role,
       });
+      if (isTransientOperation(operation)) throw new TemporarilyUnavailable("Order confirmation is temporarily unavailable. Retry the same submission.");
       if (!operation.response.ok)
         return json(
           {
@@ -395,6 +438,7 @@ Deno.serve(async (req) => {
         p_actor_user_id: user.id,
         p_actor_role: user.role,
       });
+      if (isTransientOperation(operation)) throw new TemporarilyUnavailable("Change confirmation is temporarily unavailable. Retry the same submission.");
       if (!operation.response.ok) {
         const current = await currentOrderState(orderId);
         const message =
@@ -664,6 +708,8 @@ Deno.serve(async (req) => {
 
     return json({ error: "Not found" }, 404);
   } catch (error) {
+    if (error instanceof TemporarilyUnavailable)
+      return json({ error: error.message, code: "TEMPORARILY_UNAVAILABLE" }, 503);
     console.error(error);
     return json(
       { error: error instanceof Error ? error.message : String(error) },
