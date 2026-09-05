@@ -25,7 +25,7 @@ All v10.82 work remains included: durable customer retries, temporary identity f
 
 - Web **STAGING v10.83.0**: staging-v10.73-v5.62/web/editable-source/index.html, new order_reads.js.
 - Android **com.citycentercallcenter.staging**, code **99**, name **5.64-history-reliability-staging**, label **City Center Branch STAGING**.
-- Local debug APK SHA-256: **e8912af2f039c43d16cf036644580cc99603bbb356acae659be208f8064664b6**. Generated app/build/outputs/apk/debug/app-debug.apk is not committed.
+- Local debug APK SHA-256: **7dd339d89d3d2634535317b87c3fe532ea892f6bdb2006ee497928210e9a77f4**. Generated app/build/outputs/apk/debug/app-debug.apk is not committed.
 - Backend **98 migrations, 16 Edge Function entry points** plus shared modules. Fourth candidate migration: **20260905151908_bounded_order_reads.sql**. Core city-center-live-api adds opt-in working-v1 sync and paged reads. Internal service-only RPCs: cc_order_working_set_v1, cc_order_history_page_v1, cc_customer_order_stats_v1.
 - Customer Web unchanged from the v10.82 candidate (JS asset version 5.15.0).
 - Historical packaged deployment output/APKs/manifests are not this candidate or remote-parity evidence.

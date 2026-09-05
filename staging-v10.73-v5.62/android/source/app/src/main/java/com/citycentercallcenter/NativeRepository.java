@@ -756,6 +756,7 @@ final class NativeRepository {
     }
 
     void shutdown(){
+        historyRequestGeneration.incrementAndGet();historyWorker.shutdownNow();
         stopPolling();
         // Flush the latest confirmed state once on exit; normal operation uses debounced background writes.
         try{secure.saveCache(state.cacheJson());}catch(Throwable ignored){}
