@@ -1,5 +1,8 @@
 project_id = "crtaidddnnybksaupidx"
 
+[functions.city-center-rider-api]
+verify_jwt = false
+
 [functions.city-center-android-ui-config]
 verify_jwt = false
 

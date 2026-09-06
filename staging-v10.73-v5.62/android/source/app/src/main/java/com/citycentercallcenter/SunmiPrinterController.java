@@ -109,6 +109,12 @@ final class SunmiPrinterController {
                     s.setAlignment(1, null);
                     s.printBitmap(part.bitmap, null);
                     s.lineWrap(1, null);
+                } else if (part.kind == ReceiptRenderer.ReceiptDocument.KIND_QR) {
+                    if (currentBold) { s.sendRAWData(BOLD_OFF, null); currentBold = false; }
+                    s.setAlignment(1, null);
+                    // Existing SDK's QR output remains inside the same completion-tracked buffer.
+                    s.printQRCode(part.text, 5, 2, null);
+                    s.lineWrap(1, null);
                 } else if (part.kind == ReceiptRenderer.ReceiptDocument.KIND_NATIVE_TEXT) {
                     s.setAlignment(part.alignment, null);
                     if (part.bold != currentBold) {
