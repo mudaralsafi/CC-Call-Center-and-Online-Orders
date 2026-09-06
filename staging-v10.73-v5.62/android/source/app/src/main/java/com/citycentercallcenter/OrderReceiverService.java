@@ -171,6 +171,7 @@ public final class OrderReceiverService extends Service implements NativeReposit
         if (!printDrainInFlight.compareAndSet(false, true)) return;
         repository.claimPrintJobs(1, (ok, error, jobs) -> {
             if (!ok) { finishPrintDrain(3000L); return; }
+            if(repository.needsPrintReview())notifyOperationalState("إيصالات غير مؤكدة: افتح إعدادات الطابعة وراجع الورق");
             if (jobs == null || jobs.length() == 0) { finishPrintDrain(4000L); return; }
             JSONObject job = jobs.optJSONObject(0);
             if (job == null) { finishPrintDrain(1000L); return; }
@@ -181,13 +182,19 @@ public final class OrderReceiverService extends Service implements NativeReposit
     private void processPrintJob(JSONObject job) {
         final String jobId = job.optString("jobId", "").trim();
         final JSONObject snapshot = job.optJSONObject("receiptSnapshot");
+        final int attempt=job.optInt("attempts",0);
+        final String attemptKey=jobId+"@"+attempt;
         if (jobId.isEmpty() || snapshot == null) {
             if (jobId.isEmpty()) { finishPrintDrain(1000L); return; }
-            repository.completePrintJob(jobId, false, "Receipt snapshot is missing", (ok, error) -> finishPrintDrain(1000L));
+            repository.completePrintJob(jobId, attempt, false, "Receipt snapshot is missing", (ok, error) -> finishPrintDrain(1000L));
             return;
         }
-        if (secure.hasPrintedJob(jobId)) {
-            repository.completePrintJob(jobId, true, null, (ok, error) -> finishPrintDrain(ok ? 100L : 3000L));
+        if (secure.hasPrintedJob(attemptKey)) {
+            repository.completePrintJob(jobId, attempt, true, null, (ok, error) -> finishPrintDrain(ok ? 100L : 3000L));
+            return;
+        }
+        if (secure.hasUnconfirmedPrint(jobId,attempt)) {
+            repository.completePrintJob(jobId, attempt, false, "PRINT_RESULT_UNKNOWN: App restarted during printing", (ok,error)->finishPrintDrain(3000L));
             return;
         }
         final String kind = job.optString("kind", "initial");
@@ -203,19 +210,25 @@ public final class OrderReceiverService extends Service implements NativeReposit
                         ? ReceiptRenderer.PrintContext.REVISION
                         : "note".equals(kind)
                         ? ReceiptRenderer.PrintContext.NOTE_ACK
-                        : ReceiptRenderer.PrintContext.INITIAL;
+                        : "manual".equals(kind) ? ReceiptRenderer.PrintContext.MANUAL : ReceiptRenderer.PrintContext.INITIAL;
                 receipt = receiptRenderer.renderDocument(order, context, copyNumber);
+                secure.beginPrintAttempt(jobId,attempt);
                 printer.printDocument(receipt);
+                secure.rememberPrintedJob(attemptKey);
                 secure.rememberSuccessfulPrint(ledgerKey);
-                secure.rememberPrintedJob(jobId);
+                secure.clearPrintAttempt(jobId,attempt);
             } catch (Exception e) {
                 failure = e.getMessage() == null ? printer.statusMessage() : e.getMessage();
+                if (!failure.startsWith("PRINT_RESULT_UNKNOWN")) {
+                    try { secure.clearPrintAttempt(jobId,attempt); } catch (Exception ignored) { }
+                }
             } finally {
                 if (receipt != null) receipt.close();
             }
             final String resultError = failure;
             main.post(() -> repository.completePrintJob(
                     jobId,
+                    attempt,
                     resultError == null,
                     resultError,
                     (ok, error) -> finishPrintDrain(ok ? 100L : 3000L)

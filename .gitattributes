@@ -1,0 +1,10 @@
+*.sql text eol=lf
+*.sh text eol=lf
+gradlew text eol=lf
+*.java text eol=lf
+*.js text eol=lf
+*.ts text eol=lf
+*.cjs text eol=lf
+*.mjs text eol=lf
+*.kts text eol=lf
+*.yml text eol=lf

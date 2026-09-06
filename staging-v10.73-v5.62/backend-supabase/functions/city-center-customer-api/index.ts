@@ -260,8 +260,11 @@ function publicQuote(x: any) {
   };
 }
 
+class CustomerCreateError extends Error {
+  constructor(message: string, public status: number) { super(message); }
+}
 async function createOrder(customer: any, body: any, uid: string) {
-  if (!cleanText(customer.first_name, 100) || !cleanText(customer.last_name, 100)) throw new Error("Please complete your first and last name before ordering");
+  // Profile eligibility belongs to the create transaction, after replay lookup.
   const requestId = cleanText(body.clientRequestId, 120);
   if (!requestId) throw new Error("clientRequestId is required");
 
@@ -282,7 +285,11 @@ async function createOrder(customer: any, body: any, uid: string) {
     p_general_notes: cleanText(body.generalNotes, 1000),
     p_payment: "Cash",
   });
-  if (!out.response.ok) throw new Error(out.body?.message || out.body?.error || "Order could not be created");
+  if (!out.response.ok) {
+    const message = out.body?.message || out.body?.error || "Order could not be created";
+    const validation = out.body?.code === "P0001";
+    throw new CustomerCreateError(message, validation ? (/already used/.test(message) ? 409 : 422) : 503);
+  }
 
   const order = out.body?.order || {};
   const orderNo = Number(order.orderNo ?? order.id ?? 0) || null;
@@ -515,6 +522,7 @@ Deno.serve(async (req) => {
 
     return json({ error: "Not found" }, 404);
   } catch (error) {
+    if (error instanceof CustomerCreateError) return json({ error: error.message }, error.status);
     console.error(error);
     const message = error instanceof Error ? error.message : String(error);
     return json({ error: message || "Server error" }, 409);

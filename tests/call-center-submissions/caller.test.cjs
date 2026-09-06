@@ -1,0 +1,43 @@
+const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
+const app=fs.readFileSync(path.resolve(__dirname,'../../staging-v10.73-v5.62/web/editable-source/app.js'),'utf8');
+function extract(name){const m=app.match(new RegExp('^(?:async )?function '+name+'\\([^]*?^}', 'm'));assert(m,name);return m[0];}
+function caller(enqueue){
+ const elements={confirmOrder:{textContent:'Send'},generalNotes:{value:''},payment:{value:'Cash'},cashChange:{value:''},reviewBranch:{value:'Synthetic'}};
+ const errors=[],pages=[];
+ const ctx=vm.createContext({crypto:globalThis.crypto,Date,JSON,String,Number,console:{error(){}},
+  state:{cart:[{sku:'test',qty:1}],customer:{firstName:'Synthetic',phone:'07000000000'},address:{area:'Synthetic'}},
+  window:{CCOrderSubmissions:{enqueue,errorMessage:()=> 'storage error'}},$:id=>elements[id],BRANCHES:['Synthetic'],MENU:[],
+  clearFlowValidation(){},validatePersonNames:()=>({ok:true}),bestZone:()=>({id:'test',branch:'Synthetic',eta:40}),routeForZone:()=>({branch:'Synthetic',primary:'Synthetic'}),
+  updateBranchOverrideReasonControls(){},currentBranchOverrideReason:()=>({valid:true,changed:false}),branchDeviceInfo:()=>({known:true,offline:false}),branchAreaOverride:()=>({closed:false}),isBranchOpenAt:()=>true,branchBusyInfo:()=>({busy:false}),pricing:()=>({fee:0,sub:5000,total:5000}),etaInfoForBranch:()=>({delay:0,total:40}),buildBranchOverrideRecord:()=>null,currentUserLabel:()=> 'Synthetic',renderCart(){},showPage:p=>pages.push(p),renderDashboard(){},reviewFail:m=>errors.push(m),dashboardText:(ar,en)=>en});
+ for(const n of ['queueOrderSubmission','submissionStorageError','confirmOrder'])vm.runInContext(extract(n),ctx);
+ return {ctx,errors,pages,run:()=>vm.runInContext('confirmOrder()',ctx)};
+}
+test('actual confirmOrder retains cart until durable handoff, then releases order page',async()=>{
+ let done;const gate=new Promise(r=>done=r),queued=[];
+ const h=caller(async(kind,payload)=>{queued.push({kind,payload});await gate;return {id:payload.clientRequestId};});
+ const first=h.run();await h.run();assert.equal(queued.length,1);assert.equal(h.ctx.state.cart.length,1);assert.equal(h.pages.length,0);
+ done();await first;assert.equal(h.ctx.state.cart.length,0);assert.deepEqual(h.pages,['dashboard']);assert.equal(h.ctx.state.confirmPageBusy,false);
+ h.ctx.state.cart=[{sku:'second',qty:1}];await h.run();assert.equal(queued.length,2);assert.notEqual(queued[0].payload.clientRequestId,queued[1].payload.clientRequestId);
+});
+test('actual confirmOrder storage failure keeps editable draft and re-enables sending',async()=>{
+ const h=caller(async()=>{throw new Error('quota');});await h.run();assert.equal(h.ctx.state.cart.length,1);assert.equal(h.pages.length,0);assert.deepEqual(h.errors,['storage error']);assert.equal(h.ctx.state.confirmPageBusy,false);assert.equal(h.ctx.state.orderSubmitInFlight,false);
+});
+test('logout/account switch during storage handoff cannot clear the new account cart',async()=>{
+ let done;const gate=new Promise(r=>done=r),h=caller(async()=>gate);h.ctx.state.sessionUser={id:'A'};
+ const pending=h.run();h.ctx.state.sessionUser={id:'B'};h.ctx.state.cart=[{sku:'new-account-cart'}];done();await pending;
+ assert.equal(h.ctx.state.cart[0].sku,'new-account-cart');assert.deepEqual(h.pages,[]);
+});
+test('double click while edit preflight is slow cannot enqueue two revisions',async()=>{
+ const h=caller(async()=>{});let done,calls=0;const gate=new Promise(r=>done=r);h.ctx.state.editingOrderId='test';
+ h.ctx.fetchCurrentOrderAtomic=async()=>{calls++;await gate;return {id:'test',status:'accepted'};};h.ctx.orderRevisionMode=()=> 'full';h.ctx.setAcceptedOrderEditMode=()=>{};let sent=0;h.ctx.confirmAcceptedOrderEdit=async()=>{sent++;};
+ const first=h.run();await h.run();assert.equal(calls,1);done();await first;assert.equal(sent,1);assert.equal(h.ctx.state.confirmPageBusy,false);
+});
+test('late single-order response cannot regress status/version or advance collection cursor',()=>{
+ let cache=[];const ctx=vm.createContext({Date,Number,JSON,String,orders:()=>cache,cacheOrderProjection:v=>cache=v,liveVersions:{cc6_orders:'original'},rerenderForRemote(){}});
+ for(const n of ['stableOrderStatus','orderContentVersion'])vm.runInContext(app.split(/\r?\n/).find(l=>l.startsWith('function '+n+'(')),ctx);
+ for(const n of ['operationalStatusLevel','incomingOrderWins','applyAtomicOrder'])vm.runInContext(extract(n),ctx);
+ const apply=o=>{ctx.order=o;vm.runInContext("applyAtomicOrder(order,'later')",ctx);};
+ apply({id:'one',status:'dispatched',contentVersion:3,stateUpdatedAt:'2026-09-05T10:01:00Z'});
+ apply({id:'one',status:'accepted',contentVersion:2,stateUpdatedAt:'2026-09-05T10:00:00Z'});
+ assert.equal(cache[0].status,'dispatched');assert.equal(cache[0].contentVersion,3);assert.equal(ctx.liveVersions.cc6_orders,'original');
+});

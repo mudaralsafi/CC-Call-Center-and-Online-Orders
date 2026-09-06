@@ -1,3 +1,4 @@
+import { authAwareFetch, AuthenticationUnavailable } from "../_shared/auth-fetch.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -30,7 +31,7 @@ async function rest(path: string, init: RequestInit = {}) {
   headers.set("apikey", SERVICE_KEY);
   if (!SERVICE_KEY.startsWith("sb_secret_")) headers.set("Authorization", `Bearer ${SERVICE_KEY}`);
   if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  return fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers });
+  return authAwareFetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers });
 }
 async function userById(id: string) {
   const r = await rest(`cc_users?select=id,username,full_name,role,branch,active&id=eq.${encodeURIComponent(id)}&limit=1`);
@@ -82,7 +83,7 @@ Deno.serve(async (req) => {
     const rows = await r.json();
     if (!Array.isArray(rows) || !rows.length) return json({ error: "User could not be deleted" }, 500);
     return json({ ok: true, deleted: { id: target.id, username: target.username, role: target.role } });
-  } catch (err) {
+  } catch (err) { if (err instanceof AuthenticationUnavailable) return json({ error: err.message, code: "TEMPORARILY_UNAVAILABLE" }, 503);
     console.error(err);
     return json({ error: err instanceof Error ? err.message : String(err) }, 500);
   }

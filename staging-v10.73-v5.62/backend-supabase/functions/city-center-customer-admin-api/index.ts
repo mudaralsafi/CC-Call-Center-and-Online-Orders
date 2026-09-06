@@ -1,3 +1,4 @@
+import { authAwareFetch, AuthenticationUnavailable } from "../_shared/auth-fetch.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -56,7 +57,7 @@ async function rest(path: string, init: RequestInit = {}) {
   headers.set("apikey", SERVICE_KEY);
   if (!SERVICE_KEY.startsWith("sb_secret_")) headers.set("Authorization", `Bearer ${SERVICE_KEY}`);
   if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  return fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers });
+  return authAwareFetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers });
 }
 
 async function readRows(path: string) {
@@ -631,7 +632,7 @@ Deno.serve(async (req) => {
     }
 
     return json(req, { error: "Not found" }, 404);
-  } catch (error) {
+  } catch (error) { if (error instanceof AuthenticationUnavailable) return json(req, { error: error.message, code: "TEMPORARILY_UNAVAILABLE" }, 503);
     console.error(error);
     return json(req, { error: error instanceof Error ? error.message : String(error) }, 409);
   }

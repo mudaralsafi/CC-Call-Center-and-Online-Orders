@@ -221,17 +221,39 @@ async function apiPublic(){
  const r=await fetch(`${C.publicApi}/bootstrap`,{headers:{apikey:C.publishableKey}}); const body=await r.json().catch(()=>({})); if(!r.ok)throw new Error(body.error||'Could not load menu'); return body;
 }
 function tokenExp(token){try{return JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp||0}catch{return 0}}
+let sessionRefreshFlight=null;
 async function refreshSession(){
- if(!state.session?.refresh_token)return null;
- const r=await fetch(`${C.supabaseUrl}/auth/v1/token?grant_type=refresh_token`,{method:'POST',headers:{apikey:C.publishableKey,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:state.session.refresh_token})});
- const b=await r.json().catch(()=>({})); if(!r.ok){state.session=null;store.del('cc_session');return null} state.session={...state.session,...b};store.set('cc_session',state.session);return state.session;
+ const original=state.session,refreshToken=original?.refresh_token;
+ if(!refreshToken)return null;
+ if(sessionRefreshFlight?.token===refreshToken)return sessionRefreshFlight.promise;
+ const flight={token:refreshToken};
+ flight.promise=(async()=>{
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+  try{
+   const r=await fetch(`${C.supabaseUrl}/auth/v1/token?grant_type=refresh_token`,{method:'POST',signal:controller.signal,headers:{apikey:C.publishableKey,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:refreshToken})});
+   const b=await r.json();
+   if(state.session!==original)return null;
+   if(!r.ok){
+    if(r.status===400||r.status===401){state.session=null;store.del('cc_session');return null}
+    throw new Error('Authentication is temporarily unavailable. Please retry.');
+   }
+   if(!b.access_token||!b.refresh_token)throw new Error('Invalid authentication response. Please retry.');
+   state.session={...original,...b};store.set('cc_session',state.session);return state.session;
+  }finally{clearTimeout(timer);if(sessionRefreshFlight===flight)sessionRefreshFlight=null}
+ })();
+ sessionRefreshFlight=flight;return flight.promise;
 }
 async function accessToken(){if(!state.session?.access_token)return null;if(tokenExp(state.session.access_token)*1000<Date.now()+45000)await refreshSession();return state.session?.access_token||null}
 async function apiCustomer(action,body={}){
+ const owner=submissionScope();
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+ try{
  let token=await accessToken(); if(!token)throw new Error(t('loginToOrder'));
- let r=await fetch(`${C.customerApi}/${action}`,{method:'POST',headers:{apikey:C.publishableKey,Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify(body)});
- if(r.status===401&&state.session?.refresh_token){await refreshSession();token=state.session?.access_token;r=await fetch(`${C.customerApi}/${action}`,{method:'POST',headers:{apikey:C.publishableKey,Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify(body)})}
- const b=await r.json().catch(()=>({})); if(!r.ok)throw new Error(b.error||b.detail||'Request failed'); return b;
+ if(owner!==submissionScope())throw new Error('Session changed. Retry from the current account.');
+ let r=await fetch(`${C.customerApi}/${action}`,{method:'POST',signal:controller.signal,headers:{apikey:C.publishableKey,Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify(body)});
+ if(r.status===401&&state.session?.refresh_token){await refreshSession();if(owner!==submissionScope())throw new Error('Session changed. Retry from the current account.');token=state.session?.access_token;r=await fetch(`${C.customerApi}/${action}`,{method:'POST',signal:controller.signal,headers:{apikey:C.publishableKey,Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify(body)})}
+ const b=await r.json();if(owner!==submissionScope())throw new Error('Session changed. Retry from the current account.'); if(!r.ok){const e=new Error(b.error||b.detail||'Request failed');e.status=r.status;throw e} return b;
+ }finally{clearTimeout(timer)}
 }
 function normalizeIqPhone(raw){let d=String(raw||'').replace(/\D/g,'');if(d.startsWith('00964'))d=d.slice(2);if(d.startsWith('964'))return `+${d}`;if(d.startsWith('0'))d=d.slice(1);if(d.length===10&&d.startsWith('7'))return `+964${d}`;if(d.length===11&&d.startsWith('07'))return `+964${d.slice(1)}`;return `+964${d}`}
 function validEmail(value){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value||'').trim())}
@@ -437,8 +459,43 @@ function trackModal(order){const steps=order.serviceType==='pickup'?[['waiting',
 async function ensureOrderingContext(){if(!state.session){loginModal();return false}if(!state.profile)await loadProfile();if(!state.profile?.firstName||!state.profile?.lastName||!state.profile?.phone){profileModal();return false}if(state.service==='delivery'&&!state.selectedAddressId){serviceLocationModal();return false}if(state.service==='pickup'&&!state.selectedBranchId){branchModal();return false}return true}
 function orderItemsPayload(){return state.cart.map(x=>({sku:x.sku,qty:x.qty,optionIds:x.optionIds||[],note:x.note||''}))}
 async function refreshQuote(){if(!(await ensureOrderingContext()))return null;state.networkBusy=true;render();try{const b=await apiCustomer('quote',{serviceType:state.service,addressId:state.selectedAddressId,branchId:state.selectedBranchId,items:orderItemsPayload(),promoCode:state.promoCode,deliveryWhen:'now'});state.quote=b.quote;return b.quote}catch(e){toast(e.message,'error');state.quote=null;return null}finally{state.networkBusy=false;render()}}
-async function reviewOrder(){if(state.networkBusy)return;const q=await refreshQuote();if(q)checkoutModal()}
-async function placeOrder(){if(state.networkBusy)return;if(!(await ensureOrderingContext()))return;let q=state.quote||await refreshQuote();if(!q)return;state.networkBusy=true;try{const b=await apiCustomer('create-order',{platform:'web',clientRequestId:crypto.randomUUID(),serviceType:state.service,addressId:state.selectedAddressId,branchId:state.selectedBranchId,items:orderItemsPayload(),promoCode:state.promoCode,deliveryWhen:'now',generalNotes:''});toast(`${t('orderCreated')} #${b.order.orderNo}`,'success');state.cart=[];state.promoCode='';state.quote=null;saveCart();store.del('cc_promo');closeOverlay();await loadOrders();setHash('orders');setTimeout(async()=>{try{const x=await apiCustomer('track',{orderNo:b.order.orderNo});trackModal(x.order)}catch{}},250)}catch(e){toast(e.message,'error')}finally{state.networkBusy=false;render()}}
+async function reviewOrder(){if(state.networkBusy)return;if(submissionScope()&&await CustomerSubmission.peek(submissionScope())){await recoverCustomerSubmission();return}const q=await refreshQuote();if(q)checkoutModal()}
+function submissionScope(){return state.session?.user?.id ? C.customerApi+'|'+state.session.user.id : ''}
+async function recoverCustomerSubmission(){
+ const scope=submissionScope();if(!scope)return;
+ const saved=await CustomerSubmission.peek(scope);if(!saved||scope!==submissionScope())return;
+ const ar=state.lang==='ar';
+ showModal('<div class="modal-body"><h2>'+(ar?'يوجد إرسال محفوظ':'Saved order submission')+'</h2><p>'+(ar?'تحقق من الإرسال السابق قبل إنشاء طلب جديد؛ لن يتم تغيير محتوياته.':'Resolve the previous saved submission before creating another order. Its contents will not change.')+'</p><button class="btn btn-primary btn-block" data-action="confirm-order">'+(ar?'تحقق من الإرسال السابق':'Resolve saved submission')+'</button></div>');
+}
+async function placeOrder(){
+ if(state.networkBusy)return;state.networkBusy=true;
+ const scope=submissionScope();let envelope;
+ try{
+  if(!scope){loginModal();return}
+  envelope=await CustomerSubmission.peek(scope);
+  if(!envelope){
+   if(!(await ensureOrderingContext())||!state.cart.length)return;
+   const payload={platform:'web',clientRequestId:crypto.randomUUID(),serviceType:state.service,addressId:state.selectedAddressId,branchId:state.selectedBranchId,items:orderItemsPayload(),promoCode:state.promoCode,deliveryWhen:'now',generalNotes:''};
+   envelope=await CustomerSubmission.begin(scope,payload);
+  }
+  if(submissionScope()!==scope)return;
+  const b=envelope.response||await apiCustomer('create-order',envelope.payload);
+  if(!b?.order?.orderNo)throw new Error('Invalid order response; retry the saved submission.');
+  await CustomerSubmission.confirm(scope,envelope.payload.clientRequestId,b);
+  if(submissionScope()!==scope)return;
+  if(JSON.stringify(orderItemsPayload())===JSON.stringify(envelope.payload.items)){
+   state.cart=[];saveCart();state.promoCode='';store.del('cc_promo');
+  }
+  state.quote=null;
+  await CustomerSubmission.finish(scope,envelope.payload.clientRequestId);
+  toast(`${t('orderCreated')} #${b.order.orderNo}`,'success');closeOverlay();
+  await loadOrders();setHash('orders');
+ }catch(e){
+  if(!envelope)toast((state.lang==='ar'?'لم يتم حفظ الإرسال أو إرساله. مسودة الطلب لم تتغير. ':'Submission could not be saved; nothing was sent. Your draft is unchanged. ')+e.message,'error');
+  else if(e.status===422&&envelope){try{await CustomerSubmission.reject(scope,envelope.payload.clientRequestId);toast(e.message,'error')}catch{toast(state.lang==='ar'?'تعذر تحديث الإرسال المحفوظ؛ أعد التحقق.':'Could not update the saved submission; resolve it again.','error')}}
+  else toast((state.lang==='ar'?'لم نتأكد من نتيجة الإرسال. الإرسال محفوظ؛ أعد التحقق بنفس الطلب. ':'Submission is unconfirmed. Retry the same saved order. ')+e.message,'error');
+ }finally{state.networkBusy=false;render()}
+}
 
 function stopHeroAutoplay(){if(heroTimer){clearInterval(heroTimer);heroTimer=null}}
 function setHeroSlide(index,restart=false){
@@ -514,4 +571,6 @@ window.addEventListener('hashchange',()=>{state.view=(location.hash||'#home').sl
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopHeroAutoplay();else if(state.view==='home')startHeroAutoplay()});
 async function init(){state.loading=true;state.error='';render();try{state.bootstrap=await apiPublic();applyTheme();render();if(!state.activeCategory)state.activeCategory=state.bootstrap.categories?.[0]?.id||null;if(state.session)await loadProfile();if(state.profile)await loadOrders();await minimumSplash();state.loading=false;render();if(redirectSession&&(!state.profile?.firstName||!state.profile?.lastName||!state.profile?.phone))setTimeout(profileModal,50)}catch(e){console.error(e);await minimumSplash();state.loading=false;state.error=state.lang==='ar'?t('loadError'):(e.message||t('loadError'));render()}}
 init();
+window.addEventListener('online',()=>{recoverCustomerSubmission().catch(()=>{})});
+setTimeout(()=>{recoverCustomerSubmission().catch(()=>{})},2000);
 })();
