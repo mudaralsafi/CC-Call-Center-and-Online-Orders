@@ -28,7 +28,7 @@ function sorted(list){return list.slice().sort((a,b)=>new Date(b.createdAt)-new 
 function allOrders(){try{return typeof orders==='function'&&Array.isArray(orders())?orders():[]}catch(_){return[]}}
 function dashboardBranch(){try{return String(state?.dashboardBranchFilter||'')}catch(_){return''}}
 function dashboardOrders(){const branch=dashboardBranch();return allOrders().filter(o=>!branch||String(o.branch||'')===branch)}
-function byId(id){return allOrders().find(o=>String(o.id)===String(id))}
+function byId(id){return typeof findKnownOrder==='function'?findKnownOrder(id):allOrders().find(o=>String(o.id)===String(id))}
 function fmt(ts){if(!ts)return'—';try{return new Date(ts).toLocaleString(locale())}catch(_){return String(ts)}}
 function addressText(a){if(!a)return'—';return [direct('Baghdad','بغداد'),a.area,a.street,a.details].filter(Boolean).map(esc).join('، ')}
 function displayStatus(o){try{return typeof displayOrderStatus==='function'?displayOrderStatus(o):statusOf(o)}catch(_){return statusOf(o)}}
@@ -91,6 +91,7 @@ function makePendingClickable(){
 
 function renderStatusList(targetId,predicate,withActions){
  const root=document.getElementById(targetId);if(!root)return;
+ if(!withActions&&window.CCOrderReads&&typeof liveToken==='string'&&liveToken){window.CCOrderReads.mount(root,{kind:targetId==='deliveredOrders'?'delivered':'closed',branch:dashboardBranch()},(content,list)=>{content.innerHTML=list.length?list.map(o=>agentStatusRow(o,false)).join(''):`<div class="dashboard-empty-state"><b>${tr('noOrders')}</b></div>`;bindDetailClicks(content);if(typeof bindCopyPhoneButtons==='function')bindCopyPhoneButtons(content)});return}
  const list=sorted(dashboardOrders().filter(predicate));
  try{root.innerHTML=list.length?`<section class="agent-order-table"><div class="agent-order-table-head"><span>${lang()==='ar'?'الزبون / الطلب':'Customer / Order'}</span><span>${lang()==='ar'?'الهاتف / الفرع':'Phone / Branch'}</span><span>${lang()==='ar'?'وقت الطلب':'Order Time'}</span><span>${lang()==='ar'?'الإجمالي / المدة':'Total / Timing'}</span><span>${lang()==='ar'?'الحالة':'Status'}</span><span>${lang()==='ar'?'الإجراءات':'Actions'}</span></div>${list.map(o=>agentStatusRow(o,!!withActions)).join('')}</section>`:`<div class="dashboard-empty-state status-page-empty"><b>${lang()==='ar'?'لا توجد طلبات.':'There are no orders.'}</b></div>`;if(withActions&&typeof bindOrderActions==='function')bindOrderActions(root);bindDetailClicks(root);if(typeof bindCopyPhoneButtons==='function')bindCopyPhoneButtons(root)}catch(e){root.innerHTML=`<div class="dashboard-empty-state status-page-empty"><b>${lang()==='ar'?'لا توجد طلبات.':'There are no orders.'}</b></div>`;console.error(e)}
 }

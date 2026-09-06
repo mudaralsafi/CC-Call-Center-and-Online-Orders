@@ -70,8 +70,9 @@ final class AppState {
                 String current=versions.optString(key,"");
                 // A full reconcile can overlap a successful user action on another worker. Never
                 // let an older bootstrap response roll that newer confirmed version backwards.
-                if(!current.isEmpty()&&!candidate.isEmpty()&&olderVersion(candidate,current))continue;
+                if(!"cc6_orders".equals(key)&&!current.isEmpty()&&!candidate.isEmpty()&&olderVersion(candidate,current))continue;
                 Object value=preserveAreaAssignments(key,s.opt(key)); Object old=state.opt(key);
+                if("cc6_orders".equals(key)){value=mergeOrderProjection(value,candidate);candidate=OrderVersionMerge.preserveCollectionVersion(current,candidate);}
                 if (!stable(old).equals(stable(value))) changed.add(key);
                 try { state.put(key, deep(value)); invalidateKey(key); } catch(Exception ignored){}
                 if (!candidate.isEmpty()) try { versions.put(key, candidate); } catch(Exception ignored){}
@@ -91,8 +92,9 @@ final class AppState {
             String key=r.optString("key",""); if(key.isEmpty())continue;
             String updated=r.optString("updated_at","");
             String current=versions.optString(key,"");
-            if(!current.isEmpty()&&!updated.isEmpty()&&olderVersion(updated,current))continue;
+            if(!"cc6_orders".equals(key)&&!current.isEmpty()&&!updated.isEmpty()&&olderVersion(updated,current))continue;
             Object value=preserveAreaAssignments(key,r.opt("value")); Object old=state.opt(key);
+            if("cc6_orders".equals(key)){value=mergeOrderProjection(value,updated);updated=OrderVersionMerge.preserveCollectionVersion(current,updated);}
             if(updated.equals(current)&&stable(old).equals(stable(value)))continue;
             if(!stable(old).equals(stable(value))) changed.add(key);
             try { state.put(key, deep(value)); versions.put(key, updated); invalidateKey(key); } catch(Exception ignored){}
@@ -189,22 +191,43 @@ final class AppState {
         for(int i=0;i<arr.length();i++){
             JSONObject o=arr.optJSONObject(i); if(o==null)continue;
             if(String.valueOf(o.opt("id")).equals(String.valueOf(updated.opt("id")))){
-                boolean replace=OrderVersionMerge.shouldReplaceOrder(
-                    o.optString("stateUpdatedAt",""),updated.optString("stateUpdatedAt","")
-                );
+                boolean replace=incomingOrderWins(o,updated);
                 next.put(OrderModel.deepCopy(replace?updated:o));found=true;
             }else next.put(OrderModel.deepCopy(o));
         }
         if(!found)next.put(OrderModel.deepCopy(updated));
         try {
             state.put("cc6_orders",next);
-            String mergedVersion=OrderVersionMerge.preserveCollectionVersion(
-                versions.optString("cc6_orders",""),updatedAt
-            );
-            if(!mergedVersion.isEmpty())versions.put("cc6_orders",mergedVersion);
+            // A single order is not a collection checkpoint.
             invalidateKey("cc6_orders");
         } catch(Exception ignored) { }
         optimisticOrders.remove(id); optimisticTargets.remove(id); ordersByBranchCache.clear();
+    }
+
+    private static boolean incomingOrderWins(JSONObject current,JSONObject incoming) {
+        if(current==null)return true;
+        if(incoming.optInt("contentVersion",1)<current.optInt("contentVersion",1))return false;
+        if(!OrderVersionMerge.shouldReplaceOrder(current.optString("stateUpdatedAt",""),incoming.optString("stateUpdatedAt","")))return false;
+        return statusLevel(incoming.optString("status"))>=statusLevel(current.optString("status"));
+    }
+    private static int statusLevel(String status) {
+        String s=OrderModel.normalizeStatus(status);
+        if("waiting".equals(s))return 0;if("accepted".equals(s))return 1;if("dispatched".equals(s))return 2;
+        return 3;
+    }
+    private JSONArray mergeOrderProjection(Object value,String snapshotAt) {
+        if(!(value instanceof JSONArray))throw new IllegalArgumentException("Invalid order projection");
+        JSONArray incoming=(JSONArray)value,previous=state.optJSONArray("cc6_orders"),merged=new JSONArray();
+        Map<String,JSONObject> old=new LinkedHashMap<>();
+        if(previous!=null)for(int i=0;i<previous.length();i++){JSONObject o=previous.optJSONObject(i);if(o!=null)old.put(o.optString("id"),o);}
+        for(int i=0;i<incoming.length();i++){
+            JSONObject o=incoming.optJSONObject(i);if(o==null)throw new IllegalArgumentException("Invalid order row");
+            JSONObject prior=old.remove(o.optString("id"));merged.put(incomingOrderWins(prior,o)?o:prior);
+        }
+        // A snapshot started before a successful direct create must not erase it.
+        long cutoff=OrderModel.parseMs(snapshotAt);
+        for(JSONObject o:old.values())if(OrderModel.parseMs(o.optString("stateUpdatedAt"))>cutoff)merged.put(o);
+        return merged;
     }
 
     synchronized OrderModel beginOptimisticTransition(String orderId, String expectedStatus, String newStatus) {

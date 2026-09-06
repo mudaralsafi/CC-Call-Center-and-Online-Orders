@@ -1,5 +1,6 @@
 const fs=require('fs');
-const read=file=>fs.readFileSync(file,'utf8');
+const path=require('path');
+const read=file=>fs.readFileSync(path.join(__dirname,file),'utf8');
 const requireText=(source,text,label)=>{if(!source.includes(text))throw new Error(`Missing ${label}: ${text}`)};
 
 const model=read('app/src/main/java/com/citycentercallcenter/OrderModel.java');
@@ -8,10 +9,12 @@ const diff=read('app/src/main/java/com/citycentercallcenter/RevisionDiff.java');
 const activity=read('app/src/main/java/com/citycentercallcenter/MainActivity.java');
 const gradle=read('app/build.gradle.kts');
 const api=read('app/src/main/java/com/citycentercallcenter/ApiClient.java');
+const repository=read('app/src/main/java/com/citycentercallcenter/NativeRepository.java');
+requireText(repository,'historyRequestGeneration.incrementAndGet();historyWorker.shutdownNow();','history worker teardown fences callbacks and releases its thread');
 
-requireText(gradle,'versionCode = 97','Android version code');
+requireText(gradle,'versionCode = 99','Android version code');
 requireText(gradle,'applicationId = "com.citycentercallcenter.staging"','staging application ID');
-requireText(gradle,'versionName = "5.62-repeatable-modifiers-staging"','Android version name');
+requireText(gradle,'versionName = "5.64-history-reliability-staging"','Android version name');
 requireText(api,'https://crtaidddnnybksaupidx.supabase.co/functions/v1','staging backend routing');
 requireText(model,'final int quantity','modifier quantity model');
 requireText(model,'x.optInt("quantity",x.optInt("qty",1))','legacy quantity fallback');

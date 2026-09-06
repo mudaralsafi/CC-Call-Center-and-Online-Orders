@@ -146,6 +146,10 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     private long lastUiConfigKickMs;
     private long alarmRenderGeneration;
     private long historyRenderGeneration;
+    private JSONObject historyCursor;
+    private final ArrayList<JSONObject> historyPrevious=new ArrayList<>();
+    private String historyFilterKey="";
+    private boolean historyLoading;
     private long lastDiagnosticsRenderMs;
     private final Map<String,View> availabilityRowViews=new HashMap<>();
     private final Map<String,FrameLayout> availabilityToggleViews=new HashMap<>();
@@ -174,7 +178,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         main.removeCallbacksAndMessages(null);repo.removeListener(this);alarm.release();printer.unbind(this);printerWorker.shutdownNow();super.onDestroy();
     }
 
-    @Override protected void onStart(){super.onStart();if(repo!=null&&repo.hasSession())main.post(()->{scheduleAlarmAfterVisibleFrame();checkActionAlerts();});}
+    @Override protected void onStart(){super.onStart();if(repo!=null&&repo.hasSession())main.post(()->{scheduleAlarmAfterVisibleFrame();checkActionAlerts();if(repo.needsPrintReview())showPrintReview();});}
     @Override protected void onStop(){if(alarm!=null){alarm.setActive(false);alarm.setAttentionActive(false);}super.onStop();}
 
     private void requestNotificationPermissionIfNeeded(){
@@ -672,7 +676,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     }
     private void changeDelay(int add,boolean reset){
         if(optimisticBranchDelay!=null)return;JSONObject st=visibleBranchSettings();int current=Math.max(0,st.optInt("delayMinutes",0));final int next=reset?0:Math.min(180,current+add);optimisticBranchDelay=Integer.valueOf(next);renderVisibleBranchStatus();
-        repo.updateBranchDelay(branch(),next,(ok,error)->{optimisticBranchDelay=null;if(!ok)feedbackError(error);else feedbackSuccess(next>0?(lang.isArabic()?"تم ضبط الوقت الإضافي على +"+next+" دقيقة":"Extra ETA set to +"+next+" min"):lang.t("Extra time cancelled","تم إلغاء الوقت الإضافي"));renderVisibleBranchStatus();});
+        repo.adjustBranchDelay(branch(),add,reset,(ok,error)->{optimisticBranchDelay=null;if(!ok)feedbackError(error);else feedbackSuccess(lang.t("ETA adjustment saved","تم حفظ تعديل الوقت الإضافي"));renderVisibleBranchStatus();});
     }
 
     private void showAvailability(){
@@ -1035,9 +1039,10 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     }
 
     private void showHistory(){
+        historyLoading=false;historyCursor=null;historyPrevious.clear();historyFilterKey="";
         toolbarTitle.setText(ct("nav.history","Order History","سجل الطلبات"));
         LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setPadding(Ui.dp(this,Ui.SCREEN_PAD_H_DP),Ui.dp(this,Ui.SCREEN_PAD_TOP_DP),Ui.dp(this,Ui.SCREEN_PAD_H_DP),0);page.setLayoutDirection(lang.direction());page.setBackgroundColor(Ui.screenBg("history"));content.addView(page,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
-        historySearch=input(lang.t("Search order, customer or phone","ابحث برقم الطلب أو الزبون أو الهاتف"),false);historySearch.setText(historyQuery);if(Ui.SHOW_HISTORY_SEARCH)page.addView(historySearch,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.HISTORY_SEARCH_HEIGHT_DP)));
+        historySearch=input(lang.t("Search order, customer or phone","ابحث برقم الطلب أو الزبون أو الهاتف"),false);historySearch.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(100)});historySearch.setText(historyQuery);if(Ui.SHOW_HISTORY_SEARCH)page.addView(historySearch,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.HISTORY_SEARCH_HEIGHT_DP)));
         historySearch.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){historyQuery=s.toString();if(screen==Screen.HISTORY){main.removeCallbacks(historyRefreshRunnable);main.postDelayed(historyRefreshRunnable,140L);}}public void afterTextChanged(Editable e){}});
         LinearLayout dateRow=new LinearLayout(this);dateRow.setGravity(Gravity.CENTER_VERTICAL);dateRow.setLayoutDirection(lang.direction());LinearLayout.LayoutParams drp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.HISTORY_DATE_HEIGHT_DP));drp.topMargin=Ui.dp(this,6);if(Ui.SHOW_HISTORY_DATE_FILTER)page.addView(dateRow,drp);
         historyDateButton=Ui.outlineButton(this,historyDateLabel());dateRow.addView(historyDateButton,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1));
@@ -1057,11 +1062,29 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     private void renderHistoryTabs(){if(historyDelivered==null)return;boolean d="delivered".equals(historyKind),c="cancelled".equals(historyKind),f="failed".equals(historyKind);historyDelivered.setTextColor(d?Ui.TAB_ACTIVE_TEXT:Ui.TAB_INACTIVE_TEXT);historyDelivered.setBackground(Ui.roundRect(d?Ui.TAB_ACTIVE_BG:Color.TRANSPARENT,Ui.BUTTON_RADIUS,this));historyCancelled.setTextColor(c?Ui.TAB_ACTIVE_TEXT:Ui.TAB_INACTIVE_TEXT);historyCancelled.setBackground(Ui.roundRect(c?Ui.TAB_ACTIVE_BG:Color.TRANSPARENT,Ui.BUTTON_RADIUS,this));historyFailed.setTextColor(f?Ui.TAB_ACTIVE_TEXT:Ui.TAB_INACTIVE_TEXT);historyFailed.setBackground(Ui.roundRect(f?Ui.TAB_ACTIVE_BG:Color.TRANSPARENT,Ui.BUTTON_RADIUS,this));}
     private void renderHistoryItems(){
         if(screen!=Screen.HISTORY||historyList==null)return;
+        String filter=branch()+"|"+historyKind+"|"+historyQuery+"|"+historyDateKey;
+        if(!filter.equals(historyFilterKey)){historyFilterKey=filter;historyCursor=null;historyPrevious.clear();historyLoading=false;}
+        if(historyLoading)return;
         final long generation=++historyRenderGeneration;
-        historyList.removeAllViews();List<OrderModel> source=repo.state().history(branch(),historyKind,historyQuery);ArrayList<OrderModel> rows=new ArrayList<>();for(OrderModel o:source)if(matchesHistoryDate(o))rows.add(o);
-        if(rows.isEmpty()){TextView empty=Ui.text(this,lang.t("No orders found","لا توجد طلبات"),14,Ui.MUTED,true);empty.setGravity(Gravity.CENTER);historyList.addView(empty,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,96)));return;}
-        int limit=Math.min(80,rows.size());int first=Math.min(18,limit);for(int i=0;i<first;i++)addHistoryCard(rows.get(i));
-        if(first<limit)main.post(()->appendHistoryBatch(rows,first,limit,generation));
+        historyLoading=true;historyList.removeAllViews();historyList.addView(Ui.text(this,lang.t("Loading history…","جارٍ تحميل السجل…"),14,Ui.MUTED,true));
+        repo.loadHistory(historyKind,historyQuery.trim(),historyDateKey,historyCursor,(ok,data,next)->{
+            if(generation!=historyRenderGeneration)return;historyLoading=false;
+            if(screen!=Screen.HISTORY||historyList==null)return;
+            historyList.removeAllViews();
+            if(!ok){historyList.addView(Ui.text(this,lang.t("Could not load history. Your active orders are unaffected.","تعذر تحميل السجل. الطلبات النشطة لم تتأثر."),14,Ui.MUTED,true));
+                TextView retry=Ui.outlineButton(this,lang.t("Retry","إعادة المحاولة"));historyList.addView(retry);retry.setOnClickListener(v->renderHistoryItems());return;}
+            LinearLayout navigation=new LinearLayout(this);navigation.setOrientation(LinearLayout.HORIZONTAL);
+            TextView previous=Ui.outlineButton(this,lang.t("Previous","السابق")),more=Ui.outlineButton(this,lang.t("Next","التالي")),refresh=Ui.outlineButton(this,lang.t("Refresh","تحديث"));
+            navigation.addView(previous,new LinearLayout.LayoutParams(0,Ui.dp(this,48),1));navigation.addView(refresh,new LinearLayout.LayoutParams(0,Ui.dp(this,48),1));navigation.addView(more,new LinearLayout.LayoutParams(0,Ui.dp(this,48),1));historyList.addView(navigation);
+            previous.setEnabled(!historyPrevious.isEmpty());more.setEnabled(next!=null);
+            previous.setOnClickListener(v->{historyCursor=historyPrevious.remove(historyPrevious.size()-1);renderHistoryItems();});
+            more.setOnClickListener(v->{historyPrevious.add(historyCursor);historyCursor=next;renderHistoryItems();});
+            refresh.setOnClickListener(v->{historyCursor=null;historyPrevious.clear();renderHistoryItems();});
+            if(data.length()==0)historyList.addView(Ui.text(this,lang.t("No orders found","لا توجد طلبات"),14,Ui.MUTED,true));
+            ArrayList<OrderModel> rows=new ArrayList<>();for(int i=0;i<data.length();i++){JSONObject row=data.optJSONObject(i);if(row!=null)rows.add(new OrderModel(row));}
+            int first=Math.min(18,rows.size());for(int i=0;i<first;i++)addHistoryCard(rows.get(i));
+            if(first<rows.size())main.post(()->appendHistoryBatch(rows,first,rows.size(),generation));
+        });
     }
     private void appendHistoryBatch(List<OrderModel> rows,int start,int limit,long generation){
         if(screen!=Screen.HISTORY||historyList==null||generation!=historyRenderGeneration)return;
@@ -1151,16 +1174,11 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     }
 
     private void printOrder(OrderModel input,ReceiptRenderer.PrintContext context){
-        if(input==null)return;OrderModel latest=currentOrder(input.id);final OrderModel order=latest==null?input:latest;final ReceiptRenderer.PrintContext printContext=context==null?ReceiptRenderer.PrintContext.INITIAL:context;
-        if(printContext==ReceiptRenderer.PrintContext.MANUAL&&order.hasPendingBranchEvent()){feedbackError(order.hasPendingRevision()?lang.t("Approve or reject the pending modification before printing.","اعتمد التعديل المعلق أو ارفضه قبل الطباعة."):lang.t("Acknowledge the pending note before printing.","أكد الاطلاع على الملاحظة قبل الطباعة."));checkActionAlerts();return;}
-        if(!printer.isReady()){feedbackError(lang.isArabic()?printerStatusLabel():lang.t("Printer: ","الطابعة: ")+printer.statusMessage());return;}
-        final String ledgerKey=(order.branch==null?"":order.branch.trim())+"|"+(order.id==null||order.id.trim().isEmpty()?order.orderNo:order.id);
-        if(!printJobsInFlight.add(ledgerKey)){feedback(lang.t("This order is already printing.","هذا الطلب قيد الطباعة الآن."));return;}
-        feedback(lang.t("Printing…","جارٍ الطباعة…"));printerWorker.execute(()->{
-            ReceiptRenderer.ReceiptDocument receipt=null;String failure=null;int recordedCopy=0;
-            try{int copyNumber=secure.successfulPrintCount(ledgerKey)+1;receipt=receiptRenderer.renderDocument(order,printContext,copyNumber);printer.printDocument(receipt);recordedCopy=secure.rememberSuccessfulPrint(ledgerKey);}
-            catch(Exception e){failure=e.getMessage()==null?printer.statusMessage():e.getMessage();}
-            finally{if(receipt!=null)receipt.close();final String error=failure;final int successfulCopy=recordedCopy;main.post(()->{printJobsInFlight.remove(ledgerKey);if(error!=null)feedbackError(uiMessage(error));else if(successfulCopy>1)feedbackSuccess(lang.isArabic()?"تمت إعادة طباعة الإيصال رقم "+successfulCopy:"Receipt reprint #"+successfulCopy+" printed");else feedbackSuccess(lang.t("Printed","تمت الطباعة"));});}
+        if(input==null)return;
+        if(!printJobsInFlight.add(input.id)){feedback(lang.t("Print request is already sending","طلب الطباعة قيد الإرسال"));return;}
+        repo.requestManualPrint(input.id,(ok,error)->{
+            printJobsInFlight.remove(input.id);
+            if(!ok)feedbackError(uiMessage(error));else feedbackSuccess(lang.t("Receipt queued; completion will be recorded by the printer","تمت إضافة الإيصال للطباعة؛ سيتم تسجيل النتيجة بعد اكتمال الطباعة"));
         });
     }
 
@@ -1281,10 +1299,34 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         TextView test=Ui.primaryButton(this,lang.t("TEST PRINTER","اختبار الطابعة"));LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.PRINTER_TEST_BUTTON_HEIGHT_DP));tp.topMargin=Ui.dp(this,18);page.addView(test,tp);
         printerTestResult=Ui.text(this,"",14,Ui.MUTED,true);printerTestResult.setGravity(Gravity.CENTER);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);rp.topMargin=Ui.dp(this,12);page.addView(printerTestResult,rp);
         test.setOnClickListener(v->runPrinterTest());
+        TextView review=Ui.secondaryButton(this,lang.t("Review unconfirmed receipts","مراجعة الإيصالات غير المؤكدة"));
+        page.addView(review,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,56)));
+        review.setOnClickListener(v->showPrintReview());
     }
 
     private String printerStatusLabel(){String s=printer.statusMessage();if(!lang.isArabic())return s;if("Ready".equals(s))return "جاهزة";if(s.contains("initializing"))return "جارٍ تهيئة الطابعة";if(s.contains("out of paper"))return "نفد ورق الطابعة";if(s.contains("overheating"))return "حرارة الطابعة مرتفعة";if(s.contains("cover is open"))return "غطاء الطابعة مفتوح";if(s.contains("not available")||s.contains("does not exist"))return "الطابعة المدمجة غير متوفرة";if(s.contains("hardware"))return "خلل في الطابعة";if(s.contains("service error"))return "خطأ في خدمة الطابعة";return "حالة الطابعة غير معروفة";}
 
+    private boolean printReviewOpen;
+    private void showPrintReview(){
+        if(printReviewOpen||isFinishing())return;printReviewOpen=true;
+        repo.reviewPrintJobs("",0,"",(ok,error,jobs)->{
+            if(isFinishing()){printReviewOpen=false;return;}
+            if(!ok){printReviewOpen=false;feedbackError(uiMessage(error));return;}
+            if(jobs.length()==0){printReviewOpen=false;feedbackSuccess(lang.t("No receipts need review","لا توجد إيصالات تحتاج مراجعة"));return;}
+            JSONObject job=jobs.optJSONObject(0);if(job==null){printReviewOpen=false;return;}
+            new AlertDialog.Builder(this).setTitle(lang.t("Check receipt #","تحقق من إيصال #")+job.optString("orderId"))
+                .setMessage(lang.t("Printing could not be confirmed. Inspect the actual paper. Choose printed only if the COMPLETE receipt is present. Otherwise request one new copy; duplicates are possible.","لم يتم تأكيد الطباعة. افحص الورق فعلياً. اختر تمت الطباعة فقط إذا كان الإيصال كاملاً. وإلا اطلب نسخة جديدة؛ قد توجد نسخة مكررة."))
+                .setNegativeButton(lang.t("Later","لاحقاً"),null)
+                .setNeutralButton(lang.t("Print another copy","طباعة نسخة أخرى"),(d,w)->resolvePrintReview(job,"retry"))
+                .setPositiveButton(lang.t("Complete receipt is present","الإيصال الكامل موجود"),(d,w)->resolvePrintReview(job,"printed"))
+                .setOnDismissListener(d->printReviewOpen=false).show();
+        });
+    }
+    private void resolvePrintReview(JSONObject job,String decision){
+        repo.reviewPrintJobs(job.optString("jobId"),job.optInt("attempts"),decision,(ok,error,ignored)->{
+            if(!ok)feedbackError(uiMessage(error));else{feedbackSuccess(lang.t("Review recorded","تم حفظ المراجعة"));showPrintReview();}
+        });
+    }
     private void confirmLogout(){new AlertDialog.Builder(this).setTitle(lang.t("Sign out?","تسجيل الخروج؟")).setMessage(lang.t("This stops order receiving on this branch terminal until someone signs in again.","سيؤدي ذلك إلى إيقاف استقبال الطلبات على جهاز الفرع حتى يتم تسجيل الدخول مرة أخرى.")).setNegativeButton(lang.t("Keep Receiving","استمرار الاستقبال"),null).setPositiveButton(lang.t("Sign Out","خروج"),(d,w)->{alarm.setActive(false);alarm.setAttentionActive(false);if(orderNoticeDialog!=null){orderNoticeDialog.setOnDismissListener(null);orderNoticeDialog.dismiss();orderNoticeDialog=null;}app.stopOrderReceiver();repo.logout((ok,error)->showLogin(null));}).show();}
 
     @Override public void onBackPressed(){
@@ -1465,7 +1507,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         if(latest==null||!noticeStillPending(latest,orderNoticeType)||!orderNoticeKey.equals(latestKey)){if(alarm!=null)alarm.setAttentionActive(false);dialog.dismiss();}
     }
 
-    @Override public void onStateChanged(Set<String> keys){markDirtyScreens(keys);renderRelevant(keys);dirtyScreens.remove(screen);if(keys==null||keys.contains("cc6_orders")){reconcileOpenOrderNotice();checkActionAlerts();}}
+    @Override public void onStateChanged(Set<String> keys){if(keys!=null&&keys.contains("print_review")&&repo.needsPrintReview())showPrintReview();markDirtyScreens(keys);renderRelevant(keys);dirtyScreens.remove(screen);if(keys==null||keys.contains("cc6_orders")){reconcileOpenOrderNotice();checkActionAlerts();}}
     @Override public void onConnectionChanged(boolean online,String message){
         if(online)serverSyncConfirmed=true;
         boolean changed=!hasConnectionState||lastConnectionOnline!=online;

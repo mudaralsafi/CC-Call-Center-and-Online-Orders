@@ -46,10 +46,29 @@ final class ApiClient {
     Result extendSession(String token) throws Exception { return request(SESSION_PERSIST, "POST", token, new JSONObject()); }
     Result logout(String token) throws Exception { return request(LIVE + "/logout", "POST", token, new JSONObject()); }
     Result uiConfig() throws Exception { return request(UI_CONFIG, "GET", null, null); }
-    Result bootstrap(String token) throws Exception { return request(LIVE_SYNC + "/bootstrap", "GET", token, null); }
-    Result changes(String token, String cursor) throws Exception {
+    private String checkpointToken = "", ordersCheckpoint = "";
+    synchronized Result bootstrap(String token) throws Exception {
+        Result result=request(LIVE_SYNC + "/bootstrap?ordersScope=working-v1", "GET", token, null);
+        if(result.ok()&&(result.body.optJSONObject("state")==null||result.body.optJSONObject("versions")==null))throw new IllegalStateException("Invalid bootstrap response");
+        return result;
+    }
+    synchronized Result changes(String token, String cursor) throws Exception {
         String c = cursor == null ? "" : cursor;
-        return request(LIVE_SYNC + "/changes?since=" + URLEncoder.encode(c, "UTF-8"), "GET", token, null);
+        String checkpoint=token.equals(checkpointToken)?ordersCheckpoint:"";
+        Result result=request(LIVE_SYNC + "/changes?ordersScope=working-v1&since=" + URLEncoder.encode(c, "UTF-8") + "&ordersCheckpoint=" + URLEncoder.encode(checkpoint,"UTF-8"), "GET", token, null);
+        if(result.ok()&&result.body.optJSONArray("rows")==null)throw new IllegalStateException("Invalid synchronization response");
+        return result;
+    }
+    synchronized void acknowledgeOrdersCheckpoint(String token,Result result) {
+        if(result.ok()){checkpointToken=token;ordersCheckpoint=result.body.optString("ordersCheckpoint","");}
+    }
+
+    Result orderHistory(String token,String kind,String query,String date,JSONObject cursor) throws Exception {
+        String url=LIVE_SYNC+"/order-history?kind="+URLEncoder.encode(kind,"UTF-8")+"&query="+URLEncoder.encode(query,"UTF-8")+"&date="+URLEncoder.encode(date,"UTF-8");
+        if(cursor!=null)url+="&cursor="+URLEncoder.encode(cursor.toString(),"UTF-8");
+        Result result=request(url,"GET",token,null);
+        if(result.ok()&&result.body.optJSONArray("rows")==null)throw new IllegalStateException("Invalid history response");
+        return result;
     }
 
     Result updateState(String token, String key, JSONObject value, String expectedUpdatedAt) throws Exception {
@@ -159,14 +178,24 @@ final class ApiClient {
         return request(ORDER + "/claim-print-jobs", "POST", token, b);
     }
 
-    Result completePrintJob(String token, String branch, String deviceId, String jobId, boolean success, String error) throws Exception {
+    Result completePrintJob(String token, String branch, String deviceId, String jobId, int attempt, boolean success, String error) throws Exception {
         JSONObject b = new JSONObject();
         b.put("branch", branch);
         b.put("deviceId", deviceId);
         b.put("jobId", jobId);
         b.put("success", success);
+        b.put("attempt", attempt);
+        b.put("outcome",success?"printed":error!=null&&error.startsWith("PRINT_RESULT_UNKNOWN")?"uncertain":"retry");
         if (!success) b.put("error", error == null || error.trim().isEmpty() ? "Print failed" : error.trim());
-        return request(ORDER + "/complete-print-job", "POST", token, b);
+        return request(ORDER + "/complete-print-job-v2", "POST", token, b);
+    }
+
+    Result durableBranchCommand(String token,boolean manual,JSONObject payload) throws Exception {
+        return request(manual?ORDER+"/request-manual-print":BRANCH,"POST",token,payload);
+    }
+    Result reviewPrintJob(String token,String branch,String id,int attempt,String decision) throws Exception {
+        JSONObject b=new JSONObject();b.put("branch",branch);b.put("jobId",id);b.put("attempt",attempt);b.put("decision",decision);
+        return request(ORDER+"/review-print-job","POST",token,b);
     }
 
     private Result request(String url, String method, String token, JSONObject body) throws Exception {

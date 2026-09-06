@@ -1,0 +1,134 @@
+// Actual handlers/client functions with synthetic boundaries. No network access.
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const {stripTypeScriptTypes}=require('node:module'),{webcrypto}=require('node:crypto');
+const root=path.resolve(__dirname,'../../staging-v10.73-v5.62');
+const read=p=>fs.readFileSync(path.join(root,p),'utf8').replace(/\r\n/g,'\n');
+const auth=read('backend-supabase/functions/_shared/auth-fetch.ts').replace(/^export /gm,'');
+function edge(name,fetch){
+ const ctx=vm.createContext({Deno:{env:{get:k=>k==='SUPABASE_URL'?'https://synthetic.invalid':k==='SUPABASE_SERVICE_ROLE_KEY'?'synthetic':undefined},serve:h=>ctx.handler=h},fetch,Request,Response,Headers,URL,crypto:webcrypto,TextEncoder,TextDecoder,Uint8Array,AbortController,setTimeout,clearTimeout,atob,btoa,console:{error(){}}});
+ const source=read('backend-supabase/functions/'+name+'/index.ts').replace(/^import[^\n]*\n/gm,'');
+ vm.runInContext(stripTypeScriptTypes(auth+'\n'+source,{mode:'transform'}),ctx);return ctx;
+}
+const names=['live-api','live-api-v3','branch-ops-api','customer-admin-api','device-health-api','self-password','modifier-admin-api','call-companion-api','user-delete','legacy-app-api','session-persistence','android-ui-config'];
+for(const name of names)test(name+': failed identity reads never become a logout',async()=>{
+ for(const mode of ['503','network','malformed','nullrow','emptyrow']){
+  const h=edge('city-center-'+name,async()=>{if(mode==='network')throw new Error('offline');return mode==='503'?Response.json({error:'outage'},{status:503}):Response.json(mode==='nullrow'?[null]:mode==='emptyrow'?[{}]:{invalid:true});});
+  const response=await h.handler(new Request('https://synthetic.invalid/noop',{method:'POST',headers:{Authorization:'Bearer synthetic',Origin:'https://city-center-call-center-staging.netlify.app/','Content-Type':'application/json'},body:'{}'}));
+  assert.equal(response.status,503,name+' '+mode+' '+await response.text());
+ }
+});
+test('core genuine missing session still rejects access',async()=>{
+ const h=edge('city-center-live-api',async()=>Response.json([]));
+ const r=await h.handler(new Request('https://synthetic.invalid/bootstrap',{headers:{Authorization:'Bearer synthetic'}}));assert.equal(r.status,401);
+});
+test('visible late commit is returned even with timestamp before cursor',async()=>{
+ let fingerprint='before',snapshots=0;
+ const h=edge('city-center-live-api',async url=>{
+  assert.equal(new URL(url).origin,'https://synthetic.invalid');
+  if(url.includes('cc_live_state?'))return Response.json([]);
+  if(url.includes('cc_order_sync_checkpoint'))return Response.json(fingerprint);
+  if(url.includes('cc_order_projection_state')){snapshots++;return Response.json({key:'cc6_orders',value:[{id:'late'}],updated_at:'2026-01-01T00:00:00Z'});}
+  throw new Error('Unexpected boundary');
+ });
+ h.session={role:'Call Center Agent'};
+ let rows=await vm.runInContext("getStateRows(session,'2026-09-01','2026-09-05','before')",h);assert.equal(rows.length,0);
+ fingerprint='after';rows=await vm.runInContext("getStateRows(session,'2026-09-01','2026-09-05','before')",h);
+ assert.equal(rows[0].value[0].id,'late');assert.equal(rows.ordersCheckpoint,'after');assert.equal(snapshots,1);
+});
+function extract(src,name){
+ const m=src.match(new RegExp('^(?:async )?function '+name+'\\([^]*?$', 'm'));assert(m,name);
+ if(m[0].endsWith('}'))return m[0];
+ return src.slice(m.index).match(/^[^]*?^}/m)[0];
+}
+const web=read('web/editable-source/app.js');
+test('sync serializes bootstrap and polling; a queued old-account read never runs',async()=>{
+ let release,calls=[];
+ const h=vm.createContext({Promise,liveToken:'a',task:async token=>{calls.push(token);await new Promise(r=>release=r);return true}});
+ vm.runInContext('let liveSyncTail=Promise.resolve();'+extract(web,'serializeLiveSync'),h);
+ const a=vm.runInContext('serializeLiveSync(task)',h);await new Promise(r=>setImmediate(r));
+ const b=vm.runInContext('serializeLiveSync(task)',h);h.liveToken='b';release();
+ assert.equal(await a,true);assert.equal(await b,false);assert.deepEqual(calls,['a']);
+});
+test('late old-session bootstrap cannot replace new account or checkpoint',async()=>{
+ let release;const h=vm.createContext({Promise,Date,liveToken:'a',setLiveChip(){},coreFetch:()=>new Promise(r=>release=r)});
+ vm.runInContext('let liveSyncTail=Promise.resolve();'+extract(web,'serializeLiveSync')+'\n'+extract(web,'liveBootstrap'),h);
+ const request=vm.runInContext('liveBootstrap()',h);await new Promise(r=>setImmediate(r));
+ h.liveToken='b';release({r:{ok:true},body:{user:{id:'old'},state:{}}});assert.equal(await request,false);
+});
+test('old-session 401 cannot log out a new account',async()=>{
+ let release,logouts=0;const h=vm.createContext({AbortController,setTimeout,clearTimeout,liveToken:'a',fetch:()=>new Promise(r=>release=r),showLoggedOut(){logouts++},setLiveChip(){}});
+ vm.runInContext(extract(web,'apiFetch'),h);const request=vm.runInContext("apiFetch('https://synthetic.invalid','bootstrap')",h);
+ h.liveToken='b';release(Response.json({error:'expired'},{status:401}));await request;assert.equal(logouts,0);
+});
+test('staff request timeout includes stalled response body',async()=>{
+ const h=vm.createContext({AbortController,setTimeout,clearTimeout,liveToken:'a',fetch:async(u,o)=>({status:200,json:()=>new Promise((resolve,reject)=>o.signal.addEventListener('abort',()=>reject(new Error('timeout'))))})});
+ vm.runInContext(extract(web,'apiFetch'),h);await assert.rejects(vm.runInContext("apiFetch('https://synthetic.invalid','bootstrap',{},10)",h),/Invalid server response/);
+});
+function webHarness(){
+ let cache=[];let writes=0;
+ const h=vm.createContext({Date,Map,Set,Number,String,JSON,orders:()=>cache,orderContentVersion:o=>o.contentVersion||1,stableOrderStatus:x=>x,
+  operationalStatusLevel:x=>({waiting:0,accepted:1,dispatched:2,delivered:3,failed:3,cancelled:3}[x]??-1),
+  cacheOrderProjection:v=>{cache=v;writes++},rerenderForRemote(){},liveVersions:{cc6_orders:'checkpoint'},
+  preserveOrderOperationalProgress(){throw new Error('Cannot splice stale content')},mergeOrderHistory(){},revisionClone:x=>x});
+ for(const n of ['incomingOrderWins','protectOrdersFromVisualRegression','applyAtomicOrder'])vm.runInContext(extract(web,n),h);
+ return {h,get:()=>cache,set:v=>cache=v,writes:()=>writes};
+}
+test('same-status stale poll cannot replace newer content or notes',()=>{
+ const w=webHarness();w.set([{id:'1',status:'accepted',contentVersion:4,stateUpdatedAt:'2026-09-05',generalNotes:'new'}]);
+ const out=vm.runInContext("protectOrdersFromVisualRegression([{id:'1',status:'accepted',contentVersion:3,stateUpdatedAt:'2026-09-04',generalNotes:'old'}],'2026-09-05')",w.h);
+ assert.equal(out[0].generalNotes,'new');assert.equal(out[0].contentVersion,4);
+});
+test('late list cannot remove a create acknowledged after that list snapshot',()=>{
+ const w=webHarness();w.set([{id:'1',status:'waiting',contentVersion:1,stateUpdatedAt:'2026-09-05'}]);
+ assert.equal(vm.runInContext("protectOrdersFromVisualRegression([],'2026-09-04')",w.h).length,1);
+});
+test('older direct response cannot regress status or advance the collection checkpoint',()=>{
+ const w=webHarness();w.set([{id:'1',status:'dispatched',contentVersion:4,stateUpdatedAt:'2026-09-05'}]);
+ vm.runInContext("applyAtomicOrder({id:'1',status:'accepted',contentVersion:3,stateUpdatedAt:'2026-09-04'},'2026-09-06')",w.h);
+ assert.equal(w.get()[0].status,'dispatched');assert.equal(w.writes(),0);assert.equal(w.h.liveVersions.cc6_orders,'checkpoint');
+});
+test('storage quota failure keeps the server result in memory without throwing',()=>{
+ const h=vm.createContext({JSON,localStorage:{setItem(){throw new Error('quota')},removeItem(){}},console:{warn(){}}});
+ vm.runInContext('let orderMemoryCache;'+extract(web,'cacheOrderProjection')+";cacheOrderProjection([{id:'committed'}])",h);
+ assert.equal(vm.runInContext('orderMemoryCache[0].id',h),'committed');
+});
+test('50 order clocks read the history once, not 50 times',()=>{
+ let reads=0;const els=Array.from({length:50},(_,i)=>({dataset:{orderClock:String(i)},classList:{remove(){},add(){}}}));
+ const h=vm.createContext({Map,String,document:{hidden:false,querySelectorAll:q=>q.includes('clock')?els:[]},orders:()=>{reads++;return Array.from({length:6000},(_,i)=>({id:String(i)}));},orderTimingInfo:()=>({text:'now',kind:'remaining'})});
+ vm.runInContext(extract(web,'updateOrderTimers')+';updateOrderTimers()',h);assert.equal(reads,1);
+ h.document.hidden=true;vm.runInContext('updateOrderTimers()',h);assert.equal(reads,1);
+});
+const customer=read('customer-web/public/app.js');
+test('customer refresh outage keeps the session; concurrent refreshes share one request',async()=>{
+ let requests=0;const original={user:{id:'customer'},refresh_token:'synthetic'};
+ const h=vm.createContext({state:{session:original},C:{supabaseUrl:'https://synthetic.invalid'},AbortController,setTimeout,clearTimeout,fetch:async()=>{requests++;return Response.json({error:'offline'},{status:503})},store:{del(){throw new Error('Must retain session')}}});
+ vm.runInContext('let sessionRefreshFlight=null;'+extract(customer,'refreshSession'),h);
+ const results=await Promise.allSettled([vm.runInContext('refreshSession()',h),vm.runInContext('refreshSession()',h)]);
+ assert.equal(requests,1);assert(results.every(r=>r.status==='rejected'));assert.equal(h.state.session,original);
+});
+test('late refresh does not restore the previous customer after logout',async()=>{
+ let release;const h=vm.createContext({state:{session:{user:{id:'a'},refresh_token:'synthetic'}},C:{supabaseUrl:'https://synthetic.invalid'},AbortController,setTimeout,clearTimeout,fetch:()=>new Promise(r=>release=r)});
+ vm.runInContext('let sessionRefreshFlight=null;'+extract(customer,'refreshSession'),h);
+ const pending=vm.runInContext('refreshSession()',h);h.state.session=null;
+ release(Response.json({access_token:'new-synthetic',refresh_token:'new-synthetic'}));assert.equal(await pending,null);assert.equal(h.state.session,null);
+});
+test('patched spreadsheet library retains Arabic modifier import/export values',()=>{
+ const XLSX=require(path.join(root,'web/editable-source/vendor/xlsx-0.20.3.min.js'));
+ assert.equal(XLSX.version,'0.20.3');const rows=[{name:'سلطة لهانة',quantity:3},{name:'حمص',quantity:1}];
+ const workbook=XLSX.utils.book_new();XLSX.utils.book_append_sheet(workbook,XLSX.utils.json_to_sheet(rows),'Modifiers');
+ const restored=XLSX.read(XLSX.write(workbook,{type:'buffer',bookType:'xlsx'}),{type:'buffer'});
+ assert.deepEqual(XLSX.utils.sheet_to_json(restored.Sheets.Modifiers),rows);
+});
+test('customer lost response, changed cart and page reload replay exactly one frozen identity',async()=>{
+ let saved,requestCount=0;const keys=new Set(),calls=[];
+ function client(){
+  const h=vm.createContext({crypto:webcrypto,JSON,C:{customerApi:'https://synthetic.invalid'},state:{session:{user:{id:'customer-a'}},cart:[{sku:'A'}],lang:'en'},
+   CustomerSubmission:{peek:async()=>saved,begin:async(scope,payload)=>saved||=JSON.parse(JSON.stringify({scope,payload})),confirm:async(s,k,response)=>saved={...saved,response},finish:async()=>saved=null},
+   ensureOrderingContext:async()=>true,orderItemsPayload:()=>h.state.cart,apiCustomer:async(action,payload)=>{calls.push(JSON.stringify(payload));keys.add(payload.clientRequestId);if(++requestCount===1)throw new Error('response lost after commit');return {order:{orderNo:1}}},
+   saveCart(){},store:{del(){}},toast(){},closeOverlay(){},loadOrders:async()=>{},setHash(){},t:x=>x,render(){},loginModal(){}});
+  for(const n of ['submissionScope','placeOrder'])vm.runInContext(extract(customer,n),h);return h;
+ }
+ const first=client();await vm.runInContext('placeOrder()',first);assert(saved);assert.equal(first.state.networkBusy,false);
+ const second=client();second.state.cart=[{sku:'B'}];await vm.runInContext('placeOrder()',second);
+ assert.equal(keys.size,1);assert.equal(calls[0],calls[1]);assert.equal(second.state.cart[0].sku,'B');assert.equal(saved,null);
+});

@@ -8,8 +8,8 @@ android {
         applicationId = "com.citycentercallcenter.staging"
         minSdk = 23
         targetSdk = 35
-        versionCode = 97
-        versionName = "5.62-repeatable-modifiers-staging"
+        versionCode = 99
+        versionName = "5.64-history-reliability-staging"
     }
 
     buildFeatures {
@@ -29,5 +29,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
     implementation("com.sunmi:printerlibrary:1.0.24")
 }
