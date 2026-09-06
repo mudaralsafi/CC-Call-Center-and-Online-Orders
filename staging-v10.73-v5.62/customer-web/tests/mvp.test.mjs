@@ -5,9 +5,10 @@ import { resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
 const platform = resolve(root, "..");
-const [html, css, app, config, customerApi, publicApi, adminApi, homeCardsMigration, localizationMigration, themeMigration, portabilityMigration, adminThemeDefaults, adminChannel, headers, robots, manifest] = await Promise.all([
+const [html, css, modernistCss, app, config, customerApi, publicApi, adminApi, homeCardsMigration, localizationMigration, themeMigration, portabilityMigration, adminThemeDefaults, adminChannel, headers, robots, manifest] = await Promise.all([
   readFile(resolve(root, "public/index.html"), "utf8"),
   readFile(resolve(root, "public/styles.css"), "utf8"),
+  readFile(resolve(root, "public/modernist.css"), "utf8"),
   readFile(resolve(root, "public/app.js"), "utf8"),
   readFile(resolve(root, "public/config.js"), "utf8"),
   readFile(resolve(platform, "backend-supabase/functions/city-center-customer-api/index.ts"), "utf8"),
@@ -24,7 +25,7 @@ const [html, css, app, config, customerApi, publicApi, adminApi, homeCardsMigrat
   readFile(resolve(root, "public/manifest.webmanifest"), "utf8"),
 ]);
 
-const combined = `${html}\n${css}\n${app}\n${config}\n${customerApi}\n${publicApi}\n${adminApi}\n${homeCardsMigration}\n${localizationMigration}\n${themeMigration}\n${portabilityMigration}\n${adminThemeDefaults}\n${adminChannel}\n${headers}\n${robots}\n${manifest}`;
+const combined = `${html}\n${css}\n${modernistCss}\n${app}\n${config}\n${customerApi}\n${publicApi}\n${adminApi}\n${homeCardsMigration}\n${localizationMigration}\n${themeMigration}\n${portabilityMigration}\n${adminThemeDefaults}\n${adminChannel}\n${headers}\n${robots}\n${manifest}`;
 assert.match(combined, /crtaidddnnybksaupidx/, "Active Staging project must be pinned");
 assert.doesNotMatch(combined, /mwlathgxxzhgawtxreqa/, "Live project must never be referenced");
 assert.doesNotMatch(combined, /gbqoatngsvpzgduijngq/, "Deleted Staging project must never be referenced");
@@ -53,7 +54,7 @@ assert.match(adminApi, /cc_sessions/, "Customer Admin API must reuse the existin
 assert.match(adminApi, /role\s*!==\s*"Admin"/, "Customer channel configuration must remain Admin-only");
 assert.doesNotMatch(adminApi, /mwlathgxxzhgawtxreqa/, "Admin API must never reference Live");
 
-for (const path of ["styles.css?v=5.14.0", "submission.js?v=5.15.0", "app.js?v=5.15.0", "assets/logo.png"]) {
+for (const path of ["styles.css?v=5.14.0", "modernist.css?v=5.16.0", "submission.js?v=5.15.0", "app.js?v=5.16.0", "assets/logo.png"]) {
   assert.ok(`${html}\n${app}`.includes(path), `Restored app must reference ${path}`);
 }
 
@@ -69,13 +70,13 @@ for (const matcher of ["بركر.*دجاج", "شاورما.*دجاج", "كنتا
   assert.ok(app.includes(matcher), `Homepage product matching must support the Arabic Staging catalog: ${matcher}`);
 }
 
-for (const originalDesignMarker of [
-  "kfc-home-fixed", "kfc-home-header", "kfc-service-strip", "kfc-exclusive-scroll", "kfc-category-grid", "kfc-bottom-nav",
-]) assert.ok(app.includes(originalDesignMarker), `Original design marker missing: ${originalDesignMarker}`);
+for (const designMarker of [
+  "ccmBrandHeader", "ccmAddressBar", "ccmPoster", "ccmSearchBar", "ccmCategoryRail", "ccmFeaturedCard",
+  "categoriesPage", "ccm-product-row", "ccm-bottom-nav", "ccm-floating-cart", "confirmationPage", "accountPage",
+  "modifierPresentation", "removalOptionName", "ccm-square-toggle",
+]) assert.ok(combined.includes(designMarker), `Claude Modernist implementation marker missing: ${designMarker}`);
 
-for (const asset of ["service-delivery.png", "service-car-delivery.png", "service-pickup.png"]) {
-  assert.equal(existsSync(resolve(root, "public", "assets", "mockup", asset)), true, `Homepage service artwork must include ${asset}`);
-}
+assert.equal(existsSync(resolve(root, "public", "assets", "logo-tight.png")), true, "Tight-cropped handoff logo must be included");
 for (const asset of ["banner-favourites-ar.jpg", "banner-favourites-en.jpg"]) {
   assert.equal(existsSync(resolve(root, "public", "assets", "promoted", asset)), true, `Promoted homepage artwork must include ${asset}`);
 }
@@ -83,19 +84,25 @@ assert.match(portabilityMigration, /cc_customer_promo_redemptions_order_idx/, "P
 assert.match(portabilityMigration, /\/assets\/promoted\/banner-favourites-ar\.jpg/, "Arabic promoted banner must use a portable same-origin path");
 assert.match(portabilityMigration, /\/assets\/promoted\/banner-favourites-en\.jpg/, "English promoted banner must use a portable same-origin path");
 
-assert.match(app, /function cartSticky\(\)\{return''\}/, "The floating red cart banner must stay removed");
-assert.match(css, /\[dir="rtl"\] \.kfc-address-copy\{align-items:flex-start;text-align:right\}/, "Arabic header controls must align beside the location pin");
-assert.match(css, /\.kfc-image-service>img\{object-fit:contain\}/, "Service artwork must remain fully visible instead of being cropped");
 assert.doesNotMatch(app, /service-dine-in|service-car-hop|في المطعم|من السيارة|Dine in|Car hop/, "Removed service modes must not appear on the customer homepage");
-
-assert.match(app, /kfc-home-nav[\s\S]*data-view=\"\$\{x\.view\}\"/, "The raised center navigation control must link to Home");
-assert.match(app, /\{view:'home',[\s\S]*center:true\}/, "Home must remain the center navigation action");
-assert.match(app, /kfc-loyalty-banner[\s\S]*kfc-best-scroll[\s\S]*kfc-deal-scroll[\s\S]*kfc-favourites-banner[\s\S]*kfc-pickup-banner/, "Homepage sections must follow the supplied full-length reference order");
+assert.match(app, /service:'delivery'/, "Customer Web must start in delivery-only mode");
+assert.doesNotMatch(app, /service:store\.get\('cc_service'/, "A saved pickup choice must not override delivery-only mode");
+assert.match(app, /const items=\[[\s\S]*view:'home'[\s\S]*view:'cart'[\s\S]*view:'orders'[\s\S]*view:'account'/, "Bottom navigation must keep the four handoff tabs in order");
+assert.match(app, /function ccmMenuPage\(\)[\s\S]*ccmBrandHeader\(\)[\s\S]*ccmAddressBar\(\)[\s\S]*ccmPoster\(\)[\s\S]*ccmSearchBar\(\)[\s\S]*ccmCategoryRail\(cats\)[\s\S]*ccmFeaturedCard\(\)/, "Menu screen must follow the handoff section order");
+assert.match(app, /toLocaleString\('en-US'\)/, "Customer prices must use Western numerals");
+assert.match(app, /item\?\.image_url\|\|themeAsset\('productPlaceholder'\)/, "Real Staging item images must take priority over placeholders");
+assert.match(app, /index===12\?'wide'/, "Only the 13th category tile must span the full grid width");
+assert.match(app, /بدون\|remove\|without/, "Removal modifier groups must render as compact chips");
+assert.match(modernistCss, /\.modifier-remove \.option-list\{display:flex;flex-flow:row wrap/, "Removal choices must use the handoff chip layout");
+assert.match(modernistCss, /--ccm-ink:#201e1d/, "Modernist ink token missing");
+assert.match(modernistCss, /--ccm-ground:#f3f2f2/, "Modernist ground token missing");
+assert.match(modernistCss, /border-radius:0/, "Modernist zero-radius geometry missing");
+assert.doesNotMatch(`${html}\n${app}`, /support\.js|image-slot\.js|\.dc\.html/, "Claude prototype runtime must not ship in Customer Web");
 
 for (const marker of ["homeCardsManaged", "managedHomePage", "managedHomeCard", "kfc-image-card", "cc_customer_home_cards"]) {
   assert.ok(combined.includes(marker), `Managed image-only homepage capability missing: ${marker}`);
 }
-assert.match(app, /function managedHomeCard\(card\)[\s\S]*?<button class="kfc-image-card[\s\S]*?<img[^>]*><\/button>/, "Managed homepage cards must render as image-only buttons");
+assert.match(app, /function ccmFeaturedCard\(\)[\s\S]*?<button class=\"ccm-feature-card\"[\s\S]*?<img[^>]*><\/button>/, "Managed featured artwork must render as an image-only button");
 assert.match(app, /function managedHomeCardImage\(card\)[\s\S]*?image_url_ar[\s\S]*?image_url_en/, "Managed cards must choose artwork for the active language");
 assert.match(publicApi, /image_url_ar,image_url_en/, "Public bootstrap must return both artwork languages");
 assert.match(adminApi, /Upload both Arabic and English artwork|Upload both Arabic and English artwork/i, "Admin API must require both artwork languages");
@@ -119,6 +126,9 @@ assert.match(app, /function icon\(name\)[\s\S]*themeAsset\(name\)/, "Customer We
 assert.match(adminChannel, /function design\(\)[\s\S]*Save Design & Text/, "Admin must expose the Design & Text manager");
 assert.ok((adminThemeDefaults.match(/"auth\./g)||[]).length >= 10, "Admin text catalog must include account copy");
 assert.ok((adminThemeDefaults.match(/"welcome\./g)||[]).length >= 5, "Admin text catalog must include welcome-screen copy");
+for (const key of ["discountCode", "cartSubtotalLabel", "cartDeliveryFeeLabel", "grandTotalLabel", "sendOrder", "addToCartShort", "optional"]) {
+  assert.ok(adminThemeDefaults.includes(`"${key}"`), `Admin text catalog must include ${key}`);
+}
 
 assert.match(html, /<html lang="ar" dir="rtl">/);
 assert.match(manifest, /تطبيق طلبات سيتي سنتر/);
