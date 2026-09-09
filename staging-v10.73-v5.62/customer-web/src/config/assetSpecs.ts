@@ -1,0 +1,60 @@
+import type { L10n } from './schema';
+
+/**
+ * Upload rules per image slot. The admin interface shows these next to every upload
+ * control, and rejects a file that misses the format or size budget.
+ */
+export interface AssetSpec {
+  slot: string;
+  label: L10n;
+  /** Recommended pixel size of the desktop/retina asset. */
+  width: number;
+  height: number;
+  aspect: string;
+  /** Narrow-screen variant, when the crop differs meaningfully. */
+  mobile?: { width: number; height: number };
+  formats: string[];
+  maxKB: number;
+  /** How the image is cropped into the slot. */
+  crop: 'cover' | 'contain';
+  focalDefault: string;
+  notes: L10n;
+}
+
+export const assetSpecs: AssetSpec[] = [
+  { slot: 'home.hero', label: { ar: 'صورة رئيسية', en: 'Home hero' },
+    width: 1290, height: 564, aspect: '860:376', mobile: { width: 780, height: 376 },
+    formats: ['webp', 'jpg'], maxKB: 300, crop: 'cover', focalDefault: 'center',
+    notes: { ar: 'تُقص من الأعلى والأسفل على الشاشات الضيقة — خلّي الطبق في الوسط.',
+             en: 'Crops top and bottom on narrow screens — keep the dish centred.' } },
+  { slot: 'brand.logo', label: { ar: 'شعار', en: 'Logo' },
+    width: 440, height: 132, aspect: 'free', formats: ['png', 'svg'], maxKB: 80,
+    crop: 'contain', focalDefault: 'center',
+    notes: { ar: 'PNG شفاف أو SVG. الارتفاع المعروض 44 بكسل.', en: 'Transparent PNG or SVG. Rendered 44px tall.' } },
+  { slot: 'category.tile', label: { ar: 'صورة القسم', en: 'Category tile' },
+    width: 640, height: 384, aspect: '5:3', formats: ['webp', 'jpg'], maxKB: 180,
+    crop: 'cover', focalDefault: 'center',
+    notes: { ar: 'تظهر خلف لوحة الاسم في الأسفل — تجنّب النص في الزاوية.',
+             en: 'Sits behind the name plate at the bottom — avoid detail in that corner.' } },
+  { slot: 'item.photo', label: { ar: 'صورة الصنف', en: 'Item photo' },
+    width: 860, height: 588, aspect: '43:29', mobile: { width: 430, height: 294 },
+    formats: ['webp', 'jpg'], maxKB: 220, crop: 'cover', focalDefault: 'center',
+    notes: { ar: 'تُستخدم في صفحة الصنف (196 بكسل) وكمصغّرة 70 بكسل في القائمة.',
+             en: 'Used on the item page (196px) and as the 70px list thumbnail.' } },
+  { slot: 'item.thumb', label: { ar: 'مصغّرة الصنف', en: 'Item thumbnail' },
+    width: 210, height: 210, aspect: '1:1', formats: ['webp', 'jpg'], maxKB: 60,
+    crop: 'cover', focalDefault: 'center',
+    notes: { ar: 'اختيارية — إذا فُقدت تُقص من صورة الصنف.', en: 'Optional — falls back to a crop of the item photo.' } },
+  { slot: 'promo.banner', label: { ar: 'بانر إعلاني', en: 'Promotional banner' },
+    width: 1290, height: 660, aspect: '43:22', formats: ['webp', 'jpg'], maxKB: 300,
+    crop: 'cover', focalDefault: 'center',
+    notes: { ar: 'يقبل جدولة بداية ونهاية.', en: 'Supports start/end scheduling.' } },
+];
+
+export function assetSpec(slot: string): AssetSpec | undefined {
+  const exact = assetSpecs.find((s) => s.slot === slot);
+  if (exact) return exact;
+  if (slot.startsWith('item.')) return assetSpecs.find((s) => s.slot === 'item.photo');
+  if (slot.startsWith('category.')) return assetSpecs.find((s) => s.slot === 'category.tile');
+  return undefined;
+}

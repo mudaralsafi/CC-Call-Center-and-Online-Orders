@@ -1,13 +1,29 @@
 # City Center Customer Web — Staging
 
-This is the customer-facing web MVP for the active City Center Staging environment.
+React/Vite implementation of the approved Claude customer-ordering design, connected
+only to the active City Center Staging environment.
 
-- Supabase project: `crtaidddnnybksaupidx`
-- Netlify target: `city-center-customer-web-staging`
-- Publish directory: `public`
-- Local check: `npm run check`
-- Local preview: `npm run serve`
+- Supabase: `crtaidddnnybksaupidx`
+- Netlify: `city-center-customer-web-staging`
+- Customer site: `/`
+- Design administration: `/admin`
+- Build output: `dist`
 
-The browser talks only to the public and authenticated customer Edge Functions. Menu prices, modifiers, availability, delivery fees, ETA, and branch selection are recalculated server-side before an order is created.
+## Local verification
 
-Do not link this directory to any Live Supabase or Netlify project.
+```bash
+npm ci
+npm run typecheck
+npm test
+npm run build
+npm run test:browser -- --project=iphone-390
+```
+
+The last command needs a host that permits Playwright Chromium to launch. See
+`VERIFICATION.md` for the latest observed results and remaining device/login checks.
+
+## Safety boundary
+
+The browser loads all environment values from `public/config.js`, which is pinned to
+Staging. Quotes and orders are recalculated and routed server-side. Never link this
+directory or its deployment to a Live Supabase or Netlify project.

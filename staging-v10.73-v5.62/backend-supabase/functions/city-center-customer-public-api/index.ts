@@ -38,6 +38,7 @@ type BootstrapPayload = BootstrapData & {
   homeCards: unknown[];
   homeCardsManaged: boolean;
   theme: Record<string, unknown> | null;
+  siteConfig: Record<string, unknown> | null;
 };
 
 let lastGoodPayload: BootstrapPayload | null = null;
@@ -83,7 +84,7 @@ async function fetchHomeCards() {
 
 async function fetchTheme() {
   const response = await rest(
-    `cc_customer_web_theme?select=copy_ar,copy_en,typography,colors,assets,updated_at&channel_code=eq.${CUSTOMER_CHANNEL}&limit=1`,
+    `cc_customer_web_theme?select=copy_ar,copy_en,typography,colors,assets,published_config,published_at,updated_at&channel_code=eq.${CUSTOMER_CHANNEL}&limit=1`,
   );
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`Customer theme read failed (${response.status})`);
@@ -146,7 +147,7 @@ async function loadBootstrap() {
         const { data, home, theme } = result;
         const settings = data.settings || {};
         const payload: BootstrapPayload = {
-          version: 4,
+          version: 5,
           channel: CUSTOMER_CHANNEL,
           generatedAt: new Date().toISOString(),
           currency: String(settings.currency || "IQD"),
@@ -155,6 +156,9 @@ async function loadBootstrap() {
           homeCards: home.cards,
           homeCardsManaged: home.managed,
           theme,
+          siteConfig: theme?.published_config && typeof theme.published_config === "object"
+            ? theme.published_config as Record<string, unknown>
+            : null,
           ...data,
         };
         lastGoodPayload = payload;

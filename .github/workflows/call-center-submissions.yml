@@ -38,6 +38,7 @@ jobs:
       - name: Actual failure recovery and Customer Web contract checks
         run: |
           node --test --test-isolation=none tests/reliability-hardening/local.test.cjs tests/reliability-hardening/history.test.cjs
+          npm ci --ignore-scripts --prefix staging-v10.73-v5.62/customer-web
           npm run check --prefix staging-v10.73-v5.62/customer-web
       - name: Install pinned local browser harness
         run: |
