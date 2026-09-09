@@ -1,0 +1,78 @@
+/* ---------------------------------------------------------------------------
+   City Center — application shell styles.
+
+   Everything visual in the interface itself is inline in AppScreens.tsx (the approved
+   design was authored that way). This file only carries what an inline style cannot do:
+   document resets, the scrollbar-free horizontal strip, focus rings, link colours,
+   viewport/safe-area behaviour, and the print/reduced-motion niceties.
+   --------------------------------------------------------------------------- */
+
+html, body { margin: 0; padding: 0; }
+
+body {
+  background: #d9d7d7;                      /* the desk the 430px frame sits on */
+  font-family: var(--font-body);
+  -webkit-text-size-adjust: 100%;           /* iOS Safari must not inflate our type */
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Arabic joins break under the design system's negative heading tracking. */
+h1, h2, h3, h4, h5, h6 { letter-spacing: 0; }
+
+input, textarea, button, select { font-family: inherit; font-size: inherit; color: inherit; }
+input, textarea { border-radius: 0; }        /* iOS rounds inputs by default */
+
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+input:focus-visible, textarea:focus-visible, button:focus-visible {
+  outline: 2px solid var(--color-accent); outline-offset: 2px;
+}
+
+a { color: #ae1800; }
+a:hover { color: var(--color-accent); }
+
+/* The horizontal upsell strip scrolls without showing a scrollbar. */
+.cc-x { -ms-overflow-style: none; scrollbar-width: none; }
+.cc-x::-webkit-scrollbar { display: none; }
+
+/* The app frame. dvh keeps the layout honest while mobile address bars animate. */
+.cc-root { min-height: 100vh; }
+@supports (min-height: 100dvh) { .cc-root { min-height: 100dvh; } }
+
+/* iOS home-indicator clearance. The approved bars end in 14px of padding; keep it and
+   add the inset on top so nothing sits under the indicator. */
+.cc-safe-bar { padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important; }
+.cc-safe-nav { padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--color-bg); }
+
+/* Below 430px the frame is the viewport: drop the side rules so no pixel is lost. */
+@media (max-width: 430px) {
+  .cc-root { border-inline-width: 0 !important; }
+}
+
+.cc-admin-menu-button { display: none; }
+@media (max-width: 1000px) {
+  .cc-admin-layout { grid-template-columns: 220px minmax(0, 1fr) !important; }
+  .cc-admin-preview { display: none !important; }
+}
+@media (max-width: 700px) {
+  .cc-admin-top { position: sticky; top: 0; z-index: 30; }
+  .cc-admin-menu-button { display: inline-flex; }
+  .cc-admin-layout { display: block !important; }
+  .cc-admin-nav {
+    display: none;
+    position: fixed;
+    z-index: 29;
+    inset-inline: 0;
+    top: 74px;
+    max-height: calc(100dvh - 74px);
+    overflow: auto;
+    border: 0 !important;
+    border-bottom: 2px solid #201e1d !important;
+    box-shadow: 0 12px 28px rgb(0 0 0 / 20%);
+  }
+  .cc-admin-nav.is-open { display: block; }
+  .cc-admin-editor { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

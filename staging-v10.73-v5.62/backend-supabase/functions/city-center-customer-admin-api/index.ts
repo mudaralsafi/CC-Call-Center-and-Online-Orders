@@ -30,7 +30,7 @@ const CARD_MIME_TYPES = new Map([
   ["image/jpeg", "jpg"], ["image/png", "png"], ["image/webp", "webp"], ["image/avif", "avif"],
 ]);
 const MAX_CARD_FILE_BYTES = 8 * 1024 * 1024;
-const ALLOWED_ORIGIN = /^https:\/\/(?:[a-z0-9]+--)?city-center-call-center-staging\.netlify\.app$/i;
+const ALLOWED_ORIGIN = /^https:\/\/(?:[a-z0-9]+--)?city-center-(?:call-center|customer-web)-staging\.netlify\.app$/i;
 
 function cors(req: Request) {
   const origin = req.headers.get("origin") || "";
@@ -148,8 +148,11 @@ async function uploadThemeAsset(file: File, assetKey: string) {
   const extension = CARD_MIME_TYPES.get(file.type);
   if (!extension) throw new Error("Use a JPG, PNG, WebP, or AVIF image");
   if (!file.size || file.size > MAX_CARD_FILE_BYTES) throw new Error("Theme image must be smaller than 8 MB");
-  if (!THEME_ASSET_KEYS.has(assetKey)) throw new Error("Choose a valid logo or icon slot");
-  const path = `theme/${assetKey}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
+  const safeKey = text(assetKey, 80);
+  if (!THEME_ASSET_KEYS.has(safeKey) && !/^[a-zA-Z0-9_.-]{1,80}$/.test(safeKey)) {
+    throw new Error("Choose a valid image or icon slot");
+  }
+  const path = `theme/${safeKey.replace(/[^a-zA-Z0-9_.-]/g, "-")}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
   const headers = new Headers({
     "apikey": SERVICE_KEY,
     "Content-Type": file.type,
@@ -215,6 +218,22 @@ function assetObject(value: unknown) {
     result[key] = { url, path: text(raw?.path, 500) || null };
   }
   return result;
+}
+
+function siteConfigObject(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("A valid site configuration is required");
+  const serialized = JSON.stringify(value);
+  if (serialized.length > 2_000_000) throw new Error("Site configuration is too large");
+  const parsed = JSON.parse(serialized);
+  if (!Number.isFinite(Number(parsed.schemaVersion)) || !parsed.brand || !parsed.theme || !parsed.sections || !parsed.assets) {
+    throw new Error("Site configuration is missing required design fields");
+  }
+  if (!Array.isArray(parsed.categories) || !Array.isArray(parsed.items) || !Array.isArray(parsed.modifierGroups) || !Array.isArray(parsed.areas)) {
+    throw new Error("Site configuration is missing required collections");
+  }
+  parsed.updatedAt = new Date().toISOString();
+  parsed.version = Math.max(1, Math.round(number(parsed.version, 1)));
+  return parsed as Record<string, unknown>;
 }
 
 async function audit(session: any, action: string, type: string, id: unknown, before: unknown, after: unknown) {
@@ -322,6 +341,72 @@ Deno.serve(async (req) => {
     }
 
     const body = await req.json().catch(() => ({}));
+
+    if (action === "site-config" && req.method === "GET") {
+      const row = (await readRows(
+        `cc_customer_web_theme?select=published_config,published_at&channel_code=eq.${CHANNEL}&limit=1`,
+      ))[0] || null;
+      return json(req, { config: row?.published_config || null, publishedAt: row?.published_at || null });
+    }
+
+    if (action === "site-config-draft" && req.method === "GET") {
+      const row = (await readRows(
+        `cc_customer_web_theme?select=draft_config,published_config,draft_updated_at,published_at&channel_code=eq.${CHANNEL}&limit=1`,
+      ))[0] || null;
+      return json(req, {
+        config: row?.draft_config || row?.published_config || null,
+        draftUpdatedAt: row?.draft_updated_at || null,
+        publishedAt: row?.published_at || null,
+      });
+    }
+
+    if (action === "site-config-draft" && req.method === "PUT") {
+      const config = siteConfigObject(body.config);
+      const before = (await readRows(
+        `cc_customer_web_theme?select=draft_config&channel_code=eq.${CHANNEL}&limit=1`,
+      ))[0]?.draft_config || null;
+      const now = new Date().toISOString();
+      await writeRow("cc_customer_web_theme", {
+        channel_code: CHANNEL, draft_config: config, draft_updated_at: now, updated_at: now,
+      }, "channel_code");
+      await audit(session, "save_draft", "site_config", CHANNEL, before, config);
+      return json(req, { config, draftUpdatedAt: now });
+    }
+
+    if (action === "site-config-publish" && req.method === "POST") {
+      const config = siteConfigObject(body.config);
+      const before = (await readRows(
+        `cc_customer_web_theme?select=published_config&channel_code=eq.${CHANNEL}&limit=1`,
+      ))[0]?.published_config || null;
+      const now = new Date().toISOString();
+      await writeRow("cc_customer_web_theme", {
+        channel_code: CHANNEL,
+        published_config: config,
+        draft_config: config,
+        published_at: now,
+        draft_updated_at: now,
+        updated_at: now,
+      }, "channel_code");
+      await audit(session, "publish", "site_config", CHANNEL, before, config);
+      return json(req, { config, publishedAt: now });
+    }
+
+    if (action === "site-config-reset" && req.method === "POST") {
+      const before = (await readRows(
+        `cc_customer_web_theme?select=published_config,draft_config&channel_code=eq.${CHANNEL}&limit=1`,
+      ))[0] || null;
+      const now = new Date().toISOString();
+      await writeRow("cc_customer_web_theme", {
+        channel_code: CHANNEL,
+        published_config: null,
+        draft_config: null,
+        published_at: null,
+        draft_updated_at: now,
+        updated_at: now,
+      }, "channel_code");
+      await audit(session, "reset", "site_config", CHANNEL, before, null);
+      return json(req, { config: null, draftUpdatedAt: now });
+    }
 
     if (action === "theme") {
       const before = (await readRows(`cc_customer_web_theme?select=*&channel_code=eq.${CHANNEL}&limit=1`))[0] || null;

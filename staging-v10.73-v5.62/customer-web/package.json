@@ -1,10 +1,34 @@
 {
-  "name": "city-center-customer-web-staging",
+  "name": "city-center-customer",
   "private": true,
+  "version": "1.0.1",
+  "description": "City Center (ستي سنتر) customer ordering website — approved Claude design, ported to React.",
   "type": "module",
+  "engines": {
+    "node": ">=20.19"
+  },
   "scripts": {
-    "build": "npm run check",
-    "check": "node --check public/app.js && node tests/mvp.test.mjs",
-    "serve": "node scripts/serve.mjs"
+    "dev": "vite",
+    "build": "npm run typecheck && vite build",
+    "preview": "vite preview --port 4173",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "browsers": "playwright install chromium",
+    "test": "node --test tests/*.test.mjs",
+    "test:browser": "playwright test",
+    "test:update": "playwright test --update-snapshots",
+    "test:i18n": "playwright test tests/i18n.spec.ts --project=iphone-390"
+  },
+  "dependencies": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.47.2",
+    "@types/node": "22.7.5",
+    "@types/react": "18.3.11",
+    "@types/react-dom": "18.3.1",
+    "@vitejs/plugin-react": "4.3.2",
+    "typescript": "5.6.3",
+    "vite": "5.4.8"
   }
 }

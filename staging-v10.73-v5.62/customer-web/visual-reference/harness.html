@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="ar">
+<head>
+<meta charset="utf-8">
+<title>City Center — reference capture harness</title>
+<style>
+  html,body{margin:0;background:#fff;font:12px/1.4 ui-monospace,monospace;color:#201e1d}
+  .grp{display:flex;align-items:flex-start;gap:0}
+  .stage{position:relative;flex:none;border-inline-end:1px solid #ff00ff}
+  .stage iframe{display:block;border:0;background:#f3f2f2}
+  .cap{position:absolute;top:0;left:0;background:#ff00ff;color:#fff;font:10px ui-monospace;padding:1px 4px;z-index:9}
+</style>
+</head>
+<body>
+<div id="groups"></div>
+<script>
+/* Reference capture harness.
+   Loads the approved Claude design once per state, drives it to that state, sizes the
+   frame to the full page height, and lays the stages out in horizontal groups so a
+   single capture can be split into individual PNGs. */
+const params = new URLSearchParams(location.search);
+const W = Number(params.get('w') || 390);
+const PER_GROUP = Number(params.get('per') || 6);
+
+function helper(win) {
+  const doc = win.document;
+  const CC = {
+    root: () => doc.querySelector('div[dir="rtl"]'),
+    screen: (n) => doc.querySelector('[data-screen-label="' + n + '"]'),
+    btn: (t, s) => [...(s || doc).querySelectorAll('button')].find(b => (b.textContent || '').includes(t)),
+    click: (t, s) => { const b = CC.btn(t, s); if (b) b.click(); else console.warn('MISS', t); },
+    back: (n) => { const s = CC.screen(n); if (s) s.querySelector('button').click(); },
+    type: (el, v) => {
+      const proto = el.tagName === 'TEXTAREA' ? win.HTMLTextAreaElement.prototype : win.HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v);
+      el.dispatchEvent(new win.Event('input', { bubbles: true }));
+    },
+    input: (screen, i) => CC.screen(screen).querySelectorAll('input')[i || 0],
+    rows: () => [...CC.screen('Menu').querySelectorAll('button')].filter(b => b.offsetHeight > 80),
+    plus: (screen) => [...CC.screen(screen).querySelectorAll('button')].filter(b => b.querySelector('svg path[d="M5 12h14M12 5v14"]')),
+    fit: () => {
+      const r = CC.root();
+      r.style.maxWidth = W + 'px';
+      r.style.width = W + 'px';
+      r.style.borderInlineWidth = '0';
+      doc.body.style.margin = '0';
+      doc.body.style.background = '#f3f2f2';
+    },
+  };
+  return CC;
+}
+
+/* Each state: a name and the clicks that reach it from a cold load. */
+const STATES = [
+  ['home', []],
+  ['home-menu-list', [(CC, win) => win.scrollTo(0, 820)]],
+  ['categories', [(CC) => CC.click('كل الأقسام')]],
+  ['search-results', [(CC) => CC.type(CC.input('Menu'), 'برجر')]],
+  ['search-no-results', [(CC) => CC.type(CC.input('Menu'), 'zzzz')]],
+  ['item-required-and-extras', [(CC) => CC.rows()[0].click()]],
+  ['item-extras-chosen', [
+    (CC) => CC.rows()[0].click(),
+    (CC) => CC.click('عادي', CC.screen('Item')),
+    (CC) => CC.plus('Item')[1].click(),
+    (CC) => CC.plus('Item')[1].click(),
+  ]],
+  ['item-quota-empty', [
+    (CC) => CC.type(CC.input('Menu'), 'مقبلات وسط'),
+    (CC) => CC.rows()[0].click(),
+  ]],
+  ['item-quota-filled', [
+    (CC) => CC.type(CC.input('Menu'), 'مقبلات وسط'),
+    (CC) => CC.rows()[0].click(),
+    (CC) => { const p = CC.plus('Item'); p[1].click(); p[1].click(); p[2].click(); p[3].click(); },
+  ]],
+  ['item-notes', [
+    (CC) => CC.rows()[0].click(),
+    (CC) => CC.type(CC.screen('Item').querySelector('textarea'), 'بدون بصل، الصلصة على جانب'),
+    (CC, win) => win.scrollTo(0, 3000),
+  ]],
+  ['cart-empty', [(CC) => CC.click('السلة')]],
+  ['cart-filled', [
+    (CC) => CC.rows()[0].click(),
+    (CC) => CC.click('عادي', CC.screen('Item')),
+    (CC) => CC.click('أضف للسلة'),
+  ]],
+  ['cart-upsell-and-promo', [
+    (CC) => CC.rows()[0].click(),
+    (CC) => CC.click('عادي', CC.screen('Item')),
+    (CC) => CC.click('أضف للسلة'),
+    (CC, win) => win.scrollTo(0, 700),
+  ]],
+  ['cart-summary', [
+    (CC) => CC.rows()[0].click(),
+    (CC) => CC.click('عادي', CC.screen('Item')),
+    (CC) => CC.click('أضف للسلة'),
+    (CC) => CC.type(CC.input('Cart'), 'CENTER10'),
+    (CC) => CC.click('تطبيق'),
+    (CC, win) => win.scrollTo(0, 1400),
+  ]],
+  ['checkout', [
+    (CC) => CC.rows()[0].click(),
+    (CC) => CC.click('عادي', CC.screen('Item')),
+    (CC) => CC.click('أضف للسلة'),
+    (CC) => CC.click('إتمام الطلب'),
+  ]],
+  ['checkout-payment-and-total', [
+    (CC) => CC.rows()[0].click(),
+    (CC) => CC.click('عادي', CC.screen('Item')),
+    (CC) => CC.click('أضف للسلة'),
+    (CC) => CC.click('إتمام الطلب'),
+    (CC, win) => win.scrollTo(0, 700),
+  ]],
+  ['order-confirmed', [
+    (CC) => CC.rows()[0].click(),
+    (CC) => CC.click('عادي', CC.screen('Item')),
+    (CC) => CC.click('أضف للسلة'),
+    (CC) => CC.click('إتمام الطلب'),
+    (CC) => CC.click('أرسل الطلب'),
+  ]],
+  ['delivery-area', [(CC) => CC.click('تغيير')]],
+  ['delivery-area-search', [
+    (CC) => CC.click('تغيير'),
+    (CC) => CC.type(CC.input('Area'), 'حي'),
+  ]],
+  ['delivery-area-no-match', [
+    (CC) => CC.click('تغيير'),
+    (CC) => CC.type(CC.input('Area'), 'zzzz'),
+  ]],
+  ['address', [
+    (CC) => CC.click('حسابي'),
+    (CC) => CC.click('عناويني'),
+  ]],
+  ['address-form', [
+    (CC) => CC.click('حسابي'),
+    (CC) => CC.click('عناويني'),
+    (CC, win) => win.scrollTo(0, 700),
+  ]],
+  ['orders', [(CC) => CC.click('طلباتي')]],
+  ['account', [(CC) => CC.click('حسابي')]],
+  ['sign-in', [
+    (CC) => CC.click('حسابي'),
+    (CC) => CC.click('تسجيل الخروج'),
+  ]],
+  ['sign-in-filled', [
+    (CC) => CC.click('حسابي'),
+    (CC) => CC.click('تسجيل الخروج'),
+    (CC) => CC.type(CC.input('Sign in'), '770 123 4567'),
+  ]],
+  ['otp-empty', [
+    (CC) => CC.click('حسابي'),
+    (CC) => CC.click('تسجيل الخروج'),
+    (CC) => CC.type(CC.input('Sign in'), '770 123 4567'),
+    (CC) => CC.click('أرسل الرمز'),
+  ]],
+  ['otp-filled', [
+    (CC) => CC.click('حسابي'),
+    (CC) => CC.click('تسجيل الخروج'),
+    (CC) => CC.type(CC.input('Sign in'), '770 123 4567'),
+    (CC) => CC.click('أرسل الرمز'),
+    (CC) => { ['1', '2', '3', '4'].forEach(d => CC.click(d, CC.screen('OTP'))); },
+  ]],
+];
+
+const wait = (ms) => new Promise(r => setTimeout(r, ms));
+const groups = document.getElementById('groups');
+const stages = [];
+
+for (let g = 0; g * PER_GROUP < STATES.length; g++) {
+  const el = document.createElement('div');
+  el.className = 'grp';
+  el.id = 'g' + (g + 1);
+  groups.appendChild(el);
+  for (const [name, steps] of STATES.slice(g * PER_GROUP, (g + 1) * PER_GROUP)) {
+    const stage = document.createElement('div');
+    stage.className = 'stage';
+    stage.style.width = W + 'px';
+    stage.dataset.name = name;
+    const frame = document.createElement('iframe');
+    frame.width = W;
+    frame.height = 900;
+    stage.appendChild(frame);
+    el.appendChild(stage);
+    stages.push({ name, steps, frame, stage, group: 'g' + (g + 1) });
+  }
+}
+
+async function drive(s) {
+  await new Promise((resolve) => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; resolve(); } };
+    s.frame.onload = finish;
+    setTimeout(finish, 6000);            // never hang on a slow frame
+    s.frame.src = '../City Center App.dc.html';
+  });
+  const win = s.frame.contentWindow;
+  await wait(700);                       // let the design component mount
+  const CC = helper(win);
+  CC.fit();
+  for (const step of s.steps) {
+    try { step(CC, win); } catch (e) { (window.__errors = window.__errors || []).push(s.name + ': ' + e.message); }
+    await wait(240);
+  }
+  await wait(220);
+  const doc = win.document;
+  const h = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight, 900);
+  s.frame.height = h;
+  s.stage.style.height = h + 'px';
+  s.height = h;
+}
+
+(async () => {
+  for (const s of stages) {
+    try { await drive(s); }
+    catch (e) { (window.__errors = window.__errors || []).push(s.name + ' FAILED: ' + e.message); s.height = 900; }
+  }
+  const rows = {};
+  for (const s of stages) {
+    (rows[s.group] = rows[s.group] || []).push({ name: s.name, w: W, h: s.height, x: s.stage.offsetLeft, y: s.stage.offsetTop });
+  }
+  window.__stages = rows;
+  window.__ready = true;
+  document.title = 'ready ' + stages.length;
+})();
+</script>
+</body>
+</html>

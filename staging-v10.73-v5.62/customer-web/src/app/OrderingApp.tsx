@@ -1,0 +1,1034 @@
+import React from 'react';
+import { AppScreens } from '../screens/AppScreens';
+import { money, fill } from '../lib/format';
+import { pathFor, parsePath } from './router';
+import type { Screen } from './types.routes';
+import type {
+  AddressLabelVM, AreaRowVM, CartLineVM, CategoryStripVM, CategoryTileVM, Dir, GroupVM,
+  HistoryRowVM, KeypadKeyVM, Locale, MenuItemVM, ModifierCounts, ModifierSelection,
+  ModifierValue, OptionVM, OtpBoxVM, QuotaBarVM, SavedAddressVM, UpsellItemVM, UpsellTabVM,
+  ViewModel,
+} from './types';
+import type { CCConfig, ItemConfig, L10n, ModifierGroupConfig } from '../config/schema';
+import { sectionVisible } from '../config/ConfigProvider';
+import type { Dictionary } from '../i18n';
+import {
+  customerRequest,
+  readCustomerSession,
+  signInCustomer,
+  signOutCustomer,
+  type CustomerAddress,
+  type CustomerOrder,
+  type CustomerProfile,
+  type TrustedQuote,
+} from '../api/cityCenterGateway';
+
+/**
+ * OrderingApp — all customer behaviour of the approved design.
+ *
+ * This is a faithful port of the logic behind the approved Claude design: the same state
+ * shape, the same selection rules (single required choice / paid add-ons with steppers /
+ * pick-N quota with repeats / "without" toggles), the same cart maths and the same
+ * navigation. What changed on the way in:
+ *   - menu, areas, copy, colours and toggles are read from the customization config
+ *   - every string comes from the translation dictionary, so AR and EN are complete
+ *   - each screen has a URL, so back/forward/refresh work
+ *
+ * Money shown here is for display. The trusted subtotal, delivery fee, discount and total
+ * come from the backend quote (src/api) — see INTEGRATION.md.
+ */
+
+/* Readers for one modifier group's stored value. The shape depends on the group type,
+   so each reader states which shape it expects and returns an empty one otherwise. */
+const asIndex = (v: ModifierValue | undefined): number | null => (typeof v === 'number' ? v : null);
+const asList = (v: ModifierValue | undefined): number[] => (Array.isArray(v) ? v : []);
+const asCounts = (v: ModifierValue | undefined): ModifierCounts =>
+  v != null && typeof v === 'object' && !Array.isArray(v) ? v : {};
+
+interface Props {
+  config: CCConfig;
+  locale: Locale;
+  dir: Dir;
+  t: Dictionary;
+  onLocale: (l: Locale) => void;
+}
+
+interface CartLine {
+  itemKey: string;
+  name: string;
+  unit: number;
+  qty: number;
+  notes: string[];
+  optionIds: string[];
+  note: string;
+}
+
+type Text = L10n | string;
+interface HistoryOrder { no: string; when: Text; total: number; lines: Text[]; status?: string }
+
+interface State {
+  screen: Screen;
+  cat: number;
+  q: string;
+  itemKey: string | null;
+  sel: ModifierSelection;
+  qty: number;
+  notes: string;
+  cart: CartLine[];
+  areaIdx: number;
+  promo: string;
+  promoOn: boolean;
+  email: string;
+  password: string;
+  authError: string;
+  busy: boolean;
+  error: string;
+  signedIn: boolean;
+  profile: CustomerProfile | null;
+  addresses: CustomerAddress[];
+  selectedAddressId: string | null;
+  quote: TrustedQuote | null;
+  desiredAfterAuth: Screen | null;
+  pendingRequestId: string | null;
+  lastOrder: HistoryOrder | null;
+  timeMode: 'asap' | 'later';
+  notif: boolean;
+  upsellTab: number;
+  orderNote: string;
+  kitchenNoteOpen: boolean;
+  areaQuery: string;
+  addr: { street: Text; landmark: Text; phone: string; label: Text };
+  history: HistoryOrder[];
+}
+
+type Group = ModifierGroupConfig;
+
+export class OrderingApp extends React.Component<Props, State> {
+  private submitting = false;
+
+  state: State = {
+    screen: 'menu',
+    cat: 0,
+    q: '',
+    itemKey: null,
+    sel: {},
+    qty: 1,
+    notes: '',
+    cart: [],
+    areaIdx: 0,
+    promo: '',
+    promoOn: false,
+    email: '',
+    password: '',
+    authError: '',
+    busy: false,
+    error: '',
+    signedIn: Boolean(readCustomerSession()),
+    profile: null,
+    addresses: [],
+    selectedAddressId: localStorage.getItem('cc.customer.address.v1'),
+    quote: null,
+    desiredAfterAuth: null,
+    pendingRequestId: sessionStorage.getItem('cc.customer.pending-order.v1'),
+    lastOrder: null,
+    timeMode: 'asap',
+    notif: true,
+    upsellTab: 0,
+    orderNote: '',
+    kitchenNoteOpen: false,
+    areaQuery: '',
+    addr: { street: '', landmark: '', phone: '', label: { ar: 'البيت', en: 'Home' } },
+    history: [],
+  };
+
+  /* ------------------------------------------------------------------ config views */
+
+  get cfg() { return this.props.config; }
+  get t() { return this.props.t; }
+  private nm(l: L10n | string | null | undefined): string {
+    if (!l) return '';
+    if (typeof l === 'string') return l;
+    return l[this.props.locale] || l.ar || '';
+  }
+  private byOrder = <T extends { order: number }>(a: T, b: T) => a.order - b.order;
+
+  get AREAS() { return this.cfg.areas.filter((a) => a.enabled).slice().sort(this.byOrder); }
+  get CATS() { return this.cfg.categories.filter((c) => c.enabled).slice().sort(this.byOrder); }
+  get ITEMS() { return this.cfg.items.filter((i) => i.enabled).slice().sort(this.byOrder); }
+  get GROUPS() { return new Map(this.cfg.modifierGroups.filter((g) => g.enabled).map((g) => [g.key, g])); }
+  get ADDON_MAX() { return Number(this.cfg.ordering.addonMax ?? 10); }
+
+  private catIndexOf(item: ItemConfig) { return this.CATS.findIndex((c) => c.key === item.category); }
+  private itemByKey(key: string | null) { return key ? this.ITEMS.find((i) => i.key === key) ?? null : null; }
+  private flag(name: string, fallback = true) {
+    const v = this.cfg.features[name];
+    return v === undefined ? fallback : !!v;
+  }
+
+  /** Modifier groups for one item, plus the generated "without" group from its removables. */
+  private groupsFor(item: ItemConfig | null): Group[] {
+    if (!item) return [];
+    const out: Group[] = [];
+    for (const key of item.modifierGroups) {
+      const g = this.GROUPS.get(key);
+      if (g) out.push(g);
+    }
+    if (item.removable.length) {
+      out.push({
+        key: 'group.remove',
+        name: { ar: 'بدون', en: 'Without' },
+        type: 'remove',
+        required: false,
+        max: null,
+        enabled: true,
+        options: item.removable.map((r) => ({ key: r.key, name: r.name, price: 0, enabled: true })),
+      });
+    }
+    return out;
+  }
+
+  /* --------------------------------------------------------------------- ordering */
+
+  private quotaCount(v: ModifierValue | undefined) {
+    const counts = asCounts(v);
+    let total = 0;
+    for (const k of Object.keys(counts)) total += counts[Number(k)] || 0;
+    return total;
+  }
+
+  private unitPrice(item: ItemConfig | null, sel: ModifierSelection) {
+    if (!item) return 0;
+    let price = item.price;
+    for (const g of this.groupsFor(item)) {
+      const v = sel[g.key];
+      if (g.type === 'one') {
+        const chosen = asIndex(v);
+        if (chosen != null && g.options[chosen]) price += g.options[chosen].price;
+      } else if (g.type === 'many') {
+        const counts = asCounts(v);
+        for (const k of Object.keys(counts)) {
+          const i = Number(k);
+          if (g.options[i]) price += g.options[i].price * (counts[i] || 0);
+        }
+      } else if (g.type === 'remove') {
+        for (const i of asList(v)) if (g.options[i]) price += g.options[i].price;
+      }
+    }
+    return price;
+  }
+
+  /** One human line per chosen modifier — this is what the kitchen ticket shows. */
+  private summarize(item: ItemConfig | null, sel: ModifierSelection, notes: string) {
+    const out: string[] = [];
+    for (const g of this.groupsFor(item)) {
+      const v = sel[g.key];
+      if (g.type === 'one') {
+        const chosen = asIndex(v);
+        if (chosen != null && g.options[chosen]) out.push(this.nm(g.options[chosen].name));
+      } else if (g.type === 'many') {
+        const counts = asCounts(v);
+        for (const k of Object.keys(counts)) {
+          const i = Number(k);
+          const n = counts[i] || 0;
+          if (n > 0) out.push('+ ' + this.nm(g.options[i].name) + (n > 1 ? ' ×' + n : ''));
+        }
+      } else if (g.type === 'remove') {
+        for (const i of asList(v)) out.push(fill(this.t['group.without'], { name: this.nm(g.options[i].name) }));
+      } else if (g.type === 'quota') {
+        const counts = asCounts(v);
+        const parts: string[] = [];
+        for (const k of Object.keys(counts)) {
+          const i = Number(k);
+          const n = counts[i] || 0;
+          if (n > 0) parts.push(this.nm(g.options[i].name) + (n > 1 ? ' ×' + n : ''));
+        }
+        if (parts.length) out.push(parts.join('، '));
+      }
+    }
+    if (notes && notes.trim()) out.push(fill(this.t['line.note'], { text: notes.trim() }));
+    return out;
+  }
+
+  /** Stable option IDs in the same repeated-array shape accepted by the secure quote RPC. */
+  private optionIds(item: ItemConfig | null, sel: ModifierSelection) {
+    const ids: string[] = [];
+    for (const group of this.groupsFor(item)) {
+      const value = sel[group.key];
+      if (group.type === 'one') {
+        const index = asIndex(value);
+        if (index != null && group.options[index]) ids.push(group.options[index].key);
+      } else if (group.type === 'remove') {
+        for (const index of asList(value)) if (group.options[index]) ids.push(group.options[index].key);
+      } else {
+        for (const [rawIndex, count] of Object.entries(asCounts(value))) {
+          const option = group.options[Number(rawIndex)];
+          if (option) for (let copy = 0; copy < count; copy += 1) ids.push(option.key);
+        }
+      }
+    }
+    return ids;
+  }
+
+  /** How many required groups are still unanswered. */
+  private missing(item: ItemConfig | null, sel: ModifierSelection) {
+    let n = 0;
+    for (const g of this.groupsFor(item)) {
+      if (!g.required) continue;
+      const v = sel[g.key];
+      if (g.type === 'one' && asIndex(v) == null) n++;
+      if (g.type === 'quota' && this.quotaCount(v) !== g.max) n++;
+    }
+    return n;
+  }
+
+  /* ----------------------------------------------------------------- navigation */
+
+  componentDidMount() {
+    const { screen, itemKey } = parsePath(window.location.pathname);
+    if (screen !== 'menu') this.setState({ screen, itemKey: itemKey ?? null });
+    window.addEventListener('popstate', this.onPop);
+    if (readCustomerSession()) void this.loadAccount();
+  }
+  componentWillUnmount() { window.removeEventListener('popstate', this.onPop); }
+
+  private onPop = () => {
+    const { screen, itemKey } = parsePath(window.location.pathname);
+    this.setState({ screen, itemKey: itemKey ?? this.state.itemKey });
+  };
+
+  private push(screen: Screen, itemKey?: string | null) {
+    const path = pathFor(screen, itemKey ?? undefined);
+    if (window.location.pathname !== path) window.history.pushState({ screen }, '', path);
+  }
+
+  private go(screen: Screen) {
+    this.setState({ screen });
+    this.push(screen);
+    window.scrollTo(0, 0);
+    if (screen === 'orders' && this.state.signedIn) void this.loadOrders();
+  }
+
+  private fail = (cause: unknown) => {
+    const error = cause instanceof Error ? cause.message : String(cause);
+    this.setState({ error, busy: false });
+  };
+
+  private loadAccount = async () => {
+    try {
+      const body = await customerRequest<{ customer: CustomerProfile; addresses: CustomerAddress[] }>('profile');
+      const addresses = Array.isArray(body.addresses) ? body.addresses : [];
+      let selectedAddressId = this.state.selectedAddressId;
+      if (!selectedAddressId || !addresses.some((address) => address.id === selectedAddressId)) {
+        selectedAddressId = addresses[0]?.id || null;
+      }
+      const chosen = addresses.find((address) => address.id === selectedAddressId);
+      const areaIdx = chosen ? this.areaIndexForAddress(chosen) : this.state.areaIdx;
+      this.setState({
+        signedIn: true,
+        profile: body.customer,
+        addresses,
+        selectedAddressId,
+        areaIdx: Math.max(0, areaIdx),
+        addr: chosen ? {
+          street: chosen.street,
+          landmark: chosen.details,
+          phone: body.customer?.phone || '',
+          label: chosen.label || { ar: 'البيت', en: 'Home' },
+        } : { ...this.state.addr, phone: body.customer?.phone || this.state.addr.phone },
+      });
+      if (selectedAddressId) localStorage.setItem('cc.customer.address.v1', selectedAddressId);
+      await this.loadOrders();
+      return body.customer;
+    } catch (cause) {
+      this.fail(cause);
+      return null;
+    }
+  };
+
+  private loadOrders = async () => {
+    try {
+      const body = await customerRequest<{ orders: CustomerOrder[] }>('orders');
+      const history: HistoryOrder[] = (body.orders || []).map((order) => ({
+        no: String(order.orderNo),
+        when: order.createdAt ? new Date(order.createdAt).toLocaleString(this.props.locale === 'ar' ? 'ar-IQ' : 'en-IQ') : '',
+        total: Number(order.finalTotal ?? order.total ?? 0),
+        status: String(order.status || ''),
+        lines: [String(order.status || ''), String(order.branch || '')].filter(Boolean),
+      }));
+      this.setState({ history });
+    } catch (cause) { this.fail(cause); }
+  };
+
+  private areaIndexForAddress(address: CustomerAddress) {
+    return this.AREAS.findIndex((area) =>
+      area.routingKey === address.area || area.name.ar === address.area || area.name.en === address.area);
+  }
+
+  private openItem(key: string) {
+    this.setState({ screen: 'item', itemKey: key, sel: {}, qty: 1, notes: '' });
+    this.push('item', key);
+    window.scrollTo(0, 0);
+  }
+
+  /* -------------------------------------------------------------- selection ops */
+
+  private pickOne(gid: string, i: number) {
+    this.setState((s) => ({ sel: { ...s.sel, [gid]: i } }));
+  }
+  private toggleMany(gid: string, i: number) {
+    this.setState((s) => {
+      const cur = asList(s.sel[gid]).slice();
+      const at = cur.indexOf(i);
+      if (at > -1) cur.splice(at, 1); else cur.push(i);
+      return { sel: { ...s.sel, [gid]: cur } };
+    });
+  }
+  private bumpAddon(gid: string, i: number, d: number) {
+    this.setState((s): Pick<State, 'sel'> | null => {
+      const cur: ModifierCounts = { ...asCounts(s.sel[gid]) };
+      const next = (cur[i] || 0) + d;
+      if (next < 0 || next > this.ADDON_MAX) return null;
+      cur[i] = next;
+      if (cur[i] <= 0) delete cur[i];
+      return { sel: { ...s.sel, [gid]: cur } };
+    });
+  }
+  private bumpQuota(gid: string, i: number, d: number, max: number) {
+    this.setState((s): Pick<State, 'sel'> | null => {
+      const cur: ModifierCounts = { ...asCounts(s.sel[gid]) };
+      const total = this.quotaCount(cur);
+      const now = cur[i] || 0;
+      if (d > 0 && total >= max) return null;
+      if (d < 0 && now <= 0) return null;
+      cur[i] = now + d;
+      if (cur[i] <= 0) delete cur[i];
+      return { sel: { ...s.sel, [gid]: cur } };
+    });
+  }
+
+  /* -------------------------------------------------------------------- the cart */
+
+  private addToCart() {
+    const item = this.itemByKey(this.state.itemKey);
+    if (!item || this.missing(item, this.state.sel) > 0) return;
+    const line: CartLine = {
+      itemKey: item.key,
+      name: this.nm(item.name),
+      unit: this.unitPrice(item, this.state.sel),
+      qty: this.state.qty,
+      notes: this.summarize(item, this.state.sel, this.state.notes),
+      optionIds: this.optionIds(item, this.state.sel),
+      note: this.state.notes.trim(),
+    };
+    this.setState((s) => ({ cart: s.cart.concat([line]), quote: null, screen: 'cart' }));
+    this.push('cart');
+    window.scrollTo(0, 0);
+  }
+
+  private quickAdd(key: string) {
+    const item = this.itemByKey(key);
+    if (!item) return;
+    if (this.missing(item, {}) > 0) { this.openItem(key); return; }
+    this.setState((s) => {
+      const at = s.cart.findIndex((l) => l.itemKey === key && l.notes.length === 0);
+      if (at > -1) {
+        const c = s.cart.slice();
+        c[at] = { ...c[at], qty: c[at].qty + 1 };
+        return { cart: c, quote: null };
+      }
+      return { cart: s.cart.concat([{
+        itemKey: key, name: this.nm(item.name), unit: item.price, qty: 1, notes: [], optionIds: [], note: '',
+      }]), quote: null };
+    });
+  }
+
+  private lineQty(i: number, d: number) {
+    this.setState((s) => {
+      const c = s.cart.slice();
+      c[i] = { ...c[i], qty: c[i].qty + d };
+      if (c[i].qty <= 0) c.splice(i, 1);
+      return { cart: c, quote: null };
+    });
+  }
+  private removeLine(i: number) {
+    this.setState((s) => { const c = s.cart.slice(); c.splice(i, 1); return { cart: c, quote: null }; });
+  }
+
+  get subtotal() {
+    return this.state.quote
+      ? Number(this.state.quote.subtotal || 0)
+      : this.state.cart.reduce((t, l) => t + l.unit * l.qty, 0);
+  }
+  get area() {
+    return this.AREAS[this.state.areaIdx] ?? this.AREAS[0] ?? {
+      key: '', routingKey: '', name: { ar: '', en: '' }, deliveryFee: 0, deliveryMinutes: 0, enabled: true, order: 0,
+    };
+  }
+  get freeOver() { return Number(this.cfg.ordering.freeDeliveryOver || 0); }
+  get fee() {
+    if (this.state.quote) return Number(this.state.quote.deliveryFee || 0);
+    return this.freeOver > 0 && this.subtotal >= this.freeOver ? 0 : this.area.deliveryFee;
+  }
+  get minOrder() { return Number(this.cfg.ordering.minOrder || 0); }
+  get belowMin() { return this.minOrder > 0 && this.subtotal < this.minOrder; }
+  get promoActive() {
+    const p = this.cfg.payment.promo;
+    if (!p.enabled) return false;
+    const now = new Date();
+    if (p.startAt && now < new Date(p.startAt)) return false;
+    if (p.endAt && now > new Date(p.endAt)) return false;
+    return true;
+  }
+  get discount() {
+    if (this.state.quote) return Number(this.state.quote.discount || 0);
+    return this.state.promoOn ? Math.round(this.subtotal * (Number(this.cfg.payment.promo.percent || 0) / 100)) : 0;
+  }
+  get total() { return this.state.quote ? Number(this.state.quote.finalTotal || 0) : this.subtotal + this.fee - this.discount; }
+
+  private orderItemsPayload() {
+    return this.state.cart.map((line) => ({
+      sku: this.itemByKey(line.itemKey)?.sku || line.itemKey,
+      qty: line.qty,
+      optionIds: line.optionIds,
+      note: line.note,
+    }));
+  }
+
+  private currentAddress() {
+    return this.state.addresses.find((address) => address.id === this.state.selectedAddressId) || null;
+  }
+
+  private reviewCheckout = async () => {
+    if (!this.state.cart.length || this.state.busy || this.belowMin) return;
+    if (!this.state.signedIn) {
+      this.setState({ desiredAfterAuth: 'checkout', screen: 'signin', authError: '' });
+      this.push('signin');
+      return;
+    }
+    if (!this.state.profile?.firstName || !this.state.profile?.lastName || !this.state.profile?.phone) {
+      this.setState({ error: this.props.locale === 'ar' ? 'يجب إكمال الاسم ورقم الهاتف في حساب Staging أولاً.' : 'Complete the name and phone number in your Staging account first.' });
+      return;
+    }
+    if (!this.state.selectedAddressId) { this.go('address'); return; }
+    this.setState({ busy: true, error: '' });
+    try {
+      const body = await customerRequest<{ quote: TrustedQuote }>('quote', {
+        serviceType: 'delivery',
+        addressId: this.state.selectedAddressId,
+        items: this.orderItemsPayload(),
+        promoCode: this.state.promo.trim(),
+        deliveryWhen: 'now',
+      });
+      this.setState({ quote: body.quote, promoOn: Boolean(body.quote.promoCode), screen: 'checkout', busy: false });
+      this.push('checkout');
+      window.scrollTo(0, 0);
+    } catch (cause) { this.fail(cause); }
+  };
+
+  private placeOrder = async () => {
+    if (this.state.busy || this.submitting) return;
+    if (!this.state.quote) { await this.reviewCheckout(); return; }
+    this.submitting = true;
+    this.setState({ busy: true, error: '' });
+    try {
+      const requestId = this.state.pendingRequestId || (typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `web-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+      if (!this.state.pendingRequestId) {
+        sessionStorage.setItem('cc.customer.pending-order.v1', requestId);
+        this.setState({ pendingRequestId: requestId });
+      }
+      const body = await customerRequest<{ order: CustomerOrder }>('create-order', {
+        platform: 'web',
+        clientRequestId: requestId,
+        serviceType: 'delivery',
+        addressId: this.state.selectedAddressId,
+        items: this.orderItemsPayload(),
+        promoCode: this.state.promo.trim(),
+        deliveryWhen: 'now',
+        generalNotes: this.state.orderNote.trim(),
+      });
+      const created = body.order;
+      const no = String(created.orderNo);
+    const order: HistoryOrder = {
+      no,
+      when: this.t['orders.today'],
+      total: Number(created.finalTotal ?? this.state.quote.finalTotal ?? 0),
+      status: String(created.status || 'waiting'),
+      lines: this.state.cart.map((l) => (l.qty > 1 ? l.qty + '× ' : '') + l.name) as Text[],
+    };
+    this.setState((s) => ({
+      lastOrder: order, history: [order].concat(s.history),
+      cart: [], quote: null, promoOn: false, promo: '', screen: 'confirm', busy: false, pendingRequestId: null,
+    }));
+    sessionStorage.removeItem('cc.customer.pending-order.v1');
+    this.push('confirm');
+    window.scrollTo(0, 0);
+      this.submitting = false;
+      void this.loadOrders();
+    } catch (cause) { this.submitting = false; this.fail(cause); }
+  };
+
+  private saveAddress = async () => {
+    if (this.state.busy) return;
+    if (!this.state.signedIn) {
+      this.setState({ desiredAfterAuth: 'address', screen: 'signin' }); this.push('signin'); return;
+    }
+    const street = this.nm(this.state.addr.street).trim();
+    if (!street) {
+      this.setState({ error: this.props.locale === 'ar' ? 'أدخل اسم الشارع.' : 'Enter the street.' }); return;
+    }
+    this.setState({ busy: true, error: '' });
+    try {
+      const body = await customerRequest<{ address: CustomerAddress; addresses: CustomerAddress[] }>('address-save', {
+        label: this.nm(this.state.addr.label),
+        area: this.area.routingKey || this.nm(this.area.name),
+        street,
+        details: this.nm(this.state.addr.landmark),
+      });
+      localStorage.setItem('cc.customer.address.v1', body.address.id);
+      this.setState({
+        addresses: body.addresses || [], selectedAddressId: body.address.id, quote: null, busy: false,
+        screen: this.state.cart.length ? 'cart' : 'menu',
+      });
+      this.push(this.state.cart.length ? 'cart' : 'menu');
+    } catch (cause) { this.fail(cause); }
+  };
+
+  private continueEmail = () => {
+    const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(this.state.email.trim());
+    if (!valid) { this.setState({ authError: this.props.locale === 'ar' ? 'أدخل بريداً إلكترونياً صحيحاً.' : 'Enter a valid email address.' }); return; }
+    this.setState({ screen: 'password', authError: '' }); this.push('password');
+  };
+
+  private submitPassword = async () => {
+    if (this.state.password.length < 8 || this.state.busy) {
+      if (this.state.password.length < 8) this.setState({ authError: this.props.locale === 'ar' ? 'كلمة المرور يجب أن تكون 8 أحرف على الأقل.' : 'Password must be at least 8 characters.' });
+      return;
+    }
+    this.setState({ busy: true, authError: '' });
+    try {
+      await signInCustomer(this.state.email.trim().toLowerCase(), this.state.password);
+      const profile = await this.loadAccount();
+      const target = this.state.desiredAfterAuth || 'menu';
+      this.setState({ signedIn: true, profile: profile || this.state.profile, busy: false, password: '', desiredAfterAuth: null, screen: target });
+      this.push(target);
+    } catch (cause) {
+      this.setState({ authError: cause instanceof Error ? cause.message : String(cause), busy: false });
+    }
+  };
+
+  private accountAction = async () => {
+    if (!this.state.signedIn) {
+      this.setState({ screen: 'signin', authError: '', desiredAfterAuth: 'account' }); this.push('signin'); return;
+    }
+    await signOutCustomer();
+    this.setState({ signedIn: false, profile: null, addresses: [], selectedAddressId: null, history: [], screen: 'signin' });
+    this.push('signin');
+  };
+
+  /* ---------------------------------------------------------------- view model */
+
+  buildViewModel(): ViewModel {
+    const s = this.state;
+    const t = this.t;
+    const A = this.area;
+    const cashOnly = !this.flag('cardPayment', false);
+    const q = s.q.trim();
+    const items = this.ITEMS;
+
+    const src = q
+      ? items.filter((it) => this.nm(it.name).indexOf(q) > -1 || this.nm(it.description).indexOf(q) > -1)
+      : items.filter((it) => this.catIndexOf(it) === s.cat);
+
+    const item = this.itemByKey(s.itemKey);
+    const miss = item ? this.missing(item, s.sel) : 0;
+
+    const ink = '#201e1d';
+    const red = 'var(--color-accent)';
+    const div = 'var(--color-divider)';
+    const grey = 'var(--color-neutral-600)';
+
+    const groups: GroupVM[] = this.groupsFor(item).map((g): GroupVM => {
+      const v = s.sel[g.key];
+      const common = {
+        name: this.nm(g.name),
+        isPick: g.type === 'one' || g.type === 'remove',
+        isCount: g.type === 'many' || g.type === 'quota',
+        isQuota: g.type === 'quota',
+      };
+      if (g.type === 'one') {
+        const chosen = asIndex(v);
+        return {
+          ...common,
+          hint: t['group.hintOne'],
+          badge: t['group.required'],
+          badgeBg: red, badgeFg: '#fff', badgeBc: red,
+          opts: g.options.map((o, i): OptionVM => ({
+            n: this.nm(o.name),
+            plus: o.price ? '+ ' + money(o.price) + ' ' + t['common.currency'] : '',
+            deco: 'none', w: chosen === i ? 800 : 500, fg: ink, priceFg: grey,
+            dotRadius: '50%', boxBg: 'transparent', tick: 0,
+            dotBc: chosen === i ? red : 'var(--color-neutral-500)', dotBg: red, dotOp: chosen === i ? 1 : 0,
+            pick: () => this.pickOne(g.key, i),
+          })),
+        };
+      }
+      if (g.type === 'remove') {
+        const removed = asList(v);
+        return {
+          ...common,
+          hint: t['group.hintRemove'],
+          badge: t['group.optional'],
+          badgeBg: 'transparent', badgeFg: grey, badgeBc: div,
+          opts: g.options.map((o, i): OptionVM => {
+            const on = removed.indexOf(i) > -1;
+            return {
+              n: this.nm(o.name), plus: '', deco: on ? 'line-through' : 'none', w: on ? 800 : 500,
+              fg: on ? ink : 'var(--color-text)', priceFg: grey, dotRadius: '0',
+              dotBc: on ? ink : 'var(--color-neutral-500)', boxBg: on ? ink : 'transparent',
+              dotBg: 'transparent', dotOp: 0, tick: on ? 1 : 0,
+              pick: () => this.toggleMany(g.key, i),
+            };
+          }),
+        };
+      }
+      if (g.type === 'many') {
+        const counts = asCounts(v);
+        return {
+          ...common,
+          hint: t['group.hintMany'],
+          badge: t['group.optional'],
+          badgeBg: 'transparent', badgeFg: grey, badgeBc: div,
+          opts: g.options.map((o, i): OptionVM => {
+            const n = counts[i] || 0;
+            const full = n >= this.ADDON_MAX;
+            return {
+              n: this.nm(o.name), count: n, w: n ? 800 : 500, fg: n ? ink : 'var(--color-text)',
+              plus: o.price
+                ? (n > 1
+                  ? '+ ' + money(o.price) + ' × ' + n + ' = ' + money(o.price * n) + ' ' + t['common.currency']
+                  : '+ ' + money(o.price) + ' ' + t['common.currency'])
+                : t['group.free'],
+              priceFg: n ? 'var(--color-accent-700)' : grey,
+              bc: n ? ink : div, decOp: n ? 1 : 0.3, incOp: full ? 0.3 : 1,
+              incBg: n ? ink : 'transparent', incFg: n ? '#f3f2f2' : ink,
+              inc: () => this.bumpAddon(g.key, i, 1), dec: () => this.bumpAddon(g.key, i, -1),
+            };
+          }),
+        };
+      }
+      const counts = asCounts(v);
+      const max = Number(g.max || 0);
+      const c = this.quotaCount(v);
+      const left = max - c;
+      const full = c >= max;
+      return {
+        ...common,
+        hint: t['group.hintQuota'],
+        badge: t['group.required'],
+        badgeBg: red, badgeFg: '#fff', badgeBc: red,
+        quotaLabel: fill(t['group.quotaLabel'], { n: c, max }),
+        quotaLeft: left > 0 ? fill(t['group.quotaLeft'], { n: left }) : t['group.quotaDone'],
+        bars: Array.from({ length: max }, (_, i): QuotaBarVM => ({ bg: i < c ? red : 'var(--color-neutral-700)' })),
+        opts: g.options.map((o, i): OptionVM => {
+          const n = counts[i] || 0;
+          return {
+            n: this.nm(o.name), count: n, w: n ? 800 : 500, fg: n ? ink : 'var(--color-text)',
+            plus: '', priceFg: grey, bc: n ? ink : div,
+            decOp: n ? 1 : 0.3, incOp: full ? 0.3 : 1,
+            incBg: n ? ink : 'transparent', incFg: n ? '#f3f2f2' : ink,
+            inc: () => this.bumpQuota(g.key, i, 1, max), dec: () => this.bumpQuota(g.key, i, -1, max),
+          };
+        }),
+      };
+    });
+
+    const cartQty = s.cart.reduce((t2, l) => t2 + l.qty, 0);
+    const tabOn = (k: string) =>
+      s.screen === k
+      || (k === 'menu' && (s.screen === 'cats' || s.screen === 'item'))
+      || (k === 'cart' && (s.screen === 'checkout' || s.screen === 'confirm'));
+
+    const savedOn = this.flag('savedAddresses', true) && s.addresses.length > 0;
+    const upsellTabs = this.cfg.upsellTabs;
+    const upsellCategory = upsellTabs[s.upsellTab]?.category;
+
+    return {
+      t,
+      dir: this.props.dir,
+      lang: this.props.locale,
+
+      isMenu: s.screen === 'menu', isItem: s.screen === 'item', isCart: s.screen === 'cart',
+      isCheckout: s.screen === 'checkout', isConfirm: s.screen === 'confirm', isAddress: s.screen === 'address',
+      isOrders: s.screen === 'orders', isAccount: s.screen === 'account', isSignin: s.screen === 'signin',
+      isOtp: s.screen === 'password', isCats: s.screen === 'cats', isArea: s.screen === 'area',
+
+      /* home */
+      showPoster: sectionVisible(this.cfg, 'home.poster') && this.flag('poster', true) && !q,
+      showHero: sectionVisible(this.cfg, 'home.featured') && this.flag('featuredBanner', true) && !q,
+      showSearch: sectionVisible(this.cfg, 'home.search') && this.flag('search', true),
+      posterKicker: t['copy.posterKicker'], posterLine1: t['copy.posterLine1'], posterLine2: t['copy.posterLine2'],
+      featuredKicker: t['copy.featuredKicker'], featuredTitle: t['copy.featuredTitle'],
+      brandName: this.nm(this.cfg.brand.name),
+      brandLogo: this.cfg.assets['brand.logo']?.src || this.cfg.brand.logo || 'assets/logo-tight.png',
+
+      areaName: this.nm(A.name), areaMins: Number(s.quote?.eta || A.deliveryMinutes), areaFee: money(this.fee),
+      addrStreet: this.nm(s.addr.street), addrLandmark: this.nm(s.addr.landmark),
+      addrPhone: s.profile?.phone || s.addr.phone, addrLabel: this.nm(s.addr.label),
+
+      query: s.q, hasQuery: q.length > 0, noQuery: q.length === 0,
+      searchPlaceholder: t['copy.searchPlaceholder'],
+      onQuery: (e: React.ChangeEvent<HTMLInputElement>) => this.setState({ q: e.target.value }),
+      clearQuery: () => this.setState({ q: '' }),
+
+      catName: this.nm(this.CATS[s.cat]?.name),
+      cats: ((): CategoryStripVM[] => {
+        const N = 4;
+        const n = this.CATS.length;
+        const start = Math.min(Math.max(s.cat - 1, 0), Math.max(n - N, 0));
+        return this.CATS.slice(start, start + N).map((c, j) => {
+          const i = start + j;
+          return {
+            short: this.nm(c.short), w: s.cat === i ? 800 : 600,
+            bg: s.cat === i ? ink : 'transparent',
+            fg: s.cat === i ? 'var(--color-bg)' : 'var(--color-neutral-700)',
+            pick: () => this.setState({ cat: i }),
+          };
+        });
+      })(),
+      catTiles: this.CATS.map((c, i): CategoryTileVM => ({
+        full: this.nm(c.name),
+        image: c.image || `category.${c.key}`,
+        span: i === this.CATS.length - 1 && this.CATS.length % 2 === 1 ? 'span 2' : 'auto',
+        h: i === this.CATS.length - 1 && this.CATS.length % 2 === 1 ? '104px' : '128px',
+        plateBg: s.cat === i ? red : ink, plateFg: s.cat === i ? '#fff' : 'var(--color-bg)',
+        pick: () => { this.setState({ cat: i, screen: 'menu' }); this.push('menu'); window.scrollTo(0, 0); },
+      })),
+      goCats: () => this.go('cats'),
+      goArea: () => { this.setState({ screen: 'area', areaQuery: '' }); this.push('area'); window.scrollTo(0, 0); },
+
+      hasSaved: savedOn,
+      savedList: s.addresses.map((sa): SavedAddressVM => {
+        const on = s.selectedAddressId === sa.id;
+        const addressArea = this.AREAS[this.areaIndexForAddress(sa)];
+        return {
+          label: sa.label, street: sa.street, area: addressArea ? this.nm(addressArea.name) : sa.area,
+          bg: on ? 'var(--color-accent-100)' : 'transparent',
+          dotBc: on ? red : 'var(--color-neutral-500)', dotBg: on ? red : 'transparent',
+          pick: () => {
+            localStorage.setItem('cc.customer.address.v1', sa.id);
+            this.setState((p) => ({
+              selectedAddressId: sa.id, areaIdx: Math.max(0, this.areaIndexForAddress(sa)), quote: null,
+              addr: { ...p.addr, street: sa.street, landmark: sa.details, label: sa.label },
+            }));
+          },
+        };
+      }),
+
+      areaPanelTitle: savedOn ? t['area.panelTitleAlt'] : t['area.panelTitle'],
+      areaQuery: s.areaQuery, hasAreaQuery: s.areaQuery.trim().length > 0,
+      onAreaQuery: (e: React.ChangeEvent<HTMLInputElement>) => this.setState({ areaQuery: e.target.value }),
+      clearAreaQuery: () => this.setState({ areaQuery: '' }),
+      areaList: ((): AreaRowVM[] => {
+        const aq = s.areaQuery.trim();
+        return this.AREAS.map((a, i) => ({ a, i }))
+          .filter((x) => !aq || this.nm(x.a.name).indexOf(aq) > -1)
+          .map((x): AreaRowVM => ({
+            n: this.nm(x.a.name), w: s.areaIdx === x.i ? 800 : 600,
+            bg: s.areaIdx === x.i ? 'var(--color-accent-100)' : 'transparent',
+            dotBc: s.areaIdx === x.i ? red : 'var(--color-neutral-500)',
+            dotBg: s.areaIdx === x.i ? red : 'transparent',
+            pick: () => this.setState({ areaIdx: x.i, selectedAddressId: null, quote: null }),
+          }));
+      })(),
+      noAreaResults: (() => {
+        const aq = s.areaQuery.trim();
+        return aq.length > 0 && !this.AREAS.some((a) => this.nm(a.name).indexOf(aq) > -1);
+      })(),
+      outsideZone: t['copy.outsideZone'],
+
+      listTitle: q ? t['menu.searchResults'] : this.nm(this.CATS[s.cat]?.name),
+      listCount: fill(t['menu.itemCount'], { n: src.length }),
+      items: src.map((it): MenuItemVM => ({
+        n: this.nm(it.name), d: this.nm(it.description), price: money(it.price),
+        image: it.image || `item.${it.key}`,
+        tag: it.tag ? this.nm(it.tag) : '', open: () => this.openItem(it.key),
+      })),
+      noResultsVisible: src.length === 0,
+      noResultsTitle: t['copy.noResults'],
+      openFeature: () => {
+        const key = this.cfg.sections['home.featured']?.itemKey;
+        const target = (key && items.find((i) => i.key === key)) || items.find((i) => !!i.tag);
+        if (target) this.openItem(target.key);
+      },
+
+      /* item */
+      itemCat: item ? this.nm(this.CATS[this.catIndexOf(item)]?.name) : '',
+      itemName: item ? this.nm(item.name) : '',
+      itemDesc: item ? this.nm(item.description) : '',
+      itemBase: item ? money(item.price) : '0',
+      itemImage: item?.image || (item ? `item.${item.key}` : 'productPlaceholder'),
+      groups,
+      qty: s.qty, notes: s.notes,
+      itemNotesTitle: t['copy.itemNotesTitle'], itemNotesHint: t['copy.itemNotesHint'],
+      itemNoteMax: this.cfg.ordering.itemNoteMaxLength,
+      notesCount: fill(t['item.notesCounter'], { n: s.notes.length, max: this.cfg.ordering.itemNoteMaxLength }),
+      onNotes: (e: React.ChangeEvent<HTMLTextAreaElement>) => this.setState({ notes: e.target.value.slice(0, this.cfg.ordering.itemNoteMaxLength) }),
+      qtyUp: () => this.setState((p) => ({ qty: p.qty + 1 })),
+      qtyDown: () => this.setState((p) => ({ qty: Math.max(1, p.qty - 1) })),
+      trashOp: s.qty <= 1 ? 1 : 0, minusOp: s.qty <= 1 ? 0 : 1,
+      itemTotal: item ? money(this.unitPrice(item, s.sel) * s.qty) : '0',
+      addLabel: miss > 0 ? fill(t['item.completeRequired'], { n: miss }) : t['item.addToCart'],
+      addBg: miss > 0 ? 'var(--color-neutral-300)' : red,
+      addFg: miss > 0 ? 'var(--color-neutral-600)' : '#fff',
+      addPriceOp: miss > 0 ? 0 : 1,
+      addToCart: () => this.addToCart(),
+
+      /* cart */
+      cartCount: fill(cartQty === 1 ? t['cart.itemsOne'] : t['cart.itemsMany'], { n: cartQty }),
+      cartSubtotal: money(this.subtotal),
+      showCartBar: cartQty > 0 && s.screen === 'menu',
+      hasCart: cartQty > 0, cartQty,
+      cartEmpty: s.cart.length === 0, cartFull: s.cart.length > 0,
+      emptyCartTitle: t['copy.emptyCartTitle'], emptyCartBody: t['copy.emptyCartBody'],
+      lines: s.cart.map((l, i): CartLineVM => ({
+        n: l.name, qty: l.qty, unit: money(l.unit), total: money(l.unit * l.qty),
+        image: this.itemByKey(l.itemKey)?.image || `item.${l.itemKey}`,
+        notes: l.notes, noteLine: l.notes.join(' · '),
+        trashOp: l.qty <= 1 ? 1 : 0, minusOp: l.qty <= 1 ? 0 : 1,
+        inc: () => this.lineQty(i, 1), dec: () => this.lineQty(i, -1), remove: () => this.removeLine(i),
+      })),
+
+      showUpsell: sectionVisible(this.cfg, 'cart.upsell') && this.flag('upsell', true),
+      upsellTitle: t['copy.upsellTitle'], upsellHint: t['copy.upsellHint'],
+      upsellTabs: upsellTabs.map((tab, i): UpsellTabVM => ({
+        label: this.nm(tab.name), w: s.upsellTab === i ? 800 : 600,
+        bc: s.upsellTab === i ? ink : div, bg: s.upsellTab === i ? ink : 'transparent',
+        fg: s.upsellTab === i ? 'var(--color-bg)' : ink,
+        pick: () => this.setState({ upsellTab: i }),
+      })),
+      upsell: items.filter((it) => it.category === upsellCategory).map((it): UpsellItemVM => ({
+        n: this.nm(it.name), image: it.image || `item.${it.key}`, price: money(it.price), add: () => this.quickAdd(it.key),
+      })),
+
+      kitchenNoteOpen: s.kitchenNoteOpen && this.flag('kitchenNotes', true),
+      kitchenNoteLabel: s.orderNote.trim() ? s.orderNote.trim() : t['cart.addNote'],
+      toggleKitchenNote: () => this.setState((p) => ({ kitchenNoteOpen: !p.kitchenNoteOpen })),
+      orderNote: s.orderNote,
+      orderNoteMax: this.cfg.ordering.orderNoteMaxLength,
+      onOrderNote: (e: React.ChangeEvent<HTMLTextAreaElement>) => this.setState({ orderNote: e.target.value.slice(0, this.cfg.ordering.orderNoteMaxLength) }),
+
+      showPromo: sectionVisible(this.cfg, 'cart.promo') && this.flag('promoCodes', true) && this.promoActive,
+      promo: s.promo, promoOn: s.promoOn, discount: money(this.discount),
+      promoTitle: t['copy.promoTitle'], promoPlaceholder: t['copy.promoPlaceholder'],
+      promoCode: this.cfg.payment.promo.code, promoPercent: this.cfg.payment.promo.percent,
+      onPromo: (e: React.ChangeEvent<HTMLInputElement>) => this.setState({ promo: e.target.value }),
+      applyPromo: () => this.setState({ promoOn: false, quote: null }),
+
+      total: money(this.total),
+      feeLabel: this.fee === 0 ? t['cart.free'] : money(this.fee) + ' ' + t['common.currency'],
+      feeFg: this.fee === 0 ? 'var(--color-accent-700)' : 'inherit',
+      showFreeHint: this.freeOver > 0 && this.subtotal < this.freeOver && this.subtotal > 0,
+      freeHint: fill(t['cart.freeHint'], { amount: money(Math.max(0, this.freeOver - this.subtotal)) }),
+      checkoutLabel: this.belowMin ? fill(t['cart.minOrder'], { amount: money(this.minOrder) }) : t['checkout.title'],
+      checkoutBg: this.belowMin ? 'var(--color-neutral-300)' : red,
+      checkoutFg: this.belowMin ? 'var(--color-neutral-600)' : '#fff',
+      checkoutPriceOp: this.belowMin ? 0 : 1,
+
+      /* checkout */
+      isLater: s.timeMode === 'later',
+      asapW: s.timeMode === 'asap' ? 800 : 600,
+      asapBc: s.timeMode === 'asap' ? red : div,
+      asapBg: s.timeMode === 'asap' ? red : 'transparent',
+      asapFg: s.timeMode === 'asap' ? '#fff' : ink,
+      pickAsap: () => this.setState({ timeMode: 'asap' }),
+      cashOnly, cardOpacity: cashOnly ? 0.45 : 1,
+      cardTag: cashOnly ? t['common.comingSoon'] : t['common.enabled'],
+      placeOrder: this.placeOrder,
+
+      /* confirmation */
+      orderNo: s.lastOrder ? s.lastOrder.no : '',
+      orderTotal: s.lastOrder ? money(s.lastOrder.total) : '0',
+      orderLines: s.lastOrder ? s.lastOrder.lines.map((l) => this.nm(l)) : [],
+
+      /* address */
+      addrBack: () => this.go(s.cart.length ? 'cart' : 'menu'),
+      saveAddress: this.saveAddress,
+      areas: this.AREAS.map((a, i): AreaRowVM => ({
+        n: this.nm(a.name),
+        meta: fill(t['area.meta'], { fee: money(a.deliveryFee), mins: a.deliveryMinutes }),
+        w: s.areaIdx === i ? 800 : 600,
+        bg: s.areaIdx === i ? 'var(--color-accent-100)' : 'transparent',
+        dotBc: s.areaIdx === i ? red : 'var(--color-neutral-500)',
+        dotBg: s.areaIdx === i ? red : 'transparent',
+        pick: () => this.setState({ areaIdx: i, selectedAddressId: null, quote: null }),
+      })),
+      onStreet: (e: React.ChangeEvent<HTMLInputElement>) => this.setState((p) => ({ addr: { ...p.addr, street: e.target.value } })),
+      onLandmark: (e: React.ChangeEvent<HTMLInputElement>) => this.setState((p) => ({ addr: { ...p.addr, landmark: e.target.value } })),
+      onPhone: (e: React.ChangeEvent<HTMLInputElement>) => this.setState((p) => ({ addr: { ...p.addr, phone: e.target.value } })),
+      labels: this.cfg.addressLabels.map((l): AddressLabelVM => {
+        const name = this.nm(l.name);
+        const on = this.nm(s.addr.label) === name;
+        return {
+          n: name, w: on ? 800 : 600, bc: on ? red : div,
+          bg: on ? red : 'transparent', fg: on ? '#fff' : ink,
+          pick: () => this.setState((p) => ({ addr: { ...p.addr, label: l.name } })),
+        };
+      }),
+
+      /* orders + account */
+      history: s.history.map((o): HistoryRowVM => ({
+        no: o.no, when: this.nm(o.when), total: money(o.total),
+        summary: o.lines.map((l) => this.nm(l)).join(' · '),
+        reorder: () => this.go('menu'),
+      })),
+      historyCount: fill(t['orders.count'], { n: s.history.length }),
+      notifBg: s.notif ? red : 'transparent',
+      notifKnob: s.notif ? '#fff' : '#201e1d',
+      notifJustify: s.notif ? 'flex-start' : 'flex-end',
+      toggleNotif: () => this.setState((p) => ({ notif: !p.notif })),
+
+      /* auth */
+      email: s.email, password: s.password,
+      onEmail: (e: React.ChangeEvent<HTMLInputElement>) => this.setState({ email: e.target.value, authError: '' }),
+      onPassword: (e: React.ChangeEvent<HTMLInputElement>) => this.setState({ password: e.target.value, authError: '' }),
+      authError: s.authError,
+      accountActionLabel: s.signedIn ? t['account.signOut'] : (this.props.locale === 'ar' ? 'تسجيل الدخول' : 'Sign in'),
+      otpSendBg: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email.trim()) ? red : 'var(--color-neutral-300)',
+      otpSendFg: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email.trim()) ? '#fff' : 'var(--color-neutral-600)',
+      sendOtp: this.continueEmail,
+      otpBoxes: [] as OtpBoxVM[],
+      keys: [] as KeypadKeyVM[],
+      verifyBg: s.password.length >= 8 ? red : 'var(--color-neutral-300)',
+      verifyFg: s.password.length >= 8 ? '#fff' : 'var(--color-neutral-600)',
+      verifyOtp: this.submitPassword,
+
+      busy: s.busy,
+      error: s.error,
+      dismissError: () => this.setState({ error: '' }),
+      toggleLanguage: () => this.props.onLocale(this.props.locale === 'ar' ? 'en' : 'ar'),
+
+      /* shell */
+      showNav: sectionVisible(this.cfg, 'bottomNav') && s.screen !== 'signin' && s.screen !== 'password' && s.screen !== 'item',
+      tabMenuFg: tabOn('menu') ? ink : 'var(--color-neutral-600)', tabMenuW: tabOn('menu') ? 800 : 600,
+      tabMenuBar: tabOn('menu') ? red : 'transparent', tabMenuSw: tabOn('menu') ? 2.4 : 1.9,
+      tabCartFg: tabOn('cart') ? ink : 'var(--color-neutral-600)', tabCartW: tabOn('cart') ? 800 : 600,
+      tabCartBar: tabOn('cart') ? red : 'transparent', tabCartSw: tabOn('cart') ? 2.4 : 1.9,
+      tabOrdersFg: tabOn('orders') ? ink : 'var(--color-neutral-600)', tabOrdersW: tabOn('orders') ? 800 : 600,
+      tabOrdersBar: tabOn('orders') ? red : 'transparent', tabOrdersSw: tabOn('orders') ? 2.4 : 1.9,
+      tabAccountFg: tabOn('account') ? ink : 'var(--color-neutral-600)', tabAccountW: tabOn('account') ? 800 : 600,
+      tabAccountBar: tabOn('account') ? red : 'transparent', tabAccountSw: tabOn('account') ? 2.4 : 1.9,
+
+      goMenu: () => this.go('menu'), goCart: () => this.go('cart'), goCheckout: this.reviewCheckout,
+      goOrders: () => this.go('orders'), goAccount: () => this.go('account'), goAddress: () => this.go('address'),
+      goSignin: this.accountAction,
+    };
+  }
+
+  render() {
+    return AppScreens(this.buildViewModel());
+  }
+}
+
+export default OrderingApp;
