@@ -11,6 +11,7 @@
     "dev": "vite",
     "build": "npm run typecheck && vite build",
     "preview": "vite preview --port 4173",
+    "check": "npm run typecheck && npm test",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "browsers": "playwright install chromium",
     "test": "node --test tests/*.test.mjs",
