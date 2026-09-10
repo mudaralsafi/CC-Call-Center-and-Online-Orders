@@ -98,7 +98,7 @@ try {
  await icon.locator('input[type="file"]').first().setInputFiles(path.join(root,'public/assets/logo-tight.png'));
  await page.waitForFunction(()=>document.querySelector('[data-selected-element="shared.svg.012"] img')?.getAttribute('src')?.includes('127.0.0.1'));
  assert.equal(uploaded,1);await preview.locator('img[data-cc-element="shared.svg.012"]').waitFor();
- failPublish=true;await page.getByRole('button',{name:'Publish',exact:true}).click();await page.getByText('Save failed',{exact:true}).waitFor();assert.equal(published.elements['shared.svg.012'],undefined);failPublish=false;
+ failPublish=true;await page.getByRole('button',{name:'Publish',exact:true}).click();await page.getByText(/Save failed/).waitFor();await page.getByRole('alert').filter({hasText:'QA unavailable'}).waitFor();assert.equal(published.elements['shared.svg.012'],undefined);failPublish=false;
  await page.screenshot({path:path.join(out,'admin-element-editor.png'),fullPage:false});
  results.push('PASS admin draft/save/reload/publish/customer refresh, element selection, uploaded icon, publish failure preserved');
  await context.close();assert.deepEqual(errors,[],'browser runtime errors');
