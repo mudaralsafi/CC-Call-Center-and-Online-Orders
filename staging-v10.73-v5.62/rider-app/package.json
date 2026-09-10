@@ -1,0 +1,28 @@
+{
+  "name": "city-center-rider-staging",
+  "version": "0.1.0",
+  "private": true,
+  "main": "index.js",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs",
+    "bundle": "expo export --platform android --platform ios"
+  },
+  "dependencies": {
+    "expo": "57.0.20",
+    "expo-camera": "~57.0.4",
+    "expo-crypto": "~57.0.2",
+    "expo-secure-store": "~57.0.3",
+    "react": "19.2.3",
+    "react-native": "0.86.3",
+    "react-native-safe-area-context": "~5.7.0"
+  },
+  "overrides": { "xcode": { "uuid": "11.1.1" } },
+  "devDependencies": {
+    "@types/react": "~19.2.4",
+    "typescript": "~6.0.3"
+  }
+}

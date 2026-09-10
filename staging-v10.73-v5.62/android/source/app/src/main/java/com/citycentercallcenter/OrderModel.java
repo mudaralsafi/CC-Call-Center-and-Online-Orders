@@ -212,6 +212,7 @@ final class OrderModel {
 
     String fingerprint() {
         StringBuilder b=new StringBuilder();
+        b.append(raw.optJSONObject("riderAssignment")).append('|');
         b.append(id).append('|').append(status).append('|').append(revisionAck).append('|').append(revisionText()).append('|').append(needsCancellationAck()).append('|').append(hasPendingNoteNotice()).append('|').append(noteNoticeId()).append('|').append(noteNoticeText()).append('|').append(finalTotal);
         for(OrderItem i:items)b.append('|').append(i.fingerprint());
         return b.toString();

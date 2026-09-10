@@ -7,6 +7,8 @@ on:
       - 'staging-v10.73-v5.62/backend-supabase/**'
       - 'tests/call-center-submissions/**'
       - 'tests/reliability-hardening/**'
+      - 'tests/rider-app/**'
+      - 'staging-v10.73-v5.62/rider-app/**'
       - 'tools/database-rebuild/**'
       - 'staging-v10.73-v5.62/customer-web/**'
       - 'staging-v10.73-v5.62/android/source/**'
@@ -18,6 +20,8 @@ on:
       - 'staging-v10.73-v5.62/backend-supabase/**'
       - 'tests/call-center-submissions/**'
       - 'tests/reliability-hardening/**'
+      - 'tests/rider-app/**'
+      - 'staging-v10.73-v5.62/rider-app/**'
       - 'tools/database-rebuild/**'
       - 'staging-v10.73-v5.62/customer-web/**'
       - 'staging-v10.73-v5.62/android/source/**'
@@ -48,6 +52,7 @@ jobs:
         run: |
           node tests/reliability-hardening/browser.cjs
           node tests/reliability-hardening/history-browser.cjs
+          node tests/rider-app/browser.cjs
   database-checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -76,6 +81,8 @@ jobs:
       - name: Seed synthetic identities separately and run real database cases
         run: |
           node tests/reliability-hardening/seed-rebuild.cjs
+          node --test tests/rider-app/database.test.cjs
+          node --test tests/rider-app/permissions.test.cjs
           node --test --test-isolation=none tests/reliability-hardening/database.test.cjs tests/reliability-hardening/history-database.test.cjs
       - name: Preserve per-migration replay evidence
         if: always()
@@ -100,3 +107,47 @@ jobs:
       - name: Run actual unit tests and build Staging APK
         working-directory: staging-v10.73-v5.62/android/source
         run: bash ./gradlew --no-daemon testDebugUnitTest assembleDebug
+  rider-mobile-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install pinned rider dependencies
+        run: npm ci --ignore-scripts --prefix staging-v10.73-v5.62/rider-app
+      - name: Type check, offline recovery tests and both platform bundles
+        working-directory: staging-v10.73-v5.62/rider-app
+        run: |
+          npm run typecheck
+          npm test
+          npm run bundle
+      - name: Edge API security tests (no network permission)
+        run: npx --yes deno@2.9.6 test --allow-env tests/rider-app/edge.test.ts
+  rider-android-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Generate native Staging project from editable Expo source
+        working-directory: staging-v10.73-v5.62/rider-app
+        run: |
+          npm ci --ignore-scripts
+          npx expo prebuild --platform android --no-install
+      - name: Build standalone arm64 test APK (not store-signed)
+        working-directory: staging-v10.73-v5.62/rider-app/android
+        env:
+          NODE_ENV: production
+        run: bash ./gradlew assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
+      - uses: actions/upload-artifact@v4
+        with:
+          name: city-center-rider-staging-test-apk
+          path: staging-v10.73-v5.62/rider-app/android/app/build/outputs/apk/release/*.apk

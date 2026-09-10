@@ -8,8 +8,8 @@ android {
         applicationId = "com.citycentercallcenter.staging"
         minSdk = 23
         targetSdk = 35
-        versionCode = 99
-        versionName = "5.64-history-reliability-staging"
+        versionCode = 100
+        versionName = "5.65-rider-receipts-staging"
     }
 
     buildFeatures {

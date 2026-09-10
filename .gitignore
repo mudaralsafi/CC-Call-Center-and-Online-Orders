@@ -47,3 +47,8 @@ node_modules/
 *.swp
 .DS_Store
 Thumbs.db
+# React Native generated native projects/caches. Editable config and lockfile remain tracked.
+staging-v10.73-v5.62/rider-app/.expo/
+staging-v10.73-v5.62/rider-app/android/
+staging-v10.73-v5.62/rider-app/ios/
+staging-v10.73-v5.62/rider-app/dist/

@@ -62,6 +62,12 @@ final class ReceiptRenderer {
         String reprintLabel = ReceiptText.reprintLabel(copyNumber, true);
         if (!reprintLabel.isEmpty()) d.text(reprintLabel, 23f, true, ReceiptDocument.ALIGN_CENTER);
         d.text("ORDER #" + safe(o.orderNo), 38f, true, ReceiptDocument.ALIGN_CENTER);
+        RiderReceiptData riderReceipt = RiderReceiptData.from(o.raw.optJSONObject("riderClaim"));
+        if (riderReceipt != null) {
+            d.text("رمز استلام السائق", 24f, true, ReceiptDocument.ALIGN_CENTER);
+            if (!riderReceipt.code.isEmpty()) d.text(riderReceipt.code, 42f, true, ReceiptDocument.ALIGN_CENTER);
+            d.qr(riderReceipt.qr);
+        }
         d.text(lang.ar(o.branch), 25.2f, true, ReceiptDocument.ALIGN_CENTER);
         d.text(formatDate(o.createdMs()) + "  " + formatTime(o.createdMs()), 27.6f, true, ReceiptDocument.ALIGN_CENTER);
         d.rule();
@@ -424,10 +430,12 @@ final class ReceiptRenderer {
         static final int KIND_NATIVE_TEXT = 2;
         static final int KIND_FEED = 3;
         static final int KIND_COLUMNS = 4;
+        static final int KIND_QR = 5;
 
         final List<Part> parts = new ArrayList<>();
 
         void bitmap(Bitmap bitmap) { if (bitmap != null) parts.add(Part.bitmap(bitmap)); }
+        void qr(String data) { parts.add(Part.qr(data)); }
         void text(String text, float fontSize, boolean bold, int alignment) {
             if (!safe(text).trim().isEmpty()) parts.add(Part.text(text, fontSize, bold, alignment));
         }
@@ -474,6 +482,7 @@ final class ReceiptRenderer {
         }
 
         static Part bitmap(Bitmap b) { return new Part(ReceiptDocument.KIND_BITMAP, b, null, 0, false, ReceiptDocument.ALIGN_CENTER, 0, null, null, null); }
+        static Part qr(String data) { return new Part(ReceiptDocument.KIND_QR, null, data, 0, false, ReceiptDocument.ALIGN_CENTER, 0, null, null, null); }
         static Part text(String s, float fontSize, boolean bold, int alignment) { return new Part(ReceiptDocument.KIND_NATIVE_TEXT, null, safe(s), fontSize, bold, alignment, 0, null, null, null); }
         static Part feed(int lines) { return new Part(ReceiptDocument.KIND_FEED, null, null, 0, false, ReceiptDocument.ALIGN_LEFT, lines, null, null, null); }
         static Part columns(String[] texts, int[] widths, int[] aligns, float fontSize, boolean bold) {

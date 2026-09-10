@@ -12,9 +12,9 @@ const api=read('app/src/main/java/com/citycentercallcenter/ApiClient.java');
 const repository=read('app/src/main/java/com/citycentercallcenter/NativeRepository.java');
 requireText(repository,'historyRequestGeneration.incrementAndGet();historyWorker.shutdownNow();','history worker teardown fences callbacks and releases its thread');
 
-requireText(gradle,'versionCode = 99','Android version code');
+requireText(gradle,'versionCode = 100','Android version code');
 requireText(gradle,'applicationId = "com.citycentercallcenter.staging"','staging application ID');
-requireText(gradle,'versionName = "5.64-history-reliability-staging"','Android version name');
+requireText(gradle,'versionName = "5.65-rider-receipts-staging"','Android version name');
 requireText(api,'https://crtaidddnnybksaupidx.supabase.co/functions/v1','staging backend routing');
 requireText(model,'final int quantity','modifier quantity model');
 requireText(model,'x.optInt("quantity",x.optInt("qty",1))','legacy quantity fallback');

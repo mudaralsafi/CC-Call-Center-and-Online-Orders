@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "City Center Rider STAGING",
+    "slug": "city-center-rider-staging",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": { "bundleIdentifier": "com.citycentercallcenter.rider.staging", "buildNumber": "1", "supportsTablet": false },
+    "android": {
+      "package": "com.citycentercallcenter.rider.staging",
+      "versionCode": 1,
+      "allowBackup": false,
+      "permissions": ["CAMERA"],
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT"
+      ]
+    },
+    "plugins": [["expo-camera", { "cameraPermission": "السماح بمسح رمز الطلب على الوصل", "recordAudioAndroid": false }], "expo-secure-store"]
+  }
+}
