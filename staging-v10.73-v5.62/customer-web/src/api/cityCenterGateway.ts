@@ -193,7 +193,7 @@ function mapBackendContent(base: CCConfig, payload: JsonObject): CCConfig {
     const name = l10n(row);
     const slot = `category.${key}`;
     const asset = assetRef(row.image_url || homeCardAsset(cards, 'category', key), name);
-    if (asset) assets[slot] = asset;
+    if (asset && (!Object.prototype.hasOwnProperty.call(assets, slot) || assets[slot].source === 'catalog')) assets[slot] = { ...asset, source: 'catalog' };
     return { key, name, short: name, enabled: true, order: Number(row.sort_order ?? index + 1), image: slot };
   });
 
@@ -232,7 +232,7 @@ function mapBackendContent(base: CCConfig, payload: JsonObject): CCConfig {
     const name = l10n(row);
     const slot = `item.${key}`;
     const asset = assetRef(row.image_url || homeCardAsset(cards, 'item', key), name);
-    if (asset) assets[slot] = asset;
+    if (asset && (!Object.prototype.hasOwnProperty.call(assets, slot) || assets[slot].source === 'catalog')) assets[slot] = { ...asset, source: 'catalog' };
     return {
       key,
       sku: String(row.sku || key),
@@ -265,21 +265,23 @@ function mapBackendContent(base: CCConfig, payload: JsonObject): CCConfig {
   config.assets = assets;
 
   const settings = payload.settings || {};
-  config.brand.name = l10n(settings);
-  config.brand.currency = { ar: 'د.ع', en: String(payload.currency || settings.currency || 'IQD') };
-  config.ordering.minOrder = Number(settings.default_min_order || config.ordering.minOrder || 0);
-  config.features.delivery = Array.isArray(payload.services) ? payload.services.includes('delivery') : true;
-  config.features.pickup = Array.isArray(payload.services) ? payload.services.includes('pickup') : false;
+  // Business values always come from the channel. Presentation overrides survive reloads.
+  if (!config.brand.name.ar && !config.brand.name.en) config.brand.name = l10n(settings);
+  config.ordering.minOrder = Number(settings.default_min_order ?? 0);
+  config.features.delivery = config.features.delivery !== false && (Array.isArray(payload.services) ? payload.services.includes('delivery') : true);
+  config.features.pickup = config.features.pickup === true && Array.isArray(payload.services) && payload.services.includes('pickup');
   config.features.scheduledOrders = Boolean(settings.allow_scheduled_orders);
   config.features.cardPayment = Array.isArray(payload.paymentMethods) && payload.paymentMethods.includes('card');
   const promotion = Array.isArray(payload.promotions) ? payload.promotions.find((row: JsonObject) => row.active !== false) : null;
   if (promotion) {
-    config.payment.promo.enabled = true;
+    config.payment.promo.enabled = config.payment.promo.enabled !== false;
     config.payment.promo.code = String(promotion.code || '');
     config.payment.promo.percent = Number(promotion.discount_value || promotion.percent || 0);
   } else {
     config.payment.promo.enabled = false;
   }
+  // The appearance editor never publishes invented fees, promotions or prices.
+  config.ordering.freeDeliveryOver = 0;
   config.updatedAt = String(payload.generatedAt || new Date().toISOString());
 
   return config;

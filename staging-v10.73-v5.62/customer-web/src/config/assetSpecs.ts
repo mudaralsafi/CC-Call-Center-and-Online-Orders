@@ -28,9 +28,9 @@ export const assetSpecs: AssetSpec[] = [
     notes: { ar: 'تُقص من الأعلى والأسفل على الشاشات الضيقة — خلّي الطبق في الوسط.',
              en: 'Crops top and bottom on narrow screens — keep the dish centred.' } },
   { slot: 'brand.logo', label: { ar: 'شعار', en: 'Logo' },
-    width: 440, height: 132, aspect: 'free', formats: ['png', 'svg'], maxKB: 80,
+    width: 440, height: 132, aspect: 'free', formats: ['png', 'webp'], maxKB: 500,
     crop: 'contain', focalDefault: 'center',
-    notes: { ar: 'PNG شفاف أو SVG. الارتفاع المعروض 44 بكسل.', en: 'Transparent PNG or SVG. Rendered 44px tall.' } },
+    notes: { ar: 'PNG أو WebP شفاف. يمكن تعديل مقاس العرض من عناصر الصفحة.', en: 'Transparent PNG or WebP. Change its display size in Page elements.' } },
   { slot: 'category.tile', label: { ar: 'صورة القسم', en: 'Category tile' },
     width: 640, height: 384, aspect: '5:3', formats: ['webp', 'jpg'], maxKB: 180,
     crop: 'cover', focalDefault: 'center',
@@ -54,7 +54,12 @@ export const assetSpecs: AssetSpec[] = [
 export function assetSpec(slot: string): AssetSpec | undefined {
   const exact = assetSpecs.find((s) => s.slot === slot);
   if (exact) return exact;
-  if (slot.startsWith('item.')) return assetSpecs.find((s) => s.slot === 'item.photo');
+  if (slot.startsWith('element.')) return {
+    slot, label: { ar: 'صورة العنصر أو الرمز', en: 'Element image or icon' }, width: 256, height: 256,
+    aspect: '1:1', formats: ['png', 'webp', 'jpg'], maxKB: 500, crop: 'contain', focalDefault: 'center',
+    notes: { ar: 'للرموز استخدم صورة شفافة 256×256. للصور الكبيرة استخدم ضعف مقاس العرض المحدد للعنصر.', en: 'Use a transparent 256×256 image for icons. For larger pictures, upload at twice the configured display size.' },
+  };
+  if (slot.startsWith('item.') || slot === 'product.card') return assetSpecs.find((s) => s.slot === 'item.photo');
   if (slot.startsWith('category.')) return assetSpecs.find((s) => s.slot === 'category.tile');
   return undefined;
 }

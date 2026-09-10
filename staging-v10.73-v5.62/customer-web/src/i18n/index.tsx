@@ -8,8 +8,8 @@ import type { CCConfig, Locale } from '../config/schema';
 export type Dictionary = Record<string, string>;
 
 export const dictionaries: Record<Locale, Dictionary> = {
-  ar: { ...ar, ...runtimeAr },
-  en: { ...en, ...runtimeEn },
+  ar: { ...ar, ...runtimeAr, 'auth.email': 'البريد الإلكتروني', 'auth.continue': 'متابعة', 'auth.password': 'كلمة المرور', 'auth.enterPassword': 'أدخل كلمة المرور', 'auth.signingIn': 'جاري الدخول…', 'auth.signIn': 'تسجيل الدخول', 'language.english': 'الإنجليزية' },
+  en: { ...en, ...runtimeEn, 'auth.email': 'Email address', 'auth.continue': 'Continue', 'auth.password': 'Password', 'auth.enterPassword': 'Enter your password', 'auth.signingIn': 'Signing in…', 'auth.signIn': 'Sign in', 'language.english': 'English' },
 };
 
 /** Every key the interface can render. Used by tests/i18n.spec.ts. */
@@ -17,7 +17,8 @@ export const translationKeys = Object.keys(dictionaries.ar).sort();
 
 /** Config copy overrides win over the bundled dictionary. */
 export function buildDictionary(locale: Locale, config?: CCConfig): Dictionary {
-  return { ...dictionaries[locale], ...(config?.copy?.[locale] ?? {}) };
+  const overrides = Object.fromEntries(Object.entries(config?.copy?.[locale] ?? {}).filter(([, value]) => typeof value === 'string' && value.trim() !== ''));
+  return { ...dictionaries[locale], ...(config?.brand.currency?.[locale] ? { 'common.currency': config.brand.currency[locale] } : {}), ...overrides };
 }
 
 export const localeDir = (locale: Locale) => (locale === 'ar' ? 'rtl' : 'ltr');

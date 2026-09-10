@@ -9,6 +9,16 @@
 
 html, body { margin: 0; padding: 0; }
 
+/* Keep scrolling, exclude pinch and double-tap zoom on the customer surface. */
+html.cc-customer-viewport, .cc-customer-viewport body,
+.cc-customer-viewport .cc-root, .cc-customer-viewport .cc-root * { touch-action: pan-x pan-y; }
+.cc-preview-select [data-cc-element]:hover { outline: 2px dashed #ec3013; outline-offset: -2px; cursor: crosshair; }
+@media (pointer: coarse) {
+  .cc-customer-viewport .cc-root input,
+  .cc-customer-viewport .cc-root textarea,
+  .cc-customer-viewport .cc-root select { font-size: max(16px, var(--cc-field-size, 16px)) !important; }
+}
+
 body {
   background: #d9d7d7;                      /* the desk the 430px frame sits on */
   font-family: var(--font-body);

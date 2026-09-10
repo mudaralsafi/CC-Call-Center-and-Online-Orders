@@ -1,0 +1,31 @@
+name: Customer appearance and mobile gestures
+on:
+  pull_request:
+    branches: [staging]
+    paths: ['staging-v10.73-v5.62/customer-web/**', '.github/workflows/customer-appearance.yml']
+  push:
+    branches: [staging]
+    paths: ['staging-v10.73-v5.62/customer-web/**', '.github/workflows/customer-appearance.yml']
+permissions:
+  contents: read
+jobs:
+  customer-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: staging-v10.73-v5.62/customer-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run build && npm test
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/settings-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: customer-appearance-browser-evidence
+          path: staging-v10.73-v5.62/customer-web/test-results/settings/

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { CCConfig } from './schema';
 import { defaultConfig } from './defaultConfig';
 import { configAdapter } from './configAdapter';
@@ -19,26 +19,46 @@ export function ConfigProvider({ children, value }: { children: React.ReactNode;
   const [ready, setReady] = useState(!!value);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const preview = useRef(false);
+  const [selecting, setSelecting] = useState(false);
 
   useEffect(() => {
     if (value) { setConfig(value); setReady(true); return; }
     let alive = true;
     setReady(false);
     setError('');
-    configAdapter.load().then((c) => { if (alive) { setConfig(c); setReady(true); } })
-      .catch((cause) => { if (alive) { setError(cause instanceof Error ? cause.message : String(cause)); setReady(true); } });
+    configAdapter.load().then((c) => { if (alive && !preview.current) { setConfig(c); setReady(true); } })
+      .catch((cause) => { if (alive && !preview.current) { setError(cause instanceof Error ? cause.message : String(cause)); setReady(true); } });
     return () => { alive = false; };
   }, [value, attempt]);
 
   // The admin preview posts a draft config into the iframe.
   useEffect(() => {
     function onMessage(e: MessageEvent) {
-      if (e.origin !== window.location.origin) return;
-      if (e.data && e.data.type === 'cc:preview-config') setConfig(e.data.config as CCConfig);
+      if (window.parent === window || e.source !== window.parent || e.origin !== window.location.origin) return;
+      if (e.data?.type === 'cc:preview-config' && e.data.config?.schemaVersion === 1) {
+        preview.current = true;
+        setConfig(e.data.config as CCConfig); setReady(true); setError('');
+        setSelecting(Boolean(e.data.selecting));
+      }
     }
     window.addEventListener('message', onMessage);
+    if (window.parent !== window) window.parent.postMessage({ type: 'cc:preview-ready' }, window.location.origin);
     return () => window.removeEventListener('message', onMessage);
   }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('cc-preview-select', selecting);
+    if (!selecting) return;
+    const pick = (event: MouseEvent) => {
+      const element = (event.target as Element)?.closest?.('[data-cc-element]');
+      if (!element) return;
+      event.preventDefault(); event.stopPropagation();
+      window.parent.postMessage({ type: 'cc:select-element', key: element.getAttribute('data-cc-element') }, window.location.origin);
+    };
+    document.addEventListener('click', pick, true);
+    return () => { document.removeEventListener('click', pick, true); document.documentElement.classList.remove('cc-preview-select'); };
+  }, [selecting]);
 
   const ctx = useMemo(() => ({ config, setConfig, ready, error, reload: () => setAttempt((n) => n + 1) }), [config, ready, error]);
   return <ConfigContext.Provider value={ctx}>{children}</ConfigContext.Provider>;
