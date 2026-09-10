@@ -26,6 +26,9 @@ export interface AssetRef {
   alt?: L10n;
   /** CSS object-position, e.g. "center", "50% 30%" — the focal point for crops. */
   focal?: string;
+  fit?: 'cover' | 'contain';
+  enabled?: boolean;
+  source?: 'catalog' | 'admin';
 }
 
 export interface SectionConfig {
@@ -103,6 +106,8 @@ export interface ThemeConfig {
 }
 
 export interface CCConfig {
+  /** Stable visual element IDs; business data and callbacks cannot be replaced here. */
+  elements?: Record<string, ElementConfig>;
   version: number;
   schemaVersion: number;
   updatedAt: string;
@@ -130,4 +135,11 @@ export interface CCConfig {
   items: ItemConfig[];
   addressLabels: { key: string; name: L10n }[];
   upsellTabs: { key: string; name: L10n; category: string }[];
+}
+
+export interface ElementConfig {
+  enabled?: boolean;
+  style?: Record<string, string | number>;
+  image?: AssetRef;
+  text?: Partial<L10n>;
 }

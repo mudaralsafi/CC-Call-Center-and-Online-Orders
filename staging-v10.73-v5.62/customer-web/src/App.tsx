@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ConfigProvider, useConfig } from './config/ConfigProvider';
 import { I18nProvider, buildDictionary, localeDir } from './i18n';
 import { OrderingApp } from './app/OrderingApp';
 import { SplashScreen } from './components/SplashScreen';
 import { AdminApp } from './admin/AdminApp';
 import { isAdminPath } from './app/router';
+import { lockCustomerViewport } from './app/mobileViewport';
 import type { CCConfig, Locale } from './config/schema';
 import {
   loadAdminConfig,
@@ -38,6 +39,8 @@ function applyTheme(config: CCConfig) {
   r.setProperty('--color-surface', c.surface);
   r.setProperty('--color-text', c.ink);
   r.setProperty('--color-divider', c.divider);
+  r.setProperty('--cc-on-accent', c.accentInk);
+  r.setProperty('--cc-muted-text', c.mutedText);
   r.setProperty('--font-heading', config.theme.type.headingFamily);
   r.setProperty('--font-body', config.theme.type.bodyFamily);
   r.setProperty('--font-heading-weight', String(config.theme.type.headingWeight));
@@ -49,8 +52,12 @@ function CustomerSite() {
   const { config, ready, error, reload } = useConfig();
   const [locale, setLocale] = useState<Locale>(() => initialLocale(config));
   const [splashDone, setSplashDone] = useState(false);
+  const explicitLocale = useRef(Boolean(new URLSearchParams(window.location.search).get('lang') || localStorage.getItem(LOCALE_KEY)));
 
-  useEffect(() => { localStorage.setItem(LOCALE_KEY, locale); }, [locale]);
+  useEffect(() => lockCustomerViewport(), []);
+
+  useEffect(() => { if (ready && !explicitLocale.current) setLocale(config.locale.default); }, [ready, config.locale.default]);
+  useEffect(() => { if (ready) localStorage.setItem(LOCALE_KEY, locale); }, [locale, ready]);
   useEffect(() => {
     document.documentElement.lang = locale;
     document.documentElement.dir = localeDir(locale);
@@ -58,7 +65,8 @@ function CustomerSite() {
   useEffect(() => { applyTheme(config); }, [config]);
 
   const t = useMemo(() => buildDictionary(locale, config), [locale, config]);
-  const i18n = useMemo(() => ({ locale, t, setLocale }), [locale, t]);
+  const chooseLocale = (next: Locale) => { explicitLocale.current = true; setLocale(next); };
+  const i18n = { locale, t, setLocale: chooseLocale };
 
   const splash = config.sections.splash;
   const showSplash = !!splash?.enabled && !splashDone;
@@ -80,7 +88,7 @@ function CustomerSite() {
     <I18nProvider value={i18n}>
       {showSplash
         ? <SplashScreen onDone={() => setSplashDone(true)} />
-        : <OrderingApp config={config} locale={locale} dir={localeDir(locale)} t={t} onLocale={setLocale} />}
+        : <OrderingApp config={config} locale={locale} dir={localeDir(locale)} t={t} onLocale={chooseLocale} />}
     </I18nProvider>
   );
 }

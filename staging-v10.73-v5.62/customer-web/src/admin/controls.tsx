@@ -48,11 +48,11 @@ export function L10nControl({ value, onChange, area }: { value: L10n; onChange: 
   return (
     <div style={sx('display:grid;grid-template-columns:1fr 1fr;gap:8px')}>
       <div>
-        <div style={sx(label + ';margin-bottom:4px')}>AR</div>
+        <div style={sx(label + ';margin-bottom:4px')}>العربية</div>
         <div dir="rtl"><Field value={value?.ar ?? ''} onChange={(v) => onChange({ ...value, ar: v })} /></div>
       </div>
       <div>
-        <div style={sx(label + ';margin-bottom:4px')}>EN</div>
+        <div style={sx(label + ';margin-bottom:4px')}>English</div>
         <div dir="ltr"><Field value={value?.en ?? ''} onChange={(v) => onChange({ ...value, en: v })} /></div>
       </div>
     </div>
@@ -121,7 +121,8 @@ export function FontControl({ value, onChange }: { value: string; onChange: (v: 
 }
 
 export function ScheduleControl({ value, onChange, lang }: { value: string | null; onChange: (v: string | null) => void; lang: Locale }) {
-  const local = value ? new Date(value).toISOString().slice(0, 16) : '';
+  const date = value ? new Date(value) : null;
+  const local = date && Number.isFinite(date.getTime()) ? new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
   return (
     <div style={sx('display:flex;align-items:center;gap:8px')}>
       <input type="datetime-local" value={local}
@@ -146,7 +147,7 @@ export function AssetControl({ slot, value, onChange, lang }: { slot: string; va
   const spec = assetSpec(slot);
   const [error, setError] = React.useState<string>('');
   const [busy, setBusy] = React.useState(false);
-  const current: AssetRef = value ?? { src: '', focal: spec?.focalDefault ?? 'center' };
+  const current: AssetRef = { ...(value ?? { src: '', focal: spec?.focalDefault ?? 'center', fit: spec?.crop || 'cover' }), source: 'admin' };
 
   async function accept(file: File, key: 'src' | 'srcMobile') {
     setError('');
@@ -225,6 +226,10 @@ export function AssetControl({ slot, value, onChange, lang }: { slot: string; va
       </div>
 
       <TextControl mono value={current.src} onChange={(v) => onChange({ ...current, src: v })} />
+      <ToggleControl lang={lang} value={current.enabled !== false} onChange={(enabled) => onChange({ ...current, enabled })} />
+      <SelectControl value={current.fit || 'cover'} onChange={(fit) => onChange({ ...current, fit: fit as 'cover' | 'contain' })}
+        options={[{value:'cover',label:lang === 'ar' ? 'ملء المساحة مع القص' : 'Fill and crop'}, {value:'contain',label:lang === 'ar' ? 'إظهار الصورة كاملة' : 'Fit whole image'}]} />
+      <L10nControl value={current.alt || {ar:'',en:''}} onChange={(alt) => onChange({ ...current, alt })} />
       {error ? <div style={sx('font:700 11px var(--font-heading);color:var(--color-accent-700)')}>{error}</div> : null}
     </div>
   );

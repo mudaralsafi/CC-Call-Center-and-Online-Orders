@@ -1,5 +1,6 @@
 import React from 'react';
 import { AppScreens } from '../screens/AppScreens';
+import { customizeTree } from '../config/appearance';
 import { money, fill } from '../lib/format';
 import { pathFor, parsePath } from './router';
 import type { Screen } from './types.routes';
@@ -771,7 +772,7 @@ export class OrderingApp extends React.Component<Props, State> {
       posterKicker: t['copy.posterKicker'], posterLine1: t['copy.posterLine1'], posterLine2: t['copy.posterLine2'],
       featuredKicker: t['copy.featuredKicker'], featuredTitle: t['copy.featuredTitle'],
       brandName: this.nm(this.cfg.brand.name),
-      brandLogo: this.cfg.assets['brand.logo']?.src || this.cfg.brand.logo || 'assets/logo-tight.png',
+      brandLogo: this.cfg.assets['brand.logo'] ? (this.cfg.assets['brand.logo'].enabled === false ? '' : this.cfg.assets['brand.logo'].src) : this.cfg.brand.logo || 'assets/logo-tight.png',
 
       areaName: this.nm(A.name), areaMins: Number(s.quote?.eta || A.deliveryMinutes), areaFee: money(this.fee),
       addrStreet: this.nm(s.addr.street), addrLandmark: this.nm(s.addr.landmark),
@@ -888,7 +889,7 @@ export class OrderingApp extends React.Component<Props, State> {
       /* cart */
       cartCount: fill(cartQty === 1 ? t['cart.itemsOne'] : t['cart.itemsMany'], { n: cartQty }),
       cartSubtotal: money(this.subtotal),
-      showCartBar: cartQty > 0 && s.screen === 'menu',
+      showCartBar: sectionVisible(this.cfg, 'cartBar') && cartQty > 0 && s.screen === 'menu',
       hasCart: cartQty > 0, cartQty,
       cartEmpty: s.cart.length === 0, cartFull: s.cart.length > 0,
       emptyCartTitle: t['copy.emptyCartTitle'], emptyCartBody: t['copy.emptyCartBody'],
@@ -1027,7 +1028,7 @@ export class OrderingApp extends React.Component<Props, State> {
   }
 
   render() {
-    return AppScreens(this.buildViewModel());
+    return customizeTree(AppScreens(this.buildViewModel()), this.cfg, this.props.locale);
   }
 }
 

@@ -94,7 +94,8 @@ test('Arabic and English dictionaries expose exactly the same keys', () => {
   assert.ok(keys(ar).length > 80, 'expected the complete bilingual customer interface');
 });
 
-test('the approved standalone Claude reference remains byte-identical', () => {
-  const digest = createHash('sha256').update(reference).digest('hex').toUpperCase();
+test('the approved standalone Claude reference matches its canonical Git bytes', () => {
+  // Windows checkout may use CRLF. Only normalize Git line endings, never content.
+  const digest = createHash('sha256').update(reference.replace(/\r\n/g, '\n')).digest('hex').toUpperCase();
   assert.equal(digest, 'DDD2FB5D451D5F476530551272AC1B3A3ECC444C6145107228939EC3D728E7CE');
 });

@@ -7,6 +7,7 @@ import { getPath, setPath } from './lib/path';
 import { adminGroups, type AdminGroup, type Field } from './adminSchema';
 import { dictionaries } from '../i18n';
 import { mediaUploadAdapter } from '../api/media';
+import { ElementsEditor } from './ElementsEditor';
 import {
   AdminButton, AssetControl, ColorControl, FontControl, L10nControl, NumberControl,
   Row, ScheduleControl, SelectControl, TextControl, ToggleControl,
@@ -39,10 +40,13 @@ export function AdminApp() {
   const [previewLang, setPreviewLang] = useState<Locale>('ar');
   const [navOpen, setNavOpen] = useState(false);
   const [message, setMessage] = useState('');
+  const [loaded, setLoaded] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState('shared.span.013');
   const frame = useRef<HTMLIFrameElement | null>(null);
 
   useEffect(() => {
-    configAdapter.loadDraft().then((c) => { setDraft(c); setBaseline(c); })
+    configAdapter.loadDraft().then((c) => { setDraft(c); setBaseline(c); setLoaded(true); })
       .catch((cause) => setMessage(cause instanceof Error ? cause.message : String(cause)));
   }, []);
 
@@ -58,9 +62,20 @@ export function AdminApp() {
 
   // Push the draft into the preview iframe.
   const postPreview = useCallback((config: CCConfig) => {
-    frame.current?.contentWindow?.postMessage({ type: 'cc:preview-config', config }, window.location.origin);
-  }, []);
+    if (loaded) frame.current?.contentWindow?.postMessage({ type: 'cc:preview-config', config, selecting }, window.location.origin);
+  }, [selecting, loaded]);
   useEffect(() => { postPreview(draft); }, [draft, postPreview, previewLang, device]);
+  useEffect(() => {
+    const receive = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow) return;
+      if (event.data?.type === 'cc:preview-ready') postPreview(draft);
+      if (event.data?.type === 'cc:select-element' && typeof event.data.key === 'string') {
+        setSelected(event.data.key); setGroupId('elements');
+      }
+    };
+    window.addEventListener('message', receive);
+    return () => window.removeEventListener('message', receive);
+  }, [draft, postPreview]);
 
   const edit = useCallback((path: string, value: any) => {
     setDraft((d) => setPath(d, path, value));
@@ -80,8 +95,10 @@ export function AdminApp() {
     catch (cause) { setState('error'); setMessage(cause instanceof Error ? cause.message : String(cause)); }
   }
   async function resetAll() {
-    const fresh = await configAdapter.reset();
-    setDraft(fresh); setBaseline(fresh); setState('clean');
+    if (!window.confirm(lang === 'ar' ? 'استعادة تصميم المسودة الافتراضي؟ لن يتغير الموقع قبل النشر.' : 'Reset the draft design? The customer site will not change until you publish.')) return;
+    setDraft({ ...draft, brand: defaultConfig.brand, theme: defaultConfig.theme, sections: defaultConfig.sections,
+      features: defaultConfig.features, copy: defaultConfig.copy, assets: defaultConfig.assets, elements: {} });
+    setState('dirty');
   }
   function resetGroup(g: AdminGroup) {
     let next = draft;
@@ -128,9 +145,9 @@ export function AdminApp() {
           style={sx('font:800 10.5px var(--font-heading);border:' + HAIR + ';padding:8px 10px;text-decoration:none;color:' + INK)}>
           {lang === 'ar' ? 'القائمة والأسعار والتوصيل' : 'Menu, pricing & delivery'}
         </a>
-        <AdminButton onClick={resetAll}>{lang === 'ar' ? 'استعادة الافتراضي' : 'Reset to default'}</AdminButton>
-        <AdminButton tone="ink" onClick={saveDraft} disabled={state === 'saving'}>{lang === 'ar' ? 'حفظ المسودة' : 'Save draft'}</AdminButton>
-        <AdminButton tone="primary" onClick={publish} disabled={state === 'saving'}>{lang === 'ar' ? 'نشر' : 'Publish'}</AdminButton>
+        <AdminButton onClick={resetAll} disabled={!loaded || state === 'saving'}>{lang === 'ar' ? 'استعادة الافتراضي' : 'Reset to default'}</AdminButton>
+        <AdminButton tone="ink" onClick={saveDraft} disabled={!loaded || state === 'saving'}>{lang === 'ar' ? 'حفظ المسودة' : 'Save draft'}</AdminButton>
+        <AdminButton tone="primary" onClick={publish} disabled={!loaded || state === 'saving'}>{lang === 'ar' ? 'نشر' : 'Publish'}</AdminButton>
       </div>
 
       {message ? <button type="button" onClick={() => setMessage('')} role="alert" style={sx('border:0;border-bottom:' + RULE + ';background:#fff1ef;color:#ae1800;text-align:start;padding:11px 16px;font-weight:700;cursor:pointer')}>{message}</button> : null}
@@ -148,10 +165,11 @@ export function AdminApp() {
 
         {/* editor */}
         <section className="cc-admin-editor" style={sx('min-width:0')}>
+          <fieldset disabled={!loaded || state === 'saving'} style={{border:0,margin:0,padding:0,minWidth:0}}>
           <header style={sx('display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:' + RULE)}>
             <h2 style={sx('margin:0;font-size:18px')}>{group.label[lang]}</h2>
             <span style={sx('flex:1')} />
-            <AdminButton onClick={() => resetGroup(group)}>{lang === 'ar' ? 'استعادة هذا القسم' : 'Reset this section'}</AdminButton>
+            {!['items','categories'].includes(group.list || '') ? <AdminButton onClick={() => resetGroup(group)}>{lang === 'ar' ? 'استعادة هذا القسم' : 'Reset this section'}</AdminButton> : null}
           </header>
 
           {group.fields.map((f) => (
@@ -166,11 +184,15 @@ export function AdminApp() {
           {group.list === 'areas' ? <AreasEditor draft={draft} lang={lang} edit={edit} /> : null}
           {group.list === 'modifierGroups' ? <ModifiersEditor draft={draft} lang={lang} edit={edit} /> : null}
           {group.list === 'copy' ? <CopyEditor draft={draft} lang={lang} edit={edit} /> : null}
+          {group.list === 'elements' ? <ElementsEditor draft={draft} lang={lang} edit={edit} selected={selected} onSelect={setSelected} /> : null}
+          {group.id === 'ordering' ? <p style={{padding:16}}>{lang === 'ar' ? 'الأسعار والحد الأدنى والتوصيل ومواعيد العمل والخصومات وطرق الدفع تُدار من «القائمة والأسعار والتوصيل». هذه الصفحة للمظهر فقط.' : 'Prices, minimum order, delivery rules, opening hours, discounts and payment methods are managed in Menu, pricing & delivery. This page controls presentation only.'}</p> : null}
+          </fieldset>
         </section>
 
         {/* live preview */}
         <aside className="cc-admin-preview" style={sx('border-inline-start:' + RULE + ';padding:14px;position:sticky;top:0')}>
           <div style={sx('display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px')}>
+            <AdminButton onClick={()=>setSelecting(!selecting)} tone={selecting ? 'primary' : 'ghost'}>{lang === 'ar' ? (selecting ? 'إيقاف اختيار العناصر' : 'اختر عنصراً') : (selecting ? 'Stop selecting' : 'Select an element')}</AdminButton>
             <span style={sx('font:700 10.5px var(--font-heading);color:var(--color-neutral-600)')}>{lang === 'ar' ? 'معاينة مباشرة' : 'Live preview'}</span>
             <span style={sx('flex:1')} />
             {(['mobile', 'desktop'] as const).map((d) => (
@@ -240,6 +262,16 @@ function Disclosure({ title, meta, children, tone }: { title: string; meta?: str
 }
 
 function SectionsEditor({ draft, lang, edit }: { draft: CCConfig; lang: Locale; edit: (p: string, v: any) => void }) {
+  const names: Record<string, [string,string]> = {
+    header:['رأس الصفحة','Header'], 'home.poster':['البوستر الرئيسي','Home poster'], 'home.deliveryBar':['معلومات التوصيل','Delivery info'],
+    'home.featured':['البانر المميز','Featured banner'], 'home.search':['البحث','Search'], 'home.categoryNav':['شريط الأقسام','Category strip'], 'home.itemList':['قائمة الأصناف','Item list'],
+    'categories.page':['صفحة الأقسام','Categories page'], 'item.page':['صفحة الصنف','Product page'], 'item.modifiers':['إضافات الصنف','Product modifiers'], 'item.notes':['ملاحظات الصنف','Item notes'], 'item.actionBar':['زر إضافة للسلة','Add-to-cart bar'],
+    'cart.lines':['أصناف السلة','Cart items'], 'cart.orderNote':['ملاحظة الطلب','Order note'], 'cart.upsell':['أكمل وجبتك','Upsell'], 'cart.promo':['رمز الخصم','Promo code'], 'cart.summary':['ملخص السلة','Cart summary'], 'cart.actionBar':['زر إتمام الطلب','Checkout bar'],
+    'checkout.eta':['وقت الوصول','ETA'], 'checkout.address':['عنوان التوصيل','Delivery address'], 'checkout.time':['موعد التوصيل','Delivery time'], 'checkout.payment':['طريقة الدفع','Payment method'], 'checkout.lines':['أصناف الطلب','Order items'], 'checkout.totals':['إجمالي الطلب','Order totals'],
+    'confirm.page':['صفحة التأكيد','Confirmation'], 'area.saved':['العناوين المحفوظة','Saved addresses'], 'area.picker':['اختيار المنطقة','Area picker'], 'address.map':['خريطة العنوان','Address map'], 'address.form':['حقول العنوان','Address form'],
+    'orders.page':['صفحة الطلبات','Orders page'], 'account.page':['صفحة الحساب','Account page'], 'auth.signin':['تسجيل الدخول','Sign in'], 'auth.password':['كلمة المرور','Password'], bottomNav:['التنقل السفلي','Bottom navigation'],cartBar:['شريط السلة','Cart bar'],
+    splash:['شاشة البداية','Splash'], orderTracking:['التتبع الموسع','Extended tracking'], hamburgerMenu:['القائمة الجانبية','Side menu'],footer:['تذييل الصفحة','Footer'],
+  };
   const keys = Object.keys(draft.sections).sort((a, b) => draft.sections[a].order - draft.sections[b].order);
   return (
     <div>
@@ -254,18 +286,19 @@ function SectionsEditor({ draft, lang, edit }: { draft: CCConfig; lang: Locale; 
         return (
           <div key={k} style={sx('display:flex;align-items:center;gap:10px;padding:9px 16px;border-bottom:' + HAIR)}>
             <span style={sx('flex:1;min-width:0')}>
-              <code style={sx('font:400 11px ui-monospace,monospace')}>{k}</code>
+              <strong style={{display:'block',fontSize:12}}>{names[k]?.[lang==='ar'?0:1] || k}</strong>
+              <code style={sx('font:400 10px ui-monospace,monospace')}>{k}</code>
               {absent ? (
                 <span style={sx('display:block;font-size:10px;color:var(--color-accent-700);margin-top:3px')}>
-                  {lang === 'ar' ? 'غير موجود في التصميم المعتمد' : 'not in the approved design'} — {s.note}
+                  {lang === 'ar' ? 'غير موجود في التصميم المعتمد' : 'not in the approved design'}
                 </span>
               ) : null}
             </span>
             <span style={sx('width:70px')}>
-              <NumberControl value={s.order} min={1} max={99} onChange={(v) => edit('sections["' + k + '"].order', v)} />
+              {!absent && ['home.poster','home.featured','home.search','home.categoryNav','home.itemList','cart.lines','cart.upsell','cart.promo','cart.summary','checkout.eta','checkout.address','checkout.time','checkout.payment','checkout.lines','checkout.totals'].includes(k) ? <NumberControl value={s.order} min={1} max={99} onChange={(v) => edit('sections["' + k + '"].order', v)} /> : '—'}
             </span>
             <span style={sx('width:130px')}>
-              <ToggleControl lang={lang} value={s.enabled} onChange={(v) => edit('sections["' + k + '"].enabled', v)} />
+              {!absent ? <ToggleControl lang={lang} value={s.enabled} onChange={(v) => edit('sections["' + k + '"].enabled', v)} /> : '—'}
             </span>
           </div>
         );
