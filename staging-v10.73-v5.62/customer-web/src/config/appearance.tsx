@@ -50,6 +50,13 @@ export function themedStyle(original: React.CSSProperties = {}, tag: string, con
   if (theme.type.bodyLineHeight !== defaults.type.bodyLineHeight && (out.lineHeight || !out.font)) out.lineHeight = theme.type.bodyLineHeight;
   if (theme.radius.md !== defaults.radius.md && tag !== 'svg' && out.borderRadius !== '50%' && (out.border || out.background || tag === 'img')) out.borderRadius = theme.radius.md;
   if (theme.shadows.md !== defaults.shadows.md && ['button', 'input', 'textarea'].includes(tag)) out.boxShadow = theme.shadows.md;
+  // Avoid React shorthand/longhand update conflicts when theme and element styles change together.
+  const font = String(out.font || '').match(/^(\d{3})\s+([\d.]+px)(?:\/([\d.]+))?\s+(.+)$/);
+  if (font) {
+    out.fontWeight ??= Number(font[1]); out.fontSize ??= font[2];
+    if (font[3]) out.lineHeight ??= font[3];
+    out.fontFamily ??= font[4]; delete out.font;
+  }
   return out as React.CSSProperties;
 }
 

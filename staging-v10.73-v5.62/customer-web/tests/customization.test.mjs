@@ -52,7 +52,7 @@ test('sections reorder within their page and hidden or scheduled sections disapp
 });
 test('global theme size, weights, spacing and frame settings affect rendered values',()=>{
  const c=cfg();c.theme.type.baseSize='26px';c.theme.type.headingWeight=600;c.theme.spacing.screenPadding='20px';
- const result=themedStyle({font:'800 13px var(--font-heading)',padding:'16px'},'h1',c);assert.match(result.font,/600 26px/);assert.equal(result.padding,'20px');
+ const result=themedStyle({font:'800 13px var(--font-heading)',padding:'16px'},'h1',c);assert.equal(result.fontWeight,600);assert.equal(result.fontSize,'26px');assert.equal(result.padding,'20px');
  c.theme.frame.maxWidth='500px';c.theme.frame.showSideRules=false;assert.match(html(React.createElement('div',{className:'cc-root'}),c),/max-width:500px/);
 });
 test('every registered visual key occurs once in source and has upload guidance',()=>{

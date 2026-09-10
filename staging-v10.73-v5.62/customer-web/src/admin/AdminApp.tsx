@@ -169,7 +169,7 @@ export function AdminApp() {
           <header style={sx('display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:' + RULE)}>
             <h2 style={sx('margin:0;font-size:18px')}>{group.label[lang]}</h2>
             <span style={sx('flex:1')} />
-            <AdminButton onClick={() => resetGroup(group)}>{lang === 'ar' ? 'استعادة هذا القسم' : 'Reset this section'}</AdminButton>
+            {!['items','categories'].includes(group.list || '') ? <AdminButton onClick={() => resetGroup(group)}>{lang === 'ar' ? 'استعادة هذا القسم' : 'Reset this section'}</AdminButton> : null}
           </header>
 
           {group.fields.map((f) => (

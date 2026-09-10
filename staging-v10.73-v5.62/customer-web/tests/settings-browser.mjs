@@ -58,8 +58,13 @@ try {
   const cdp=await context.newCDPSession(page);
   await cdp.send('Input.synthesizePinchGesture',{x:width/2,y:380,scaleFactor:2,relativeSpeed:800,gestureSourceType:'touch'});
   assert.equal(await page.evaluate(()=>visualViewport.scale),1);
-  await cdp.send('Input.synthesizeScrollGesture',{x:width/2,y:600,yDistance:-320,gestureSourceType:'touch'});
-  assert.ok(await page.evaluate(()=>scrollY>0),'one-finger scroll should work');
+  await page.screenshot({path:path.join(out,'before-scroll-'+width+'.png')});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:width/2,y:550}]});
+  for(let y=520;y>=220;y-=30){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:width/2,y}]});await new Promise(resolve=>setTimeout(resolve,20));}
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  const scrollState=await page.evaluate(()=>({y:scrollY,height:document.documentElement.scrollHeight,view:innerHeight,body:getComputedStyle(document.body).overflow,touch:getComputedStyle(document.body).touchAction}));
+  console.log('Scroll check',width,scrollState);
+  await page.waitForFunction(()=>scrollY>0,{},{timeout:3000});
   await page.evaluate(()=>scrollTo(0,0));
   await page.screenshot({path:path.join(out,'mobile-'+width+'.png'),fullPage:false});
   await page.locator('[data-cc-element="menu.button.041"]').first().tap();await page.locator('[data-screen-label="Item"]').waitFor();
