@@ -58,6 +58,9 @@ try {
   const cdp=await context.newCDPSession(page);
   await cdp.send('Input.synthesizePinchGesture',{x:width/2,y:380,scaleFactor:2,relativeSpeed:800,gestureSourceType:'touch'});
   assert.equal(await page.evaluate(()=>visualViewport.scale),1);
+  await cdp.send('Input.synthesizePinchGesture',{x:width/2,y:380,scaleFactor:0.5,relativeSpeed:800,gestureSourceType:'touch'});
+  await page.touchscreen.tap(10,90);await page.touchscreen.tap(10,90);
+  assert.equal(await page.evaluate(()=>visualViewport.scale),1,'zoom-out and double-tap stay at the default scale');
   await page.screenshot({path:path.join(out,'before-scroll-'+width+'.png')});
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:width/2,y:550}]});
   for(let y=520;y>=220;y-=30){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:width/2,y}]});await new Promise(resolve=>setTimeout(resolve,20));}
