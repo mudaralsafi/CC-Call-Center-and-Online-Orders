@@ -74,7 +74,7 @@ try {
   results.push('PASS mobile '+width+': no overflow, pinch locked, scroll, tap, focus >=16px, Arabic/English');await context.close();
  }
  const context=await browser.newContext({viewport:{width:1600,height:1050}});await fixtures(context);
- await context.addInitScript(()=>localStorage.setItem('cc.customer.admin.token.v1','isolated-browser-fixture'));
+ await context.addInitScript(()=>sessionStorage.setItem('cc.customer.admin.token.v1','isolated-browser-fixture'));
  const page=await context.newPage();await page.goto(base+'/admin');
  await page.getByRole('button',{name:'English UI',exact:true}).click();
  await page.getByRole('button',{name:'Publish',exact:true}).waitFor();

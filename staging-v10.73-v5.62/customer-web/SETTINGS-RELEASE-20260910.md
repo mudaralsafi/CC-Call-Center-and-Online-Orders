@@ -58,6 +58,9 @@ disabled by a website. Actual iPhone hardware verification remains a user-device
 - Approved standalone reference: canonical Git SHA-256 unchanged; Windows CRLF checkout
   normalization is explicitly accounted for in the test.
 - Local in-app browser: real Staging public menu rendered at 390px width.
+- Local isolated admin: select a bottom-nav label, change both languages and font size,
+  save draft, reload admin, publish, and read the custom English label in a new customer
+  tab: PASS. This used the loopback-only synthetic server in `tests/preview-fixture.mjs`.
 - Automated mobile/admin integration runs in `.github/workflows/customer-appearance.yml`.
   It uses the actual built app and adapters with isolated API fixtures; it does not
   create orders or modify deployed admin data. Evidence is attached to the workflow run.
