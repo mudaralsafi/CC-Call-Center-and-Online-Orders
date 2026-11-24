@@ -73,6 +73,12 @@ try {
   const second=await context.newPage();await second.goto(base);
   const attempts=await Promise.all([page,second].map((p,i)=>p.evaluate(i=>window.CustomerSubmission.begin('multi-tab',{clientRequestId:'tab-'+i,items:[i]},{cart:[],orderNote:'',promo:''}),i)));
   assert.deepEqual(attempts[0].payload,attempts[1].payload);await second.close();
+  await page.evaluate(async key=>{
+    await window.CustomerSubmission.confirm('multi-tab',key,{order:{orderNo:1}});
+    await window.CustomerSubmission.finish('multi-tab',key);
+    await window.CustomerSubmission.confirm('multi-tab',key,{order:{orderNo:1}});
+    if(await window.CustomerSubmission.peek('multi-tab'))throw new Error('Late confirmation resurrected a finished submission');
+  },attempts[0].payload.clientRequestId);
   console.log('PASS: two tabs share one durable submission');
   await page.goto(base+'/staff/dialog-test');
   await page.evaluate(()=>{document.getElementById('userEditorModal').classList.remove('hidden');const input=document.querySelector('#userEditorModal input');input.focus();input.dataset.returnFocus='yes';window.alert('Invalid username');});

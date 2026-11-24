@@ -29,6 +29,17 @@ test('refresh restores cart quantities, repeat modifiers, item and order notes; 
   localStorage.setItem('cc.customer.cart.v1:broken','bad json'); assert.deepEqual(readDraft('broken'),emptyDraft());
   saveDraft('other-user',{cart:[],orderNote:'',promo:''}); session('other-user'); assert.deepEqual(app().state.cart,[]);
 });
+test('cart storage excludes other React state fields, including sign-in password', () => {
+  saveDraft('qa-user',{cart:[line],orderNote:'QA',promo:'',password:'do-not-persist',profile:{private:'test'},history:[{}]});
+  assert.deepEqual(Object.keys(JSON.parse(localStorage.getItem('cc.customer.cart.v1:qa-user'))).sort(),['cart','orderNote','promo']);
+});
+test('guest cart is persisted under the signed-in account before guest storage is removed', async () => {
+  localStorage.removeItem('cc.customer.session.v1'); saveDraft('guest',{cart:[line],orderNote:'guest note',promo:''});
+  const a=app();a.state.email='qa@example.invalid';a.state.password='fixture-only-password';a.loadAccount=async()=>({id:'qa-customer'});
+  globalThis.fetch=async()=>new Response(JSON.stringify({access_token:'fixture-only',expires_in:3600,user:{id:'first-sign-in'}}));
+  await a.submitPassword();assert.deepEqual(readDraft('first-sign-in').cart,[line]);assert.deepEqual(readDraft('guest'),emptyDraft());
+  assert.equal(localStorage.getItem('cc.customer.cart.v1:first-sign-in').includes('fixture-only-password'),false);
+});
 test('lost create response survives refresh and resends exactly the same payload and id', async () => {
   session(); journal(); saveDraft('qa-user',{cart:[line],orderNote:'original note',promo:''});
   const a=app(); a.state.quote={finalTotal:10000}; a.state.selectedAddressId='original-address';

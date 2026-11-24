@@ -41,5 +41,7 @@ export function readDraft(scope: string): CartDraft {
   } catch { return emptyDraft(); }
 }
 export function saveDraft(scope: string, draft: CartDraft) {
-  localStorage.setItem(draftKey(scope), JSON.stringify(draft));
+  // Callers may pass React state structurally. Never persist account, password,
+  // session, address or history fields that happen to be on that object.
+  localStorage.setItem(draftKey(scope), JSON.stringify({ cart: draft.cart, orderNote: draft.orderNote, promo: draft.promo }));
 }

@@ -568,7 +568,7 @@ export class OrderingApp extends React.Component<Props, State> {
     try {
       // Check the immutable envelope before quoting: the server may have already
       // created the order even though its response never reached this browser.
-      pending = await window.CustomerSubmission.peek(scope);
+      pending = await window.CustomerSubmission.peek(scope) || this.state.pendingOrder || undefined;
       if (!pending) {
         if (!this.state.quote) {
           this.submitting = false;
@@ -660,7 +660,9 @@ export class OrderingApp extends React.Component<Props, State> {
       const guest = this.scope === 'guest' ? { cart: this.state.cart, orderNote: this.state.orderNote, promo: this.state.promo } : null;
       this.scope = readCustomerSession()?.user?.id || 'guest';
       const draft = readDraft(this.scope);
-      this.setState({ ...(draft.cart.length ? draft : guest || draft), quote: null, pendingOrder: null });
+      const adopted = draft.cart.length ? draft : guest || draft;
+      saveDraft(this.scope, adopted);
+      this.setState({ ...adopted, quote: null, pendingOrder: null });
       localStorage.removeItem(draftKey('guest'));
       await this.restorePending();
       const profile = await this.loadAccount();

@@ -23,7 +23,10 @@
   begin:(scope,payload,draft)=>update(scope,old=>old||{scope,payload:JSON.parse(JSON.stringify(payload)),draft:draft?JSON.parse(JSON.stringify(draft)):undefined,createdAt:Date.now()}),
   peek:scope=>update(scope,old=>old),
   confirm:(scope,key,response)=>update(scope,old=>{
-   if(!old||old.payload.clientRequestId!==key)throw new Error('Submission identity changed');
+   // A second tab can receive the same successful server replay after the first
+   // tab already finished. There is no remaining record to confirm in that case.
+   if(!old)return undefined;
+   if(old.payload.clientRequestId!==key)throw new Error('Submission identity changed');
    return {...old,response};
   }),
   finish:(scope,key)=>update(scope,old=>old?.payload.clientRequestId===key&&old.response?null:old),

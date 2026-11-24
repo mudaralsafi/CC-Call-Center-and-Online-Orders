@@ -14,7 +14,7 @@ Scope: audit issues 1, 2 and 6. Feature branch `fix-customer-orders-cart-dialog-
 
 ## Local verification
 
-- Customer typecheck, production build and 22 tests: passed.
+- Customer typecheck, production build and 24 tests: passed, including guest-to-account cart transfer and exclusion of sign-in fields from persisted drafts.
 - Actual built browser: cart/options/notes survive refresh; lost-response retry after refresh yields one identical request; IndexedDB shares an envelope across tabs; notice click, Tab, Escape and focus restoration: passed.
 - All 16 Call Center offline verifiers (including submission behavior tests): passed.
 - Existing PostgreSQL reliability/history suite: 16 passed, including 168 permission/state rules, two-agent 50-order/200-transition run and 50,000 archived orders.
@@ -26,4 +26,6 @@ Commands: `npm run check`, `npm run build`, `node tests/order-recovery-browser.m
 
 Migration: `20261124143316_customer_order_route_identity.sql`. Apply only to Supabase Staging `crtaidddnnybksaupidx`. No Edge Function deployment required. No historical migration or customer/order record is rewritten by this migration.
 
-Physical Sunmi receipt testing remains deferred at the user's request. Browser data survives ordinary refresh/restart, but cannot survive a user clearing site storage or the browser removing it. Hosted verification is recorded in the release response after deployment.
+Hosted Staging API verification: synthetic customer order #12173 created successfully; replay returned the same order with `created:false`; agent note edit returned 200 and preserved totals; quantity edit returned 200; cancellation returned 200 and final status `cancelled`. Internal RPC privileges remain service-only. Security-advisor findings are unchanged (existing RLS-without-policy informational entries and leaked-password-protection warning).
+
+Physical Sunmi receipt testing remains deferred at the user's request. Browser data survives ordinary refresh/restart, but cannot survive a user clearing site storage or the browser removing it. Frontend deployment verification is recorded in the release response after deployment.
