@@ -13,15 +13,12 @@ const migration = read(path.join(platform, 'backend-supabase', 'migrations', '20
 const localizationMigration = read(path.join(platform, 'backend-supabase', 'migrations', '20260904104524_customer_arabic_localization.sql'));
 const combined = `${html}\n${css}\n${admin}\n${publicApi}\n${adminApi}\n${migration}\n${localizationMigration}`;
 
-for (const marker of [
-  'Homepage Cards', 'Image-only Cards', 'Every card needs separate Arabic and English artwork.',
-  'Recommended upload sizes', '1200 × 810 px', '1536 × 800 px', '1220 × 1000 px',
-  '1640 × 800 px', '896 × 1600 px', '1632 × 600 px', '2010 × 600 px',
-  'data-cc-save-home-card', 'data-cc-upload-home-card', "request('card-image','POST',form)",
-  'cc_customer_home_cards', 'customer-web-cards', 'homeCardsManaged', 'homeCards:',
-  'image_url_ar', 'image_url_en', 'Arabic artwork', 'English artwork',
-]) {
-  if (!combined.includes(marker)) throw new Error(`Missing homepage-card capability: ${marker}`);
+// Legacy data/API remain for compatibility; editing now belongs to customer-web/admin.
+for (const marker of ['cc_customer_home_cards','customer-web-cards','homeCardsManaged','homeCards:','image_url_ar','image_url_en']) {
+  if (!combined.includes(marker)) throw new Error('Missing preserved homepage-card backend: '+marker);
+}
+if (html.includes('data-customer-channel-tab="home"') || admin.includes('data-cc-save-home-card')) {
+  throw new Error('Retired homepage editor is still exposed in Call Center');
 }
 
 for (const section of ['service', 'exclusive', 'category', 'loyalty', 'bestseller', 'deal', 'banner']) {
@@ -37,4 +34,4 @@ if (!/revoke all on table public\.cc_customer_home_cards from public, anon, auth
 if (!/role\s*!==\s*"Admin"/.test(adminApi)) throw new Error('Homepage card writes must remain Admin-only');
 if (/mwlathgxxzhgawtxreqa|gbqoatngsvpzgduijngq/.test(combined)) throw new Error('Non-Staging project reference found');
 
-console.log('PASS v10.75 Admin-managed image-only Customer Web homepage cards.');
+console.log('PASS v10.75 preserved homepage-card data/API; retired Call Center editor.');
