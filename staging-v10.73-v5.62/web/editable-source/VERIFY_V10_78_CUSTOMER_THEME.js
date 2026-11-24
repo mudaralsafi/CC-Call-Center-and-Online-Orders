@@ -20,9 +20,9 @@ const customerSource=readTree(customerRoot).join('\n');
 const combined=[admin,html,css,defaults,adminApi,publicApi,migration,customerSource].join('\n');
 
 for(const marker of [
-  'Design & Text','Save Design & Text','Every Customer-Facing Text','Replace Every Logo or Symbol',
+  'Customer Website Admin','site-config-publish','site-config-draft',
   'cc_customer_web_theme','copy_ar','copy_en','typography','colors','assets','theme-asset',
-  'themeCopy','applyTheme','themeAsset','theme.type.baseSize','--font-heading','--font-body',
+  'applyLegacyTheme','loadCustomerConfig','theme-asset','theme.type.baseSize','--font-heading','--font-body',
   'emptySearch','emptyCart','emptyOrders','emptyOffers','productPlaceholder'
 ])if(!combined.includes(marker))throw new Error(`Missing Customer Web theme marker: ${marker}`);
 

@@ -2652,7 +2652,7 @@ if($('addModifierGroup'))$('addModifierGroup').onclick=addModifierGroupEditor;
 
 
 document.querySelectorAll('.branch-tabs button').forEach(b=>b.onclick=()=>{state.branchTab=b.dataset.btab;document.querySelectorAll('.branch-tabs button').forEach(x=>x.classList.toggle('active',x===b));renderBranch()});
-document.querySelectorAll('.admin-tabs button').forEach(b=>b.onclick=()=>{if(!b.classList.contains('hidden')){activateAdminTab(b.dataset.atab,b.dataset.customerChannelTab||'');setAdminSidebarCollapsed(true);$('adminSidebarLauncher')?.focus()}});
+document.querySelectorAll('.admin-tabs button').forEach(b=>b.onclick=()=>{if(!b.classList.contains('hidden')){if(b.dataset.customerAdminUrl){if(currentRole()==='Admin')window.open(b.dataset.customerAdminUrl,'_blank','noopener,noreferrer');return}activateAdminTab(b.dataset.atab,b.dataset.customerChannelTab||'');setAdminSidebarCollapsed(true);$('adminSidebarLauncher')?.focus()}});
 setAdminSidebarCollapsed(true);
 if($('adminSidebarLauncher'))$('adminSidebarLauncher').onclick=()=>{setAdminSidebarCollapsed(false);requestAnimationFrame(()=>document.querySelector('#adminNavigation button.active:not(.hidden)')?.focus())};
 if($('adminSidebarToggle'))$('adminSidebarToggle').onclick=()=>{setAdminSidebarCollapsed(true);$('adminSidebarLauncher')?.focus()};
