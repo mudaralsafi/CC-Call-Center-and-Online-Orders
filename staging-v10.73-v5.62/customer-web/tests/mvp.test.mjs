@@ -51,8 +51,8 @@ test('checkout uses the normalized secure quote and create-order pipeline', () =
   assert.match(ordering, /customerRequest<\{ order: CustomerOrder \}>\('create-order'/);
   assert.match(ordering, /sku:\s*this\.itemByKey\(line\.itemKey\)\?\.sku/);
   assert.match(ordering, /optionIds:\s*line\.optionIds/);
-  assert.match(ordering, /clientRequestId:\s*requestId/);
-  assert.match(ordering, /pendingRequestId/);
+  assert.match(ordering, /CustomerSubmission\.begin/);
+  assert.match(ordering, /'create-order', pending\.payload/);
   assert.doesNotMatch(ordering, /4472|fake order|mock order/i);
 });
 

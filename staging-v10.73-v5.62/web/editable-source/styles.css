@@ -1422,7 +1422,7 @@ html[dir="rtl"] .pos-unavailable-meta{direction:rtl}
 .complaint-order-option.selected{border-color:#E51C2A;background:#FFF1F2;box-shadow:0 0 0 1px #E51C2A}
 .complaint-selected-order-summary{border-color:#CBD5E1;background:#F8FAFC}
 
-.app-notice-modal{z-index:4000;background:rgba(17,24,39,.58);backdrop-filter:blur(2px)}
+.app-notice-modal{z-index:10000!important;background:rgba(17,24,39,.58);backdrop-filter:blur(2px)}
 .app-notice-card{
   width:min(460px,94vw);
   text-align:center;
