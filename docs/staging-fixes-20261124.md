@@ -24,7 +24,7 @@ Scope: audit issues 1, 2 and 6. Feature branch `fix-customer-orders-cart-dialog-
 
 Commands: `npm run check`, `npm run build`, `node tests/order-recovery-browser.mjs` from customer-web; `node staging-v10.73-v5.62/web/editable-source/VERIFY_STAGING_LOCAL.js`; `node --test tests/reliability-hardening/customer-order-edit-database.test.cjs` against the localhost-only synthetic database harness. Both new regression suites are wired into Staging CI.
 
-Migration: `20261124143316_customer_order_route_identity.sql`. Apply only to Supabase Staging `crtaidddnnybksaupidx`. No Edge Function deployment required. No historical migration or customer/order record is rewritten by this migration.
+Migration: `20261124162435_customer_order_route_identity.sql`. Applied only to Supabase Staging `crtaidddnnybksaupidx`. The CLI-created file was renamed, without SQL changes, to the actual version recorded by the Supabase migration API, so future deployment tools recognize it as applied. No Edge Function deployment required. No historical migration or customer/order record is rewritten by this migration.
 
 Hosted Staging API verification: synthetic customer order #12173 created successfully; replay returned the same order with `created:false`; agent note edit returned 200 and preserved totals; quantity edit returned 200; cancellation returned 200 and final status `cancelled`. Internal RPC privileges remain service-only. Security-advisor findings are unchanged (existing RLS-without-policy informational entries and leaked-password-protection warning).
 
