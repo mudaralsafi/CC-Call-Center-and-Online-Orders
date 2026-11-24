@@ -106,9 +106,12 @@ function runtime(): Required<RuntimeConfig> {
   };
 }
 
+export class CustomerRequestError extends Error {
+  constructor(message: string, public status: number) { super(message); }
+}
 async function responseJson(response: Response) {
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(String(body?.error || body?.message || `Request failed (${response.status})`));
+  if (!response.ok) throw new CustomerRequestError(String(body?.error || body?.message || `Request failed (${response.status})`), response.status);
   return body;
 }
 
@@ -340,6 +343,7 @@ function tokenExpiresSoon(session: CustomerSession) {
 export async function signInCustomer(email: string, password: string) {
   const c = runtime();
   const response = await fetch(`${c.supabaseUrl}/auth/v1/token?grant_type=password`, {
+    signal: AbortSignal.timeout(20_000),
     method: 'POST',
     headers: publicHeaders({ 'content-type': 'application/json' }),
     body: JSON.stringify({ email, password }),
@@ -355,6 +359,7 @@ export async function refreshCustomerSession() {
   if (!current?.refresh_token) return current;
   const c = runtime();
   const response = await fetch(`${c.supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
+    signal: AbortSignal.timeout(20_000),
     method: 'POST', headers: publicHeaders({ 'content-type': 'application/json' }),
     body: JSON.stringify({ refresh_token: current.refresh_token }),
   });
@@ -381,18 +386,19 @@ export async function signOutCustomer() {
   saveCustomerSession(null);
 }
 
-export async function customerRequest<T = JsonObject>(action: string, body: JsonObject = {}): Promise<T> {
+export async function customerRequest<T = JsonObject>(action: string, body: JsonObject = {}, refreshed = false): Promise<T> {
   const c = runtime();
   const token = await customerToken();
   if (!token) throw new Error('Please sign in to continue');
   const response = await fetch(`${c.customerApi.replace(/\/$/, '')}/${action}`, {
+    signal: AbortSignal.timeout(20_000),
     method: 'POST',
     headers: publicHeaders({ Authorization: `Bearer ${token}`, 'content-type': 'application/json' }),
     body: JSON.stringify(body),
   });
-  if (response.status === 401 && readCustomerSession()?.refresh_token) {
+  if (response.status === 401 && !refreshed && readCustomerSession()?.refresh_token) {
     await refreshCustomerSession();
-    return customerRequest<T>(action, body);
+    return customerRequest<T>(action, body, true);
   }
   return responseJson(response) as Promise<T>;
 }

@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { loadTS } from './support/load-ts.mjs';
+const storage = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,String(v)), removeItem: k => data.delete(k) }; };
+globalThis.localStorage = storage(); globalThis.sessionStorage = storage();
+globalThis.window = { location: { pathname: '/' }, history: { pushState() {} }, scrollTo() {}, CC_CONFIG: { supabaseUrl: 'https://fixture.invalid' } };
+const { OrderingApp } = loadTS('src/app/OrderingApp.tsx');
+const { defaultConfig } = loadTS('src/config/defaultConfig.ts');
+const { saveDraft, readDraft, emptyDraft } = loadTS('src/app/orderDraft.ts');
+const line = { itemKey: 'qa', name: 'QA meal', unit: 5000, qty: 2, notes: ['3 × salad'], optionIds: ['salad','salad','salad'], note: 'no salt' };
+function session(id='qa-user') { localStorage.setItem('cc.customer.session.v1', JSON.stringify({ access_token:'fixture-only', refresh_token:'fixture-refresh', expires_at:Date.now()/1000+3600, user:{id} })); }
+function app() {
+  const a = new OrderingApp({ config: defaultConfig, locale:'en', dir:'ltr', t:{'orders.today':'Today'}, onLocale() {} });
+  a.setState = (update, callback) => { const prev = a.state; a.state = {...prev, ...(typeof update === 'function' ? update(prev) : update)}; a.componentDidUpdate(a.props, prev); callback?.(); };
+  a.loadOrders = async () => {};
+  return a;
+}
+function journal() {
+  let entry;
+  window.CustomerSubmission = {
+    async begin(scope,payload,draft) { return entry ||= structuredClone({scope,payload,draft}); },
+    async peek() { return entry; }, async confirm(scope,key,response) { entry.response = response; },
+    async finish() { entry = undefined; }, async reject() { entry = undefined; },
+  };
+}
+test('refresh restores cart quantities, repeat modifiers, item and order notes; invalid storage is safe', () => {
+  session(); saveDraft('qa-user',{cart:[line],orderNote:'call on arrival',promo:'QA'});
+  assert.deepEqual(app().state.cart,[line]); assert.equal(app().state.orderNote,'call on arrival');
+  localStorage.setItem('cc.customer.cart.v1:broken','bad json'); assert.deepEqual(readDraft('broken'),emptyDraft());
+  saveDraft('other-user',{cart:[],orderNote:'',promo:''}); session('other-user'); assert.deepEqual(app().state.cart,[]);
+});
+test('lost create response survives refresh and resends exactly the same payload and id', async () => {
+  session(); journal(); saveDraft('qa-user',{cart:[line],orderNote:'original note',promo:''});
+  const a=app(); a.state.quote={finalTotal:10000}; a.state.selectedAddressId='original-address';
+  const sent=[]; globalThis.fetch=async (_url,init)=>{sent.push(JSON.parse(init.body)); throw new TypeError('Failed to fetch');};
+  await a.placeOrder(); assert.equal(a.state.busy,false); assert(a.state.pendingOrder);
+  const b=app(); await b.restorePending(); b.state.orderNote='changed locally'; b.state.selectedAddressId='different-address';
+  globalThis.fetch=async (_url,init)=>{sent.push(JSON.parse(init.body)); return new Response(JSON.stringify({order:{orderNo:123,finalTotal:10000,status:'waiting'}}),{status:200});};
+  await b.placeOrder(); assert.deepEqual(sent[1],sent[0]); assert.equal(sent[1].generalNotes,'original note');
+  assert.equal(b.state.lastOrder.no,'123'); assert.deepEqual(readDraft('qa-user'),emptyDraft()); assert.equal(b.state.pendingOrder,null);
+});
+test('definite 422 rejection retains cart and allows re-quote with a fresh request id', async () => {
+  session(); journal(); saveDraft('qa-user',{cart:[line],orderNote:'',promo:''}); const a=app(); a.state.quote={finalTotal:10000};
+  globalThis.fetch=async()=>new Response(JSON.stringify({error:'Unavailable item'}),{status:422});
+  await a.placeOrder(); assert.equal(a.state.pendingOrder,null); assert.equal(a.state.quote,null); assert.equal(a.state.cart.length,1); assert.equal(a.state.busy,false);
+});
+test('409 and 503 keep immutable submission and prevent editing the submitted cart', async () => {
+  for(const status of [409,503]) {
+    session(); journal(); saveDraft('qa-user',{cart:[line],orderNote:'',promo:''}); const a=app(); a.state.quote={finalTotal:10000};
+    globalThis.fetch=async()=>new Response(JSON.stringify({error:'Retry later'}),{status});
+    await a.placeOrder(); assert(a.state.pendingOrder); a.removeLine(0); assert.equal(a.state.cart.length,1); assert.equal(a.state.busy,false);
+  }
+});
+test('successful auth refresh is attempted only once if API continues returning 401', async () => {
+  session(); const {customerRequest}=loadTS('src/api/cityCenterGateway.ts'); let refresh=0,requests=0;
+  globalThis.fetch=async url=>{if(String(url).includes('/auth/')){refresh++; return new Response(JSON.stringify({access_token:'fixture-only',refresh_token:'fixture-refresh',expires_in:3600,user:{id:'qa-user'}}));} requests++; return new Response(JSON.stringify({error:'Unauthorized'}),{status:401});};
+  await assert.rejects(customerRequest('orders'),/Unauthorized/); assert.equal(refresh,1); assert.equal(requests,2);
+});

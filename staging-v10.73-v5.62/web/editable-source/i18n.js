@@ -1238,8 +1238,11 @@
   // Keep application errors/warnings inside the City Center UI instead of browser-native alert dialogs.
   const nativeAlert = window.alert.bind(window);
   const nativeConfirm = window.confirm.bind(window);
+  let noticeReturnFocus = null;
   function closeAppNotice() {
     document.getElementById('appNoticeModal')?.classList.add('hidden');
+    if (noticeReturnFocus?.isConnected) noticeReturnFocus.focus();
+    noticeReturnFocus = null;
   }
   function showAppNotice(msg) {
     const modal = document.getElementById('appNoticeModal');
@@ -1251,6 +1254,7 @@
     title.textContent = lang === 'ar' ? 'تنبيه' : 'Notice';
     message.textContent = text;
     ok.textContent = lang === 'ar' ? 'حسناً' : 'OK';
+    if (modal.classList.contains('hidden')) noticeReturnFocus = document.activeElement;
     modal.classList.remove('hidden');
     requestAnimationFrame(() => ok.focus());
   }
@@ -1607,7 +1611,13 @@
     const noticeOk = document.getElementById('appNoticeOk');
     if (noticeOk) noticeOk.onclick = closeAppNotice;
     if (noticeModal) noticeModal.addEventListener('click', e => { if (e.target === noticeModal) closeAppNotice(); });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && noticeModal && !noticeModal.classList.contains('hidden')) closeAppNotice(); });
+    document.addEventListener('keydown', e => {
+      if (!noticeModal || noticeModal.classList.contains('hidden')) return;
+      if (e.key === 'Escape' || e.key === 'Tab') {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (e.key === 'Escape') closeAppNotice(); else noticeOk?.focus();
+      }
+    }, true);
     walk(document.body, false);
     if (lang === 'ar') applyArabic(); else { updateToggle(); observe(); }
     window.renderLiveChip?.();

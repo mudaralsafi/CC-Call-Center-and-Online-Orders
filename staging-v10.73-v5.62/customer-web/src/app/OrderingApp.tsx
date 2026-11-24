@@ -1,4 +1,5 @@
 import React from 'react';
+import { draftKey, emptyDraft, readDraft, saveDraft, type CartLine, type PendingOrder } from './orderDraft';
 import { AppScreens } from '../screens/AppScreens';
 import { customizeTree } from '../config/appearance';
 import { money, fill } from '../lib/format';
@@ -15,6 +16,7 @@ import { sectionVisible } from '../config/ConfigProvider';
 import type { Dictionary } from '../i18n';
 import {
   customerRequest,
+  CustomerRequestError,
   readCustomerSession,
   signInCustomer,
   signOutCustomer,
@@ -54,16 +56,6 @@ interface Props {
   onLocale: (l: Locale) => void;
 }
 
-interface CartLine {
-  itemKey: string;
-  name: string;
-  unit: number;
-  qty: number;
-  notes: string[];
-  optionIds: string[];
-  note: string;
-}
-
 type Text = L10n | string;
 interface HistoryOrder { no: string; when: Text; total: number; lines: Text[]; status?: string }
 
@@ -90,7 +82,7 @@ interface State {
   selectedAddressId: string | null;
   quote: TrustedQuote | null;
   desiredAfterAuth: Screen | null;
-  pendingRequestId: string | null;
+  pendingOrder: PendingOrder | null;
   lastOrder: HistoryOrder | null;
   timeMode: 'asap' | 'later';
   notif: boolean;
@@ -106,6 +98,8 @@ type Group = ModifierGroupConfig;
 
 export class OrderingApp extends React.Component<Props, State> {
   private submitting = false;
+  private scope = readCustomerSession()?.user?.id || 'guest';
+  private restored = readDraft(this.scope);
 
   state: State = {
     screen: 'menu',
@@ -115,9 +109,9 @@ export class OrderingApp extends React.Component<Props, State> {
     sel: {},
     qty: 1,
     notes: '',
-    cart: [],
+    cart: this.restored.cart,
     areaIdx: 0,
-    promo: '',
+    promo: this.restored.promo,
     promoOn: false,
     email: '',
     password: '',
@@ -130,12 +124,12 @@ export class OrderingApp extends React.Component<Props, State> {
     selectedAddressId: localStorage.getItem('cc.customer.address.v1'),
     quote: null,
     desiredAfterAuth: null,
-    pendingRequestId: sessionStorage.getItem('cc.customer.pending-order.v1'),
+    pendingOrder: null,
     lastOrder: null,
     timeMode: 'asap',
     notif: true,
     upsellTab: 0,
-    orderNote: '',
+    orderNote: this.restored.orderNote,
     kitchenNoteOpen: false,
     areaQuery: '',
     addr: { street: '', landmark: '', phone: '', label: { ar: 'البيت', en: 'Home' } },
@@ -288,9 +282,40 @@ export class OrderingApp extends React.Component<Props, State> {
     const { screen, itemKey } = parsePath(window.location.pathname);
     if (screen !== 'menu') this.setState({ screen, itemKey: itemKey ?? null });
     window.addEventListener('popstate', this.onPop);
+    window.addEventListener('storage', this.onStorage);
+    void this.restorePending();
     if (readCustomerSession()) void this.loadAccount();
   }
-  componentWillUnmount() { window.removeEventListener('popstate', this.onPop); }
+  componentWillUnmount() {
+    window.removeEventListener('popstate', this.onPop);
+    window.removeEventListener('storage', this.onStorage);
+  }
+  componentDidUpdate(_props: Props, previous: State) {
+    if (previous.cart !== this.state.cart || previous.orderNote !== this.state.orderNote || previous.promo !== this.state.promo) {
+      try { saveDraft(this.scope, this.state); }
+      catch { this.setState({ error: this.props.locale === 'ar' ? 'تعذر حفظ السلة على هذا الجهاز. لا تغلق الصفحة.' : 'Your cart could not be saved on this device. Keep this page open.' }); }
+    }
+  }
+  private onStorage = (event: StorageEvent) => {
+    if (event.key === draftKey(this.scope) && !this.submitting) {
+      this.setState({ ...readDraft(this.scope), quote: null });
+      void this.restorePending();
+    }
+  };
+  private restorePending = async () => {
+    if (this.scope === 'guest') return;
+    try {
+      const scope = this.scope;
+      const pending = await window.CustomerSubmission.peek(scope);
+      if (scope !== this.scope) return;
+      this.setState(s => ({ pendingOrder: pending || null, cart: pending?.draft?.cart || s.cart, orderNote: pending?.draft?.orderNote ?? s.orderNote, promo: pending?.draft?.promo ?? s.promo }));
+    } catch (cause) { this.fail(cause); }
+  };
+  private canEditCart() {
+    if (!this.state.pendingOrder && !this.submitting) return true;
+    this.setState({ error: this.props.locale === 'ar' ? 'تحقق من إرسال الطلب السابق أولاً باستخدام زر إعادة المحاولة.' : 'Resolve the previous order using Retry before changing this cart.' });
+    return false;
+  }
 
   private onPop = () => {
     const { screen, itemKey } = parsePath(window.location.pathname);
@@ -410,6 +435,7 @@ export class OrderingApp extends React.Component<Props, State> {
   /* -------------------------------------------------------------------- the cart */
 
   private addToCart() {
+    if (!this.canEditCart()) return;
     const item = this.itemByKey(this.state.itemKey);
     if (!item || this.missing(item, this.state.sel) > 0) return;
     const line: CartLine = {
@@ -427,6 +453,7 @@ export class OrderingApp extends React.Component<Props, State> {
   }
 
   private quickAdd(key: string) {
+    if (!this.canEditCart()) return;
     const item = this.itemByKey(key);
     if (!item) return;
     if (this.missing(item, {}) > 0) { this.openItem(key); return; }
@@ -444,6 +471,7 @@ export class OrderingApp extends React.Component<Props, State> {
   }
 
   private lineQty(i: number, d: number) {
+    if (!this.canEditCart()) return;
     this.setState((s) => {
       const c = s.cart.slice();
       c[i] = { ...c[i], qty: c[i].qty + d };
@@ -452,6 +480,7 @@ export class OrderingApp extends React.Component<Props, State> {
     });
   }
   private removeLine(i: number) {
+    if (!this.canEditCart()) return;
     this.setState((s) => { const c = s.cart.slice(); c.splice(i, 1); return { cart: c, quote: null }; });
   }
 
@@ -500,6 +529,7 @@ export class OrderingApp extends React.Component<Props, State> {
   }
 
   private reviewCheckout = async () => {
+    if (this.state.pendingOrder) { await this.placeOrder(); return; }
     if (!this.state.cart.length || this.state.busy || this.belowMin) return;
     if (!this.state.signedIn) {
       this.setState({ desiredAfterAuth: 'checkout', screen: 'signin', authError: '' });
@@ -528,46 +558,63 @@ export class OrderingApp extends React.Component<Props, State> {
 
   private placeOrder = async () => {
     if (this.state.busy || this.submitting) return;
-    if (!this.state.quote) { await this.reviewCheckout(); return; }
+    if (!readCustomerSession()?.user?.id || this.scope !== readCustomerSession()?.user?.id) {
+      this.go('signin'); return;
+    }
     this.submitting = true;
     this.setState({ busy: true, error: '' });
+    const scope = this.scope;
+    let pending: PendingOrder | undefined;
     try {
-      const requestId = this.state.pendingRequestId || (typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `web-${Date.now()}-${Math.random().toString(16).slice(2)}`);
-      if (!this.state.pendingRequestId) {
-        sessionStorage.setItem('cc.customer.pending-order.v1', requestId);
-        this.setState({ pendingRequestId: requestId });
+      // Check the immutable envelope before quoting: the server may have already
+      // created the order even though its response never reached this browser.
+      pending = await window.CustomerSubmission.peek(scope);
+      if (!pending) {
+        if (!this.state.quote) {
+          this.submitting = false;
+          this.setState({ busy: false }, () => { void this.reviewCheckout(); });
+          return;
+        }
+        pending = await window.CustomerSubmission.begin(scope, {
+          platform: 'web', clientRequestId: crypto.randomUUID(), serviceType: 'delivery',
+          addressId: this.state.selectedAddressId, items: this.orderItemsPayload(),
+          promoCode: this.state.promo.trim(), deliveryWhen: 'now', generalNotes: this.state.orderNote.trim(),
+        }, { cart: this.state.cart, orderNote: this.state.orderNote, promo: this.state.promo });
       }
-      const body = await customerRequest<{ order: CustomerOrder }>('create-order', {
-        platform: 'web',
-        clientRequestId: requestId,
-        serviceType: 'delivery',
-        addressId: this.state.selectedAddressId,
-        items: this.orderItemsPayload(),
-        promoCode: this.state.promo.trim(),
-        deliveryWhen: 'now',
-        generalNotes: this.state.orderNote.trim(),
-      });
+      this.setState({ pendingOrder: pending });
+      const body = pending.response || await customerRequest<{ order: CustomerOrder }>('create-order', pending.payload);
+      if (!body.order?.orderNo) throw new Error('Order confirmation was incomplete. Please retry.');
+      if (!pending.response) await window.CustomerSubmission.confirm(scope, pending.payload.clientRequestId, body);
       const created = body.order;
-      const no = String(created.orderNo);
-    const order: HistoryOrder = {
-      no,
-      when: this.t['orders.today'],
-      total: Number(created.finalTotal ?? this.state.quote.finalTotal ?? 0),
-      status: String(created.status || 'waiting'),
-      lines: this.state.cart.map((l) => (l.qty > 1 ? l.qty + '× ' : '') + l.name) as Text[],
-    };
-    this.setState((s) => ({
-      lastOrder: order, history: [order].concat(s.history),
-      cart: [], quote: null, promoOn: false, promo: '', screen: 'confirm', busy: false, pendingRequestId: null,
-    }));
-    sessionStorage.removeItem('cc.customer.pending-order.v1');
-    this.push('confirm');
-    window.scrollTo(0, 0);
-      this.submitting = false;
+      const order: HistoryOrder = {
+        no: String(created.orderNo), when: this.t['orders.today'],
+        total: Number(created.finalTotal || 0), status: String(created.status || 'waiting'),
+        lines: (pending.draft?.cart || this.state.cart).map(l => (l.qty > 1 ? l.qty + '× ' : '') + l.name),
+      };
+      // Persist the empty cart before removing the confirmed recovery record.
+      saveDraft(scope, emptyDraft());
+      await window.CustomerSubmission.finish(scope, pending.payload.clientRequestId);
+      if (scope !== this.scope) return;
+      this.setState(s => ({
+        lastOrder: order, history: [order].concat(s.history.filter(o => o.no !== order.no)),
+        ...emptyDraft(), quote: null, promoOn: false, screen: 'confirm', busy: false, pendingOrder: null,
+      }));
+      sessionStorage.removeItem('cc.customer.pending-order.v1');
+      this.push('confirm');
+      window.scrollTo(0, 0);
       void this.loadOrders();
-    } catch (cause) { this.submitting = false; this.fail(cause); }
+    } catch (cause) {
+      // Only definite validation rejection permits a new request. Network
+      // failures, 5xx and idempotency conflicts retain the original envelope.
+      if (pending && cause instanceof CustomerRequestError && cause.status === 422) {
+        await window.CustomerSubmission.reject(scope, pending.payload.clientRequestId);
+        this.setState({ pendingOrder: null, quote: null });
+      }
+      this.fail(cause);
+    } finally {
+      this.submitting = false;
+      this.setState({ busy: false });
+    }
   };
 
   private saveAddress = async () => {
@@ -610,6 +657,12 @@ export class OrderingApp extends React.Component<Props, State> {
     this.setState({ busy: true, authError: '' });
     try {
       await signInCustomer(this.state.email.trim().toLowerCase(), this.state.password);
+      const guest = this.scope === 'guest' ? { cart: this.state.cart, orderNote: this.state.orderNote, promo: this.state.promo } : null;
+      this.scope = readCustomerSession()?.user?.id || 'guest';
+      const draft = readDraft(this.scope);
+      this.setState({ ...(draft.cart.length ? draft : guest || draft), quote: null, pendingOrder: null });
+      localStorage.removeItem(draftKey('guest'));
+      await this.restorePending();
       const profile = await this.loadAccount();
       const target = this.state.desiredAfterAuth || 'menu';
       this.setState({ signedIn: true, profile: profile || this.state.profile, busy: false, password: '', desiredAfterAuth: null, screen: target });
@@ -620,11 +673,13 @@ export class OrderingApp extends React.Component<Props, State> {
   };
 
   private accountAction = async () => {
+    if (this.submitting) return;
     if (!this.state.signedIn) {
       this.setState({ screen: 'signin', authError: '', desiredAfterAuth: 'account' }); this.push('signin'); return;
     }
     await signOutCustomer();
-    this.setState({ signedIn: false, profile: null, addresses: [], selectedAddressId: null, history: [], screen: 'signin' });
+    this.scope = 'guest';
+    this.setState({ ...emptyDraft(), quote: null, pendingOrder: null, signedIn: false, profile: null, addresses: [], selectedAddressId: null, history: [], screen: 'signin' });
     this.push('signin');
   };
 
@@ -918,13 +973,13 @@ export class OrderingApp extends React.Component<Props, State> {
       toggleKitchenNote: () => this.setState((p) => ({ kitchenNoteOpen: !p.kitchenNoteOpen })),
       orderNote: s.orderNote,
       orderNoteMax: this.cfg.ordering.orderNoteMaxLength,
-      onOrderNote: (e: React.ChangeEvent<HTMLTextAreaElement>) => this.setState({ orderNote: e.target.value.slice(0, this.cfg.ordering.orderNoteMaxLength) }),
+      onOrderNote: (e: React.ChangeEvent<HTMLTextAreaElement>) => { if (this.canEditCart()) this.setState({ orderNote: e.target.value.slice(0, this.cfg.ordering.orderNoteMaxLength) }); },
 
       showPromo: sectionVisible(this.cfg, 'cart.promo') && this.flag('promoCodes', true) && this.promoActive,
       promo: s.promo, promoOn: s.promoOn, discount: money(this.discount),
       promoTitle: t['copy.promoTitle'], promoPlaceholder: t['copy.promoPlaceholder'],
       promoCode: this.cfg.payment.promo.code, promoPercent: this.cfg.payment.promo.percent,
-      onPromo: (e: React.ChangeEvent<HTMLInputElement>) => this.setState({ promo: e.target.value }),
+      onPromo: (e: React.ChangeEvent<HTMLInputElement>) => { if (this.canEditCart()) this.setState({ promo: e.target.value }); },
       applyPromo: () => this.setState({ promoOn: false, quote: null }),
 
       total: money(this.total),
@@ -1028,7 +1083,13 @@ export class OrderingApp extends React.Component<Props, State> {
   }
 
   render() {
-    return customizeTree(AppScreens(this.buildViewModel()), this.cfg, this.props.locale);
+    return <>
+      {this.state.pendingOrder && <aside role="status" data-testid="pending-order" style={{ position: 'sticky', top: 0, zIndex: 1000, padding: 16, background: '#fff3cd', color: '#302600', display: 'flex', alignItems: 'center', gap: 12 }}>
+        <span>{this.props.locale === 'ar' ? 'بانتظار تأكيد إرسال طلبك. أعد المحاولة للتحقق من نفس الطلب دون تكراره.' : 'Your order confirmation is pending. Retry to check the same order without duplicating it.'}</span>
+        <button type="button" disabled={this.state.busy} onClick={this.placeOrder} style={{ padding: '12px 18px', flexShrink: 0 }}>{this.props.locale === 'ar' ? 'إعادة المحاولة' : 'Retry'}</button>
+      </aside>}
+      {customizeTree(AppScreens(this.buildViewModel()), this.cfg, this.props.locale)}
+    </>;
   }
 }
 

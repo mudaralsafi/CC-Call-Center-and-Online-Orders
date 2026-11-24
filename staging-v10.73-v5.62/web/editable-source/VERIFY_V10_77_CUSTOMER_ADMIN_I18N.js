@@ -85,7 +85,7 @@ for (const marker of [
   "ar.textContent = lang === 'ar' ? 'العربية' : 'Arabic'",
   "en.textContent = lang === 'ar' ? 'الإنجليزية' : 'English'",
   'customer_channel_admin.js?v=10.83.0-staging-admin-shortcut',
-  'i18n.js?v=10.83.0-staging-admin-shortcut',
+  'i18n.js?v=10.83.0-staging-dialog-fix',
 ]) {
   if (!`${admin}\n${i18n}\n${html}`.includes(marker)) throw new Error(`Missing Arabic admin behavior: ${marker}`);
 }

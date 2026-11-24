@@ -20,7 +20,7 @@
   });
  }
  root.CustomerSubmission={
-  begin:(scope,payload)=>update(scope,old=>old||{scope,payload:JSON.parse(JSON.stringify(payload)),createdAt:Date.now()}),
+  begin:(scope,payload,draft)=>update(scope,old=>old||{scope,payload:JSON.parse(JSON.stringify(payload)),draft:draft?JSON.parse(JSON.stringify(draft)):undefined,createdAt:Date.now()}),
   peek:scope=>update(scope,old=>old),
   confirm:(scope,key,response)=>update(scope,old=>{
    if(!old||old.payload.clientRequestId!==key)throw new Error('Submission identity changed');
