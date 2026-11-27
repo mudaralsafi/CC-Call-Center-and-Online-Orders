@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
 const { q, lit } = require('./postgres.cjs');
 
 const areaKey = 'ar_demo_mansour';
@@ -48,6 +49,55 @@ test('shared fee, ETA and backups apply to both channels without rewriting onlin
     rollback;`);
   assert.deepEqual(result, { call_fee: 0, call_eta: 53, online_fee: 0, online_eta: 53,
     provider: 'City Center Delivery', catalog: [0, 53], backup_assigned: true });
+});
+
+test('online overnight availability carries forward only from the previous enabled day', async () => {
+  const customer = randomUUID(), address = randomUUID();
+  const branchId = `(select id from cc_branches_core where legacy_name=${lit(primary)})`;
+  const routeAt = time => `public.cc_route_customer_channel_order_secure('customer_web','Mansour','now',null,${lit(time)})`;
+  const okAt = time => `${routeAt(time)}->'ok'`;
+  const saturdayAfterMidnight = '2026-11-27T21:30:00Z';
+  const sundayAfterMidnight = '2026-11-28T21:30:00Z';
+  const items = lit([{ sku: 'CC-1001', qty: 1, optionIds: [] }]);
+  const result = await q(`begin;
+    ${updateRoute(2000, 45, [])}
+    update cc_channel_branch_hours h set open_time=slot.opens,close_time=slot.closes,enabled=true
+      from (values (5,time '23:00',time '02:00'),(6,time '10:00',time '22:00'),
+        (0,time '20:00',time '03:00'),(1,time '10:00',time '22:00')) slot(day,opens,closes)
+      where h.channel_code='customer_web' and h.branch_id=${branchId} and h.day_of_week=slot.day;
+    update cc_channel_branches set pickup_enabled=true
+      where channel_code='customer_web' and branch_id=${branchId};
+    update cc_sales_channels set services=array['delivery','pickup'] where code='customer_web';
+    insert into cc_customers_core(id,phone,normalized_phone,first_name,last_name)
+      values(${lit(customer)},'07000000000',${lit('qa-'+customer)},'Synthetic','Overnight');
+    insert into cc_customer_addresses_core(id,customer_id,area,street)
+      values(${lit(address)},${lit(customer)},'Mansour','Synthetic street');
+    create temp table schedule_result as select jsonb_build_object(
+      'friday',jsonb_build_array(${okAt('2026-11-26T22:30:00Z')},${okAt('2026-11-27T20:00:00Z')}),
+      'saturday',jsonb_build_array(${okAt(saturdayAfterMidnight)},${okAt('2026-11-27T23:00:00Z')},
+        ${okAt('2026-11-27T23:00:01Z')},${okAt('2026-11-28T06:59:59Z')},${okAt('2026-11-28T07:00:00Z')}),
+      'sunday',jsonb_build_array(${okAt(sundayAfterMidnight)},${okAt('2026-11-29T17:00:00Z')}),
+      'monday',${okAt('2026-11-29T23:30:00Z')},
+      'delivery_quote',public.cc_quote_customer_channel_order_secure(
+        'customer_web',${lit(customer)},${lit(address)},${items},'now',null,${lit(saturdayAfterMidnight)}
+      )#>>'{route,branch}',
+      'pickup_quote',public.cc_quote_customer_channel_pickup_order_secure(
+        'customer_web',${lit(customer)},${branchId},${items},${lit(saturdayAfterMidnight)}
+      )->>'branch') as result;
+    update cc_channel_branch_hours set open_time=time '22:00',close_time=time '01:00'
+      where channel_code='customer_web' and branch_id=${branchId} and day_of_week=6;
+    create temp table week_wrap as select ${okAt(sundayAfterMidnight)} as result;
+    update cc_channel_branch_hours set enabled=false
+      where channel_code='customer_web' and branch_id=${branchId} and day_of_week=6;
+    select (select result from schedule_result) || jsonb_build_object(
+      'week_wrap',(select result from week_wrap),
+      'disabled',jsonb_build_array(${okAt(saturdayAfterMidnight)},${okAt(sundayAfterMidnight)}));
+    rollback;`);
+  assert.deepEqual(result, {
+    friday: [false, true], saturday: [true, true, false, false, true],
+    sunday: [false, true], monday: true, delivery_quote: primary, pickup_quote: primary,
+    week_wrap: true, disabled: [false, false],
+  });
 });
 
 test('the existing branch switch closes an area in both channels and opening it restores the primary', async () => {
