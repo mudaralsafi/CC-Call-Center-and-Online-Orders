@@ -214,6 +214,102 @@ test('online delivery uses the first eligible branch that can fulfill the whole 
   });
 });
 
+test('a branch rejection safely moves an unaccepted online order and preserves the confirmed checkout', async () => {
+  const auth = randomUUID(), customer = randomUUID(), address = randomUUID(), command = randomUUID();
+  const [actor, otherActor] = await Promise.all([
+    q("select to_jsonb(id) from cc_users where username='audit-admin';"),
+    q("select to_jsonb(id) from cc_users where username='audit-second-admin';"),
+  ]);
+  assert.ok(actor && otherActor, 'Synthetic staff identities must be seeded');
+  const items = onlineItems([salad, salad, salad, hummus]);
+  const create = () => `public.cc_create_customer_channel_order_v1(
+    ${lit(auth)},'customer_web',${lit(randomUUID())},'delivery',${lit(address)},null,${items})`;
+  const id = table => `(select saved->>'id' from ${table})`;
+  const action = (order, branch, reason = 'item-unavailable', version = 1, options = {}) => {
+    const request = options.command ?? randomUUID();
+    const verb = options.verb ?? 'reject';
+    return `public.cc_execute_order_action_v1(${lit(request)},${id(order)},${lit(verb)},'waiting',
+      ${version},'Synthetic',${lit(options.actor ?? actor)},'Branch Manager',${lit(branch)},
+      ${lit(reason)},${lit(reason ? 'Synthetic ' + reason : null)})`;
+  };
+  const snapshot = table => `(select snapshot from cc_orders where order_id=${id(table)})`;
+  const result = await withModifiers(`
+    insert into auth.users(id) values(${lit(auth)});
+    insert into cc_customers_core(id,auth_user_id,phone,normalized_phone,first_name,last_name)
+      values(${lit(customer)},${lit(auth)},'07000000000',${lit('qa-'+customer)},'Synthetic','Rejection');
+    insert into cc_customer_addresses_core(id,customer_id,area,street)
+      values(${lit(address)},${lit(customer)},'Mansour','Synthetic street');
+    update cc_live_state set updated_at=clock_timestamp(),
+      value=(select jsonb_agg(case when area->>'id'='ar_demo_mansour' then
+        area || '{"backupMode":"manual","eta":40,"backups":[{"branch":"Naseem","rank":1},{"branch":"Jadriya Mall","rank":2}]}'::jsonb
+        else area end order by position) from jsonb_array_elements(value) with ordinality as routes(area,position))
+    where key='cc6_area_routes';
+    update cc_channel_branches c set extra_delay_minutes=12
+      from cc_branches_core b where c.branch_id=b.id and c.channel_code='customer_web' and b.legacy_name='Naseem';
+    create temp table moved as select ${create()}->'order' as saved;
+    create temp table wrong_address as select ${create()}->'order' as saved;
+    create temp table price_changed as select ${create()}->'order' as saved;
+    create temp table exhausted as select ${create()}->'order' as saved;
+    create temp table stock_blocked as select ${create()}->'order' as saved;
+    create temp table redirected as select ${action('moved','Harithiya','item-unavailable',1,{command})} as result;
+    create temp table move_snapshot as select ${snapshot('moved')} as saved;
+    create temp table print_before as select count(*) as jobs from cc_print_jobs where order_id=${id('moved')};
+    create temp table replay as select ${action('moved','Harithiya','item-unavailable',1,{command})} as result;
+    create temp table stranger as select ${action('moved','Harithiya','item-unavailable',1,{command,actor:otherActor})} as result;
+    create temp table stale_accept as select ${action('moved','Harithiya',null,1,{verb:'accept'})} as result;
+    do $test$ begin
+      update cc_orders set branch='Harithiya' where order_id=${id('moved')};
+      raise exception 'Expected the declined branch to stay excluded';
+    exception when raise_exception then
+      if sqlerrm <> 'An online order cannot return to a branch that rejected it' then raise; end if;
+    end $test$;
+    create temp table accepted as select ${action('moved','Naseem',null,2,{verb:'accept'})} as result;
+    create temp table replay_after_accept as select ${action('moved','Harithiya','item-unavailable',1,{command})} as result;
+    create temp table address_result as select ${action('wrong_address','Harithiya','wrong-address')} as result;
+    update cc_channel_menu_items set price_override=90000 where channel_code='customer_web' and sku=${lit(sku)};
+    create temp table price_result as select ${action('price_changed','Harithiya','item-unavailable')} as result;
+    update cc_channel_menu_items set price_override=null where channel_code='customer_web' and sku=${lit(sku)};
+    select ${action('exhausted','Harithiya','branch-unavailable')};
+    select ${action('exhausted','Naseem','item-unavailable',2)};
+    create temp table no_backup as select ${action('exhausted','Jadriya Mall','item-unavailable',3)} as result;
+    update cc_live_state set value='{"Naseem":{"qa-cabbage":false}}'::jsonb where key='cc6_modifier_avail';
+    create temp table stock_result as select ${action('stock_blocked','Harithiya','item-unavailable')} as result;
+    select jsonb_build_object(
+      'original_branch',(select saved->>'branch' from moved),
+      'redirected',(select jsonb_build_array(result->>'code',result#>>'{order,branch}',
+        result#>>'{order,status}',result#>'{order,contentVersion}',result->'order' ? 'items') from redirected),
+      'confirmed_preserved',(select (moved.saved->'items',moved.saved->'finalTotal',moved.saved->'discount')
+        is not distinct from (move_snapshot.saved->'items',move_snapshot.saved->'finalTotal',move_snapshot.saved->'discount')
+        from moved,move_snapshot),
+      'new_eta',(select saved->'eta' from move_snapshot),
+      'declined_reason',(select saved#>>'{rerouteHistory,-1,reasonId}' from move_snapshot),
+      'rejection_events',(select count(*) from cc_order_events where event_key=${lit('order-action:'+command)}),
+      'waiting_has_no_cancel_reason',(select not (saved ? 'cancelReasonId') from move_snapshot),
+      'replay',(select jsonb_build_array(result->'replayed',result->'changed',result->'order' ? 'phone') from replay),
+      'replay_after_accept',(select jsonb_build_array(result->'replayed',result#>>'{order,status}',result->'order' ? 'items') from replay_after_accept),
+      'stranger',(select jsonb_build_array(result->>'code',result ? 'order') from stranger),
+      'stale_accept',(select result->>'code' from stale_accept),
+      'accepted',(select result#>>'{order,status}' from accepted),
+      'receipt',(select jsonb_build_array((select jobs from print_before),count(*),
+        max((receipt_snapshot#>>'{items,0,modifiers,0,quantity}')::integer))
+        from cc_print_jobs where order_id=${id('moved')}),
+      'wrong_address',(select result#>>'{order,cancelReasonId}' from address_result),
+      'higher_current_price',(select result#>>'{order,status}' from price_result),
+      'stock_selected',(select result#>>'{order,branch}' from stock_result),
+      'no_backup',(select jsonb_build_array(result#>>'{order,status}',result#>>'{order,cancelReasonId}',
+        result#>>'{order,rerouteHistory,0,to}',result#>>'{order,rerouteHistory,1,to}') from no_backup));
+  `);
+  assert.deepEqual(result, {
+    original_branch: 'Harithiya', redirected: ['ORDER_REROUTED', 'Naseem', 'waiting', 2, false],
+    confirmed_preserved: true, new_eta: 52, declined_reason: 'item-unavailable', waiting_has_no_cancel_reason: true, rejection_events: 1,
+    replay: [true, false, false], replay_after_accept: [true, 'waiting', false],
+    stranger: ['ORDER_BRANCH_MISMATCH', false], stale_accept: 'ORDER_BRANCH_MISMATCH',
+    accepted: 'accepted', receipt: [0, 1, 3], wrong_address: 'wrong-address',
+    higher_current_price: 'cancelled', stock_selected: 'Jadriya Mall',
+    no_backup: ['cancelled', 'item-unavailable', 'Naseem', 'Jadriya Mall'],
+  });
+});
+
 test('the internal modifier projections are only accessible by the service role', async () => {
   const result = await withModifiers(`
     set local role service_role;

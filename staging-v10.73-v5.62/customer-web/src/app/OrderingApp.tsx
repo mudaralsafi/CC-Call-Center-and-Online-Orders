@@ -486,7 +486,7 @@ export class OrderingApp extends React.Component<Props, State> {
     }));
   }
 
-  private confirmationReference(): { no: string; status?: string } | null {
+  private confirmationReference(): { no: string; status?: string; eta?: number } | null {
     const entry = window.history.state;
     if (entry?.scope && entry.scope !== this.scope) return null;
     if (entry?.orderTracking?.scope === this.scope && entry.orderTracking.no) return entry.orderTracking;
@@ -528,8 +528,10 @@ export class OrderingApp extends React.Component<Props, State> {
         if (String(order?.orderNo) !== target) throw new Error('Tracking response did not match the order');
         poll = activeOrder(orderStatus(order.status));
         if (isCurrent()) {
+          const eta = typeof order.eta === 'number' && Number.isFinite(order.eta) && order.eta > 0
+            ? order.eta : this.confirmationReference()?.eta;
           window.history.replaceState({
-            ...window.history.state, orderTracking: { scope, no: target, status: order.status },
+            ...window.history.state, orderTracking: { scope, no: target, status: order.status, eta },
           }, '');
           this.setState(state => {
             const previous = state.lastOrder?.no === target ? state.lastOrder : null;
@@ -541,6 +543,7 @@ export class OrderingApp extends React.Component<Props, State> {
                 when: previous?.when ?? this.t['orders.today'],
                 total: Number(order.finalTotal ?? order.total ?? previous?.total ?? 0),
                 status: String(order.status || ''),
+                eta: eta ?? previous?.eta,
                 lines: previous?.lines ?? (order.items ?? []).flatMap(item => {
                   const label = item.name || item.name_snapshot || item.sku;
                   const quantity = Number(item.qty ?? item.quantity);
@@ -903,7 +906,7 @@ export class OrderingApp extends React.Component<Props, State> {
       window.history.replaceState({ screen: 'confirm', scope, order }, '', pathFor('confirm'));
       window.scrollTo(0, 0);
       window.history.replaceState({
-        ...window.history.state, orderTracking: { scope, no: order.no, status: order.status },
+        ...window.history.state, orderTracking: { scope, no: order.no, status: order.status, eta: order.eta },
       }, '');
       void this.refreshTracking();
     } catch (cause) {
@@ -1382,7 +1385,7 @@ export class OrderingApp extends React.Component<Props, State> {
       /* confirmation */
       orderNo: confirmationNo || '',
       orderTotal: s.lastOrder ? money(s.lastOrder.total) : '0',
-      orderEta: s.lastOrder?.eta ?? null,
+      orderEta: confirmationReference?.eta ?? confirmation?.eta ?? null,
       orderLines: s.lastOrder ? s.lastOrder.lines.map((l) => this.nm(l)) : [],
       orderStage: orderProgress.findIndex(status => status === confirmationStatus),
       orderStatusLabel: t['tracking.' + confirmationStatus],

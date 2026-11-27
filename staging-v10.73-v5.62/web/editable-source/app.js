@@ -1698,12 +1698,12 @@ function backupCandidatesForAddress(address,primary,mode='auto'){
  if(mode==='manual')return candidates.sort((a,b)=>a.rank-b.rank||a.loadRatio-b.loadRatio||a.count-b.count||a.branch.localeCompare(b.branch));
  return candidates.sort((a,b)=>a.loadRatio-b.loadRatio||a.count-b.count||a.rank-b.rank||a.branch.localeCompare(b.branch));
 }
-function routeForZone(z,when='now',scheduledAt=null,now=Date.now(),address=state.address){
+function routeForZone(z,when='now',scheduledAt=null,now=Date.now(),address=state.address,excludedBranches=[]){
  if(!z)return{branch:null,primary:null,rerouted:false,reason:'No area routing rule',attempts:[]};
  const dt=when==='later'&&scheduledAt?new Date(scheduledAt):new Date(now),minsAway=(dt.getTime()-now)/60000;
  const checkBusy=when!=='later'||minsAway<=Math.max(15,Number(z.eta||45));
  const attempts=[];
- const primaryCheck=branchUsableForRouting(z.branch,dt,checkBusy,z);
+ const primaryCheck=excludedBranches.includes(z.branch)?{ok:false,reason:'declined this order'}:branchUsableForRouting(z.branch,dt,checkBusy,z);
  attempts.push({branch:z.branch,...primaryCheck,coverage:'primary'});
  if(primaryCheck.ok){
   const eta=etaInfoForBranch(z,z.branch,when,scheduledAt,now);
@@ -1711,6 +1711,7 @@ function routeForZone(z,when='now',scheduledAt=null,now=Date.now(),address=state
  }
  const backupMode=z.backupMode||'auto',backups=backupCandidatesForAddress(address,z.branch,backupMode);
  for(const candidate of backups){
+  if(excludedBranches.includes(candidate.branch))continue;
   const r=branchUsableForRouting(candidate.branch,dt,checkBusy,z);
   attempts.push({branch:candidate.branch,...r,coverage:'backup',rank:candidate.rank,loadRatio:candidate.loadRatio});
   if(r.ok){
@@ -1778,7 +1779,9 @@ async function autoRerouteWaitingOrders(){
   const dt=source.deliveryWhen==='later'&&source.scheduledAt?new Date(source.scheduledAt):new Date(),currentSettings=branchLoadSettings()[source.branch],currentClosed=!isBranchOpenAt(source.branch,dt),currentManualBusy=!!currentSettings.manualBusy,currentOffline=branchDeviceInfo(source.branch).offline;
   if(!currentClosed&&!currentManualBusy&&!currentOffline)continue;
   const z=zones().find(x=>x.id===source.zoneId);if(!z)continue;
-  const route=routeForZone(z,source.deliveryWhen,source.scheduledAt,Date.now(),source.address);if(!route.branch||route.branch===source.branch)continue;
+  const rejectedBranches=Array.isArray(source.rerouteHistory)
+    ?source.rerouteHistory.filter(attempt=>attempt?.kind==='branch-rejection').map(attempt=>attempt.from):[];
+  const route=routeForZone(z,source.deliveryWhen,source.scheduledAt,Date.now(),source.address,rejectedBranches);if(!route.branch||route.branch===source.branch)continue;
   const before=JSON.parse(JSON.stringify(source)),next=JSON.parse(JSON.stringify(source)),old=source.branch,why=currentOffline?'Branch Device Offline':currentClosed?'closed':'marked busy',at=new Date().toISOString();
   next.branch=route.branch;next.autoBranch=route.branch;next.branchReceivedAt=at;next.etaBase=Math.max(0,Number(z.eta||45));next.branchDelayMinutes=Math.max(0,Number(route.delayMinutes||0));next.eta=Math.max(0,Number(route.eta||z.eta||45));next.rerouteReason=`${old} ${why} → shifted to ${route.branch}`;next.rerouteHistory=Array.isArray(next.rerouteHistory)?next.rerouteHistory:[];next.rerouteHistory.push({from:old,to:route.branch,at,reason:next.rerouteReason});next.statusHistory=Array.isArray(next.statusHistory)?next.statusHistory:[];next.statusHistory.push({status:`automatically rerouted ${old} → ${route.branch}: ${why}`,at,by:'System'});
   const revision=buildRevisionRecord('automatic-reroute',before,next,at),idempotencyKey=revision.eventId||revision.id;

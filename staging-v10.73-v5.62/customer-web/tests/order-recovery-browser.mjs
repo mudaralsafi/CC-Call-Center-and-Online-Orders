@@ -147,6 +147,11 @@ try {
   await page.reload();
   await currentStatus.filter({hasText:'Waiting for branch acceptance'}).waitFor({state:'attached'});
   await (await trackingStarted).finished();
+  tracked.eta=64;
+  await page.clock.fastForward(16_000);
+  await el('confirmation.div.008').filter({hasText:'64'}).waitFor();
+  assert.equal(await currentStatus.textContent(),'Waiting for branch acceptance');
+  assert.equal(orders.size,1,'A branch reassignment updates the original confirmation');
   tracked.status='accepted';
   await page.clock.fastForward(16_000);
   await currentStatus.filter({hasText:'Preparing your order'}).waitFor({state:'attached'});
@@ -168,6 +173,7 @@ try {
   trackingOffline=true;
   await page.reload();
   await currentStatus.filter({hasText:'Delivered'}).waitFor({state:'attached'});
+  await el('confirmation.div.008').filter({hasText:'64'}).waitFor();
   await page.getByText('Could not refresh the order status. Showing the last available update.').waitFor();
   trackingOffline=false;
   tracked.status='accepted';
