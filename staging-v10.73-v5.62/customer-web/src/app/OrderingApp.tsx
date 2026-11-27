@@ -2,9 +2,10 @@ import React from 'react';
 import { draftKey, emptyDraft, readDraft, saveDraft, type CartLine, type PendingOrder } from './orderDraft';
 import { AppScreens } from '../screens/AppScreens';
 import { customizeTree } from '../config/appearance';
-import { money, fill } from '../lib/format';
+import { money, fill, formatIraqiPhone } from '../lib/format';
 import { pathFor, parsePath } from './router';
 import { categoryIllustration } from './categoryIllustration';
+import { groupCatalogProducts, type CatalogProduct } from './catalogProducts';
 import type { Screen } from './types.routes';
 import type {
   AddressLabelVM, AreaRowVM, CartLineVM, CategoryStripVM, Dir, GroupVM,
@@ -49,12 +50,23 @@ const asList = (v: ModifierValue | undefined): number[] => (Array.isArray(v) ? v
 const asCounts = (v: ModifierValue | undefined): ModifierCounts =>
   v != null && typeof v === 'object' && !Array.isArray(v) ? v : {};
 
+const MAX_CART_LINE_QUANTITY = 100;
+
+function mergeCartLine(cart: CartLine[], line: CartLine): CartLine[] {
+  const optionKey = JSON.stringify([...line.optionIds].sort());
+  const index = cart.findIndex((entry) => entry.itemKey === line.itemKey && entry.unit === line.unit
+    && entry.note === line.note && JSON.stringify([...entry.optionIds].sort()) === optionKey);
+  if (index < 0) return [...cart, line];
+  const qty = cart[index].qty + line.qty;
+  if (qty > MAX_CART_LINE_QUANTITY) return [...cart, line];
+  return cart.map((entry, position) => position === index ? { ...entry, qty } : entry);
+}
+
 interface Props {
   config: CCConfig;
   locale: Locale;
   dir: Dir;
   t: Dictionary;
-  onLocale: (l: Locale) => void;
 }
 
 type Text = L10n | string;
@@ -63,7 +75,6 @@ interface HistoryOrder { no: string; when: Text; total: number; lines: Text[]; s
 interface State {
   screen: Screen;
   cat: number;
-  q: string;
   itemKey: string | null;
   sel: ModifierSelection;
   qty: number;
@@ -79,8 +90,12 @@ interface State {
   error: string;
   signedIn: boolean;
   profile: CustomerProfile | null;
+  profileEditName: string | null;
   addresses: CustomerAddress[];
   selectedAddressId: string | null;
+  addressPickerOpen: boolean;
+  editingAddressId: string | null;
+  addressAreaIdx: number | null;
   quote: TrustedQuote | null;
   desiredAfterAuth: Screen | null;
   pendingOrder: PendingOrder | null;
@@ -91,7 +106,7 @@ interface State {
   orderNote: string;
   kitchenNoteOpen: boolean;
   areaQuery: string;
-  addr: { street: Text; landmark: Text; phone: string; label: Text };
+  addr: { street: Text; landmark: Text; label: Text };
   history: HistoryOrder[];
 }
 
@@ -100,13 +115,14 @@ type Group = ModifierGroupConfig;
 export class OrderingApp extends React.Component<Props, State> {
   private submitting = false;
   private itemReturn: Screen = 'catalog';
+  private itemReturnScroll = 0;
+  private addressReturn: Screen = 'menu';
   private scope = readCustomerSession()?.user?.id || 'guest';
   private restored = readDraft(this.scope);
 
   state: State = {
     screen: 'menu',
     cat: 0,
-    q: '',
     itemKey: null,
     sel: {},
     qty: 1,
@@ -122,8 +138,12 @@ export class OrderingApp extends React.Component<Props, State> {
     error: '',
     signedIn: Boolean(readCustomerSession()),
     profile: null,
+    profileEditName: null,
     addresses: [],
     selectedAddressId: localStorage.getItem('cc.customer.address.v1'),
+    addressPickerOpen: false,
+    editingAddressId: null,
+    addressAreaIdx: null,
     quote: null,
     desiredAfterAuth: null,
     pendingOrder: null,
@@ -134,7 +154,7 @@ export class OrderingApp extends React.Component<Props, State> {
     orderNote: this.restored.orderNote,
     kitchenNoteOpen: false,
     areaQuery: '',
-    addr: { street: '', landmark: '', phone: '', label: { ar: 'البيت', en: 'Home' } },
+    addr: { street: '', landmark: '', label: { ar: 'البيت', en: 'Home' } },
     history: [],
   };
 
@@ -321,7 +341,7 @@ export class OrderingApp extends React.Component<Props, State> {
 
   private onPop = () => {
     const { screen, itemKey } = parsePath(window.location.pathname);
-    this.setState({ screen, itemKey: itemKey ?? this.state.itemKey });
+    this.setState({ screen, itemKey: itemKey ?? this.state.itemKey, addressPickerOpen: false });
   };
 
   private push(screen: Screen, itemKey?: string | null) {
@@ -360,9 +380,8 @@ export class OrderingApp extends React.Component<Props, State> {
         addr: chosen ? {
           street: chosen.street,
           landmark: chosen.details,
-          phone: body.customer?.phone || '',
           label: chosen.label || { ar: 'البيت', en: 'Home' },
-        } : { ...this.state.addr, phone: body.customer?.phone || this.state.addr.phone },
+        } : this.state.addr,
       });
       if (selectedAddressId) localStorage.setItem('cc.customer.address.v1', selectedAddressId);
       await this.loadOrders();
@@ -387,16 +406,105 @@ export class OrderingApp extends React.Component<Props, State> {
     } catch (cause) { this.fail(cause); }
   };
 
+  private rebuildOrderLine(raw: NonNullable<CustomerOrder['items']>[number]): CartLine | null {
+    const item = this.ITEMS.find((entry) => (entry.sku ?? entry.key) === raw.sku);
+    const qty = Number(raw.qty ?? raw.quantity);
+    if (!item || !Number.isInteger(qty) || qty < 1 || qty > MAX_CART_LINE_QUANTITY) return null;
+    const counts = new Map<string, number>();
+    const modifiers = raw.modifiers ?? raw.modifiers_snapshot ?? [];
+    if (!Array.isArray(modifiers)) return null;
+    for (const option of modifiers) {
+      const count = Number(option?.quantity ?? option?.qty ?? 1);
+      if (typeof option?.optionId !== 'string' || !Number.isInteger(count) || count < 1) return null;
+      counts.set(option.optionId, (counts.get(option.optionId) ?? 0) + count);
+    }
+    const selection: ModifierSelection = {};
+    for (const group of this.groupsFor(item)) {
+      const selected: ModifierCounts = {};
+      for (const [index, choice] of group.options.entries()) {
+        const count = counts.get(choice.key);
+        if (!count) continue;
+        if (count > this.ADDON_MAX || ((group.type === 'one' || group.type === 'remove') && count !== 1)) return null;
+        selected[index] = count;
+        counts.delete(choice.key);
+      }
+      const indexes = Object.keys(selected).map(Number);
+      if (group.type === 'one' && indexes.length > 1) return null;
+      if (group.type === 'one') selection[group.key] = indexes[0];
+      else if (group.type === 'remove') selection[group.key] = indexes;
+      else selection[group.key] = selected;
+      if (group.max != null && Object.values(selected).reduce((total, count) => total + count, 0) > group.max) return null;
+    }
+    if (counts.size > 0 || this.missing(item, selection) > 0) return null;
+    const note = String(raw.note ?? raw.item_note ?? '').slice(0, this.cfg.ordering.itemNoteMaxLength);
+    return { itemKey: item.key, name: this.nm(item.name), qty, unit: this.unitPrice(item, selection),
+      optionIds: this.optionIds(item, selection), notes: this.summarize(item, selection, note), note };
+  }
+
+  private reorder = async (orderNo: string) => {
+    if (this.state.busy || !this.canEditCart()) return;
+    const scope = this.scope;
+    this.setState({ busy: true, error: '' });
+    try {
+      const { order } = await customerRequest<{ order: CustomerOrder }>('track', { orderNo });
+      const lines = (order.items ?? []).map((line) => this.rebuildOrderLine(line));
+      if (scope !== this.scope) return;
+      if (!lines.length || !lines.every((line): line is CartLine => line !== null)) throw new Error(this.t['orders.reorderUnavailable']);
+      this.setState((state) => ({
+        cart: lines.reduce(mergeCartLine, state.cart), quote: null, promoOn: false, busy: false,
+      }));
+      this.go('cart');
+    } catch (cause) {
+      if (scope === this.scope) this.fail(cause);
+    }
+  };
+
+  private openProfile = () => {
+    if (!this.state.signedIn) return;
+    this.setState({ profileEditName: null, error: '' });
+    this.go('profile');
+  };
+
+  private saveProfile = async () => {
+    if (this.state.busy || !this.state.signedIn || !this.state.profileEditName) return;
+    const [firstName, ...familyName] = this.state.profileEditName.trim().split(/\s+/);
+    const lastName = familyName.join(' ');
+    if (!firstName || !lastName || firstName.length > 80 || lastName.length > 80) return;
+    const scope = this.scope;
+    this.setState({ busy: true, error: '' });
+    try {
+      const response = await customerRequest<{ customer: CustomerProfile }>('profile-update', { firstName, lastName });
+      if (scope !== this.scope) return;
+      this.setState({ profile: response.customer, profileEditName: null, busy: false });
+      if (this.state.screen === 'profile') this.go('account');
+    } catch (cause) {
+      if (scope === this.scope) this.fail(cause);
+    }
+  };
+
   private areaIndexForAddress(address: CustomerAddress) {
     return this.AREAS.findIndex((area) =>
       area.routingKey === address.area || area.name.ar === address.area || area.name.en === address.area);
   }
 
   private openItem(key: string) {
-    this.itemReturn = this.state.screen === 'item' ? 'catalog' : this.state.screen;
+    if (this.state.screen !== 'item') {
+      this.itemReturn = this.state.screen;
+      this.itemReturnScroll = window.scrollY;
+    }
     this.setState({ screen: 'item', itemKey: key, sel: {}, qty: 1, notes: '' });
     this.push('item', key);
     window.scrollTo(0, 0);
+  }
+
+  private backFromItem = () => {
+    this.push(this.itemReturn);
+    this.setState({ screen: this.itemReturn }, () => window.scrollTo(0, this.itemReturnScroll));
+  };
+
+  private selectItemSize(item: ItemConfig) {
+    this.setState({ itemKey: item.key, sel: {} });
+    window.history.replaceState({ screen: 'item' }, '', pathFor('item', item.key));
   }
 
   /* -------------------------------------------------------------- selection ops */
@@ -450,27 +558,21 @@ export class OrderingApp extends React.Component<Props, State> {
       optionIds: this.optionIds(item, this.state.sel),
       note: this.state.notes.trim(),
     };
-    this.setState((s) => ({ cart: s.cart.concat([line]), quote: null, screen: 'cart' }));
-    this.push('cart');
-    window.scrollTo(0, 0);
+    this.setState((s) => ({ cart: mergeCartLine(s.cart, line), quote: null }));
+    this.backFromItem();
   }
 
   private quickAdd(key: string) {
     if (!this.canEditCart()) return;
     const item = this.itemByKey(key);
     if (!item) return;
-    if (this.missing(item, {}) > 0) { this.openItem(key); return; }
-    this.setState((s) => {
-      const at = s.cart.findIndex((l) => l.itemKey === key && l.notes.length === 0);
-      if (at > -1) {
-        const c = s.cart.slice();
-        c[at] = { ...c[at], qty: c[at].qty + 1 };
-        return { cart: c, quote: null };
-      }
-      return { cart: s.cart.concat([{
+    if (this.groupsFor(item).length > 0) { this.openItem(key); return; }
+    this.setState((s) => ({
+      cart: mergeCartLine(s.cart, {
         itemKey: key, name: this.nm(item.name), unit: item.price, qty: 1, notes: [], optionIds: [], note: '',
-      }]), quote: null };
-    });
+      }),
+      quote: null,
+    }));
   }
 
   private lineQty(i: number, d: number) {
@@ -531,6 +633,46 @@ export class OrderingApp extends React.Component<Props, State> {
     return this.state.addresses.find((address) => address.id === this.state.selectedAddressId) || null;
   }
 
+  private openAddressPicker = () => {
+    if (this.canEditCart()) this.setState({ addressPickerOpen: true });
+  };
+
+  private selectAddress(address: CustomerAddress) {
+    if (!this.canEditCart()) return;
+    const areaIdx = this.areaIndexForAddress(address);
+    if (areaIdx < 0) return;
+    localStorage.setItem('cc.customer.address.v1', address.id);
+    this.setState((state) => ({
+      selectedAddressId: address.id, areaIdx, quote: null, addressPickerOpen: false,
+      addr: { ...state.addr, street: address.street, landmark: address.details, label: address.label },
+    }), () => {
+      if (this.state.screen === 'checkout') void this.reviewCheckout();
+    });
+  }
+
+  private openAddressForm = (address?: CustomerAddress) => {
+    if (!this.canEditCart()) return;
+    this.addressReturn = this.state.screen === 'address' ? 'menu' : this.state.screen;
+    const route = this.state.signedIn ? 'address' : 'signin';
+    this.push(route);
+    this.setState((state) => ({
+      screen: route,
+      addressPickerOpen: false,
+      editingAddressId: address?.id ?? null,
+      desiredAfterAuth: route === 'signin' ? 'address' : null,
+      addressAreaIdx: address ? Math.max(0, this.areaIndexForAddress(address)) : state.areaIdx,
+      addr: {
+        ...state.addr, street: address?.street ?? '', landmark: address?.details ?? '',
+        label: address?.label || { ar: 'البيت', en: 'Home' },
+      },
+    }), () => window.scrollTo(0, 0));
+  };
+
+  private backFromAddress = () => {
+    this.push(this.addressReturn);
+    this.setState({ screen: this.addressReturn, addressPickerOpen: true, editingAddressId: null, addressAreaIdx: null });
+  };
+
   private reviewCheckout = async () => {
     if (this.state.pendingOrder) { await this.placeOrder(); return; }
     if (!this.state.cart.length || this.state.busy || this.belowMin) return;
@@ -543,7 +685,7 @@ export class OrderingApp extends React.Component<Props, State> {
       this.setState({ error: this.props.locale === 'ar' ? 'يجب إكمال الاسم ورقم الهاتف في حساب Staging أولاً.' : 'Complete the name and phone number in your Staging account first.' });
       return;
     }
-    if (!this.state.selectedAddressId) { this.go('address'); return; }
+    if (!this.state.selectedAddressId) { this.openAddressPicker(); return; }
     this.setState({ busy: true, error: '' });
     try {
       const body = await customerRequest<{ quote: TrustedQuote }>('quote', {
@@ -621,7 +763,7 @@ export class OrderingApp extends React.Component<Props, State> {
   };
 
   private saveAddress = async () => {
-    if (this.state.busy) return;
+    if (this.state.busy || !this.canEditCart()) return;
     if (!this.state.signedIn) {
       this.setState({ desiredAfterAuth: 'address', screen: 'signin' }); this.push('signin'); return;
     }
@@ -629,20 +771,29 @@ export class OrderingApp extends React.Component<Props, State> {
     if (!street) {
       this.setState({ error: this.props.locale === 'ar' ? 'أدخل اسم الشارع.' : 'Enter the street.' }); return;
     }
+    const areaIdx = this.state.addressAreaIdx ?? this.state.areaIdx;
+    const area = this.AREAS[areaIdx];
+    if (!area) return;
     this.setState({ busy: true, error: '' });
+    const previous = this.state.addresses.find((address) => address.id === this.state.editingAddressId);
+    const preserveCoordinates = previous && this.areaIndexForAddress(previous) === areaIdx;
     try {
       const body = await customerRequest<{ address: CustomerAddress; addresses: CustomerAddress[] }>('address-save', {
+        id: previous?.id,
         label: this.nm(this.state.addr.label),
-        area: this.area.routingKey || this.nm(this.area.name),
+        area: area.routingKey || this.nm(area.name),
         street,
         details: this.nm(this.state.addr.landmark),
+        latitude: preserveCoordinates ? previous.latitude : undefined,
+        longitude: preserveCoordinates ? previous.longitude : undefined,
       });
       localStorage.setItem('cc.customer.address.v1', body.address.id);
+      const target = this.addressReturn;
       this.setState({
-        addresses: body.addresses || [], selectedAddressId: body.address.id, quote: null, busy: false,
-        screen: this.state.cart.length ? 'cart' : 'menu',
-      });
-      this.push(this.state.cart.length ? 'cart' : 'menu');
+        addresses: body.addresses || [], selectedAddressId: body.address.id, areaIdx, quote: null, busy: false,
+        screen: target, editingAddressId: null, addressAreaIdx: null,
+      }, () => { if (target === 'checkout') void this.reviewCheckout(); });
+      this.push(target);
     } catch (cause) { this.fail(cause); }
   };
 
@@ -694,8 +845,8 @@ export class OrderingApp extends React.Component<Props, State> {
     const s = this.state;
     const t = this.t;
     const A = this.area;
+    const addressAreaIdx = s.addressAreaIdx ?? s.areaIdx;
     const cashOnly = !this.flag('cardPayment', false);
-    const q = s.q.trim().toLowerCase();
     const items = this.ITEMS;
     const categories = this.CATS;
     const isLanding = s.screen === 'menu';
@@ -708,30 +859,42 @@ export class OrderingApp extends React.Component<Props, State> {
     const iconFor = (category?: typeof activeCategory) => categoryIllustration(
       category ? `${category.name.en} ${category.name.ar}` : '',
     );
-    const toMenuItem = (it: ItemConfig): MenuItemVM => ({
-      key: it.key, n: this.nm(it.name), d: this.nm(it.description), price: money(it.price),
+    const products = groupCatalogProducts(items);
+    const productByItem = new Map<string, CatalogProduct>();
+    for (const product of products) {
+      productByItem.set(product.item.key, product);
+      for (const size of product.variants) productByItem.set(size.item.key, product);
+    }
+    const quantities = new Map<string, number>();
+    for (const line of s.cart) quantities.set(line.itemKey, (quantities.get(line.itemKey) ?? 0) + line.qty);
+    const toMenuItem = ({ item: it, title, variants }: CatalogProduct): MenuItemVM => ({
+      key: it.key, n: this.nm(title), d: this.nm(it.description), price: money(it.price),
+      prices: variants.map(({ item: variant, label }) => ({ label: this.nm(label), price: money(variant.price) })),
       image: it.image || `item.${it.key}`,
       icon: iconFor(categoryByKey.get(it.category)),
-      tag: it.tag ? this.nm(it.tag) : '', open: () => this.openItem(it.key),
+      tag: it.tag ? this.nm(it.tag) : '',
+      cartQuantity: variants.length
+        ? variants.reduce((total, size) => total + (quantities.get(size.item.key) ?? 0), 0)
+        : quantities.get(it.key) ?? 0,
+      open: () => this.openItem(it.key),
+      add: () => variants.length ? this.openItem(it.key) : this.quickAdd(it.key),
     });
 
-    const src = q
-      ? items.filter((it) => [this.nm(it.name), this.nm(it.description)].some((value) => value.toLowerCase().includes(q)))
-      : items;
     const itemsByCategory = new Map<string, MenuItemVM[]>();
-    if (s.screen === 'catalog' && !q) {
-      for (const item of items) {
-        const list = itemsByCategory.get(item.category) || [];
-        list.push(toMenuItem(item));
-        itemsByCategory.set(item.category, list);
+    if (s.screen === 'catalog') {
+      for (const product of products) {
+        const list = itemsByCategory.get(product.item.category) || [];
+        list.push(toMenuItem(product));
+        itemsByCategory.set(product.item.category, list);
       }
     }
     const homePicks = isLanding ? categories.flatMap((category) => {
-      const pick = items.find((it) => it.category === category.key);
+      const pick = products.find(({ item: it }) => it.category === category.key);
       return pick ? [pick] : [];
     }).slice(0, 6) : [];
 
     const item = this.itemByKey(s.itemKey);
+    const itemProduct = item ? productByItem.get(item.key) : undefined;
     const miss = item ? this.missing(item, s.sel) : 0;
 
     const ink = '#201e1d';
@@ -848,9 +1011,10 @@ export class OrderingApp extends React.Component<Props, State> {
       image: c.image || `category.${c.key}`, icon: iconFor(c),
       pick: () => {
         this.push('catalog');
-        this.setState({ cat: i, q: '', screen: 'catalog' }, () => {
+        this.setState({ cat: i, screen: 'catalog' }, () => {
           const section = document.getElementById(`cc-category-${c.key}`);
-          if (section) section.scrollIntoView({ block: 'start' });
+          if (section) section.scrollIntoView({ block: 'start', behavior: s.screen === 'catalog'
+            && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
           else window.scrollTo(0, 0);
         });
       },
@@ -863,12 +1027,12 @@ export class OrderingApp extends React.Component<Props, State> {
 
       isMenu: isLanding || s.screen === 'catalog', isItem: s.screen === 'item', isCart: s.screen === 'cart',
       isCheckout: s.screen === 'checkout', isConfirm: s.screen === 'confirm', isAddress: s.screen === 'address',
-      isOrders: s.screen === 'orders', isAccount: s.screen === 'account', isSignin: s.screen === 'signin',
+      isOrders: s.screen === 'orders', isAccount: s.screen === 'account' || (s.screen === 'profile' && !s.signedIn), isSignin: s.screen === 'signin',
       isOtp: s.screen === 'password', isCats: s.screen === 'cats', isArea: s.screen === 'area',
 
       /* home */
       isLanding, menuCurrent: s.screen === 'catalog' || s.screen === 'cats' || s.screen === 'item',
-      goHome: () => { this.setState({ q: '' }); this.go('menu'); },
+      goHome: () => this.go('menu'),
       showPoster: isLanding && sectionVisible(this.cfg, 'home.poster') && this.flag('poster', true),
       showHero: isLanding && !!featured && sectionVisible(this.cfg, 'home.featured') && this.flag('featuredBanner', true),
       featureImage: featured?.image || '',
@@ -877,8 +1041,8 @@ export class OrderingApp extends React.Component<Props, State> {
       featureDescription: featured ? this.nm(featured.description) : '',
       featurePrice: featured ? money(featured.price) : '',
       homePicks: isLanding ? homePicks.map(toMenuItem) : [],
-      homeFamilies: isLanding ? family.slice(0, 6).map(toMenuItem) : [],
-      homeNew: isLanding ? items.filter((it) => it.tag && /^(new|جديد)/i.test(it.tag.en || it.tag.ar)).slice(0, 6).map(toMenuItem) : [],
+      homeFamilies: isLanding ? [...new Set(family.map((entry) => productByItem.get(entry.key)))].filter((entry): entry is CatalogProduct => Boolean(entry)).slice(0, 6).map(toMenuItem) : [],
+      homeNew: isLanding ? products.filter(({ item: it }) => it.tag && /^(new|جديد)/i.test(it.tag.en || it.tag.ar)).slice(0, 6).map(toMenuItem) : [],
       activeMenuCategory: activeCategory?.key || '',
       menuSections: categories.flatMap((category) => {
         const list = itemsByCategory.get(category.key);
@@ -888,7 +1052,6 @@ export class OrderingApp extends React.Component<Props, State> {
         const cat = categories.findIndex((category) => category.key === key);
         if (cat !== this.state.cat && cat !== -1) this.setState({ cat });
       },
-      showSearch: sectionVisible(this.cfg, 'home.search') && this.flag('search', true),
       posterKicker: t['copy.posterKicker'], posterLine1: t['copy.posterLine1'], posterLine2: t['copy.posterLine2'],
       featuredKicker: configuredFeature ? t['copy.featuredKicker'] : t['home.featuredDish'],
       brandName: this.nm(this.cfg.brand.name),
@@ -896,33 +1059,30 @@ export class OrderingApp extends React.Component<Props, State> {
 
       areaName: this.nm(A.name), areaMins: Number(s.quote?.eta || A.deliveryMinutes), areaFee: money(this.fee),
       addrStreet: this.nm(s.addr.street), addrLandmark: this.nm(s.addr.landmark),
-      addrPhone: s.profile?.phone || s.addr.phone, addrLabel: this.nm(s.addr.label),
+      addrPhone: formatIraqiPhone(s.profile?.phone || ''), addrLabel: this.nm(s.addr.label),
+      addressAreaName: this.nm((this.AREAS[addressAreaIdx] ?? A).name),
 
-      query: s.q, hasQuery: q.length > 0, noQuery: q.length === 0,
-      searchPlaceholder: t['copy.searchPlaceholder'],
-      onQuery: (e: React.ChangeEvent<HTMLInputElement>) => this.setState({ q: e.target.value }),
-      clearQuery: () => this.setState({ q: '' }),
 
       catName: this.nm(activeCategory?.name),
       cats: categoryTiles,
       goCats: () => this.go('cats'),
-      goArea: () => { this.setState({ screen: 'area', areaQuery: '' }); this.push('area'); window.scrollTo(0, 0); },
+      goArea: this.openAddressPicker,
 
       hasSaved: savedOn,
+      addressPickerOpen: s.addressPickerOpen,
+      closeAddressPicker: () => this.setState({ addressPickerOpen: false }),
+      addAddress: () => this.openAddressForm(),
       savedList: s.addresses.map((sa): SavedAddressVM => {
         const on = s.selectedAddressId === sa.id;
         const addressArea = this.AREAS[this.areaIndexForAddress(sa)];
         return {
-          label: sa.label, street: sa.street, area: addressArea ? this.nm(addressArea.name) : sa.area,
+          id: sa.id, label: sa.label, street: sa.street, area: addressArea ? this.nm(addressArea.name) : sa.area,
+          details: sa.details, selected: on,
+          delivery: addressArea ? `${t['home.deliverTo']} ${money(addressArea.deliveryFee)} ${t['common.currency']} · ${addressArea.deliveryMinutes} ${t['common.minutes']}` : '',
           bg: on ? 'var(--color-accent-100)' : 'transparent',
           dotBc: on ? red : 'var(--color-neutral-500)', dotBg: on ? red : 'transparent',
-          pick: () => {
-            localStorage.setItem('cc.customer.address.v1', sa.id);
-            this.setState((p) => ({
-              selectedAddressId: sa.id, areaIdx: Math.max(0, this.areaIndexForAddress(sa)), quote: null,
-              addr: { ...p.addr, street: sa.street, landmark: sa.details, label: sa.label },
-            }));
-          },
+          pick: () => this.selectAddress(sa),
+          edit: () => this.openAddressForm(sa),
         };
       }),
 
@@ -948,10 +1108,7 @@ export class OrderingApp extends React.Component<Props, State> {
       })(),
       outsideZone: t['copy.outsideZone'],
 
-      listTitle: q ? t['menu.searchResults'] : this.nm(activeCategory?.name) || t['nav.menu'],
-      listCount: fill(t['menu.itemCount'], { n: src.length }),
-      items: q ? src.map(toMenuItem) : [],
-      noResultsVisible: src.length === 0,
+      noResultsVisible: products.length === 0,
       noResultsTitle: t['copy.noResults'],
       openFeature: () => {
         if (featured) this.openItem(featured.key);
@@ -960,26 +1117,30 @@ export class OrderingApp extends React.Component<Props, State> {
 
       /* item */
       itemCat: item ? this.nm(this.CATS[this.catIndexOf(item)]?.name) : '',
-      itemName: item ? this.nm(item.name) : '',
+      itemName: this.nm(itemProduct?.title || item?.name),
       itemDesc: item ? this.nm(item.description) : '',
       itemBase: item ? money(item.price) : '0',
       itemImage: item?.image || (item ? `item.${item.key}` : 'productPlaceholder'),
       itemIcon: iconFor(categoryByKey.get(item?.category || '')),
-      itemBack: () => this.go(this.itemReturn),
+      itemBack: this.backFromItem,
+      itemSizes: (itemProduct?.variants ?? []).map(({ item: variant, label }) => ({
+        key: variant.key, label: this.nm(label), price: money(variant.price), selected: variant.key === item?.key,
+        pick: () => this.selectItemSize(variant),
+      })),
       groups,
       qty: s.qty, notes: s.notes,
       itemNotesTitle: t['copy.itemNotesTitle'], itemNotesHint: t['copy.itemNotesHint'],
       itemNoteMax: this.cfg.ordering.itemNoteMaxLength,
       notesCount: fill(t['item.notesCounter'], { n: s.notes.length, max: this.cfg.ordering.itemNoteMaxLength }),
       onNotes: (e: React.ChangeEvent<HTMLTextAreaElement>) => this.setState({ notes: e.target.value.slice(0, this.cfg.ordering.itemNoteMaxLength) }),
-      qtyUp: () => this.setState((p) => ({ qty: p.qty + 1 })),
-      qtyDown: () => this.setState((p) => ({ qty: Math.max(1, p.qty - 1) })),
+      qtyUp: () => this.setState((p) => ({ qty: Math.min(MAX_CART_LINE_QUANTITY, p.qty + 1) })),
+      qtyDown: () => s.qty === 1 ? this.backFromItem() : this.setState((p) => ({ qty: Math.max(1, p.qty - 1) })),
       trashOp: s.qty <= 1 ? 1 : 0, minusOp: s.qty <= 1 ? 0 : 1,
       itemTotal: item ? money(this.unitPrice(item, s.sel) * s.qty) : '0',
       addLabel: miss > 0 ? fill(t['item.completeRequired'], { n: miss }) : t['item.addToCart'],
+      addDisabled: !item || miss > 0,
       addBg: miss > 0 ? 'var(--color-neutral-300)' : red,
-      addFg: miss > 0 ? 'var(--color-neutral-600)' : '#fff',
-      addPriceOp: miss > 0 ? 0 : 1,
+      addFg: miss > 0 ? 'var(--cc-neutral-700)' : '#fff',
       addToCart: () => this.addToCart(),
 
       /* cart */
@@ -1029,9 +1190,7 @@ export class OrderingApp extends React.Component<Props, State> {
       showFreeHint: this.freeOver > 0 && this.subtotal < this.freeOver && this.subtotal > 0,
       freeHint: fill(t['cart.freeHint'], { amount: money(Math.max(0, this.freeOver - this.subtotal)) }),
       checkoutLabel: this.belowMin ? fill(t['cart.minOrder'], { amount: money(this.minOrder) }) : t['checkout.title'],
-      checkoutBg: this.belowMin ? 'var(--color-neutral-300)' : red,
-      checkoutFg: this.belowMin ? 'var(--color-neutral-600)' : '#fff',
-      checkoutPriceOp: this.belowMin ? 0 : 1,
+      checkoutDisabled: this.belowMin || s.busy,
 
       /* checkout */
       isLater: s.timeMode === 'later',
@@ -1048,22 +1207,29 @@ export class OrderingApp extends React.Component<Props, State> {
       orderNo: s.lastOrder ? s.lastOrder.no : '',
       orderTotal: s.lastOrder ? money(s.lastOrder.total) : '0',
       orderLines: s.lastOrder ? s.lastOrder.lines.map((l) => this.nm(l)) : [],
+      orderStage: (() => {
+        const status = s.lastOrder?.status?.toLowerCase() ?? '';
+        if (/dispatched|on_the_way|out_for_delivery|delivered|خرج للتوصيل|تم التوصيل/.test(status)) return 2;
+        if (/accepted|preparing|confirmed|قيد التحضير|تم القبول/.test(status)) return 1;
+        return 0;
+      })(),
 
       /* address */
-      addrBack: () => this.go(s.cart.length ? 'cart' : 'menu'),
+      addrBack: this.backFromAddress,
       saveAddress: this.saveAddress,
+      addressSaveLabel: !this.nm(s.addr.street).trim() ? t['address.enterStreet'] : (s.editingAddressId ? t['address.saveEdit'] : t['address.saveLabel']),
+      canSaveAddress: Boolean(this.nm(s.addr.street).trim() && this.AREAS[addressAreaIdx]) && !s.busy,
       areas: this.AREAS.map((a, i): AreaRowVM => ({
         n: this.nm(a.name),
         meta: fill(t['area.meta'], { fee: money(a.deliveryFee), mins: a.deliveryMinutes }),
-        w: s.areaIdx === i ? 800 : 600,
-        bg: s.areaIdx === i ? 'var(--color-accent-100)' : 'transparent',
-        dotBc: s.areaIdx === i ? red : 'var(--color-neutral-500)',
-        dotBg: s.areaIdx === i ? red : 'transparent',
-        pick: () => this.setState({ areaIdx: i, selectedAddressId: null, quote: null }),
+        w: addressAreaIdx === i ? 800 : 600,
+        bg: addressAreaIdx === i ? 'var(--color-accent-100)' : 'transparent',
+        dotBc: addressAreaIdx === i ? red : 'var(--color-neutral-500)',
+        dotBg: addressAreaIdx === i ? red : 'transparent',
+        pick: () => this.setState({ addressAreaIdx: i }),
       })),
       onStreet: (e: React.ChangeEvent<HTMLInputElement>) => this.setState((p) => ({ addr: { ...p.addr, street: e.target.value } })),
       onLandmark: (e: React.ChangeEvent<HTMLInputElement>) => this.setState((p) => ({ addr: { ...p.addr, landmark: e.target.value } })),
-      onPhone: (e: React.ChangeEvent<HTMLInputElement>) => this.setState((p) => ({ addr: { ...p.addr, phone: e.target.value } })),
       labels: this.cfg.addressLabels.map((l): AddressLabelVM => {
         const name = this.nm(l.name);
         const on = this.nm(s.addr.label) === name;
@@ -1078,7 +1244,7 @@ export class OrderingApp extends React.Component<Props, State> {
       history: s.history.map((o): HistoryRowVM => ({
         no: o.no, when: this.nm(o.when), total: money(o.total),
         summary: o.lines.map((l) => this.nm(l)).join(' · '),
-        reorder: () => this.go('menu'),
+        reorder: () => { void this.reorder(o.no); },
       })),
       historyCount: fill(t['orders.count'], { n: s.history.length }),
       notifBg: s.notif ? red : 'transparent',
@@ -1094,6 +1260,15 @@ export class OrderingApp extends React.Component<Props, State> {
       accountActionLabel: s.signedIn ? t['account.signOut'] : (this.props.locale === 'ar' ? 'تسجيل الدخول' : 'Sign in'),
       isSignedIn: s.signedIn,
       profileName: [s.profile?.firstName, s.profile?.lastName].filter(Boolean).join(' '),
+      profileEdit: s.screen === 'profile' && s.signedIn,
+      accountLanguage: s.screen === 'language',
+      profileEditName: s.profileEditName ?? [s.profile?.firstName, s.profile?.lastName].filter(Boolean).join(' '),
+      profileEmail: s.signedIn ? readCustomerSession()?.user?.email ?? '' : '',
+      openProfile: this.openProfile,
+      closeProfile: () => this.go('account'),
+      onProfileName: (e: React.ChangeEvent<HTMLInputElement>) => this.setState({ profileEditName: e.target.value }),
+      saveProfile: this.saveProfile,
+      canSaveProfile: !s.busy && Boolean(s.profileEditName?.trim().match(/^\S+\s+\S/)),
       otpSendBg: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email.trim()) ? red : 'var(--color-neutral-300)',
       otpSendFg: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email.trim()) ? '#fff' : 'var(--color-neutral-600)',
       sendOtp: this.continueEmail,
@@ -1106,10 +1281,10 @@ export class OrderingApp extends React.Component<Props, State> {
       busy: s.busy,
       error: s.error,
       dismissError: () => this.setState({ error: '' }),
-      toggleLanguage: () => this.props.onLocale(this.props.locale === 'ar' ? 'en' : 'ar'),
+      toggleLanguage: () => this.go('language'),
 
       /* shell */
-      showNav: sectionVisible(this.cfg, 'bottomNav') && s.screen !== 'signin' && s.screen !== 'password' && s.screen !== 'item',
+      showNav: sectionVisible(this.cfg, 'bottomNav') && !['signin', 'password', 'item', 'language', 'address'].includes(s.screen),
       tabMenuW: tabOn('menu') ? 800 : 600,
       tabMenuSw: tabOn('menu') ? 2.4 : 1.9,
       tabCartW: tabOn('cart') ? 800 : 600,
@@ -1119,8 +1294,8 @@ export class OrderingApp extends React.Component<Props, State> {
       tabAccountW: tabOn('account') ? 800 : 600,
       tabAccountSw: tabOn('account') ? 2.4 : 1.9,
 
-      goMenu: () => { this.setState({ q: '' }); this.go('catalog'); }, goCart: () => this.go('cart'), goCheckout: this.reviewCheckout,
-      goOrders: () => this.go('orders'), goAccount: () => this.go('account'), goAddress: () => this.go('address'),
+      goMenu: () => this.go('catalog'), goCart: () => this.go('cart'), goCheckout: this.reviewCheckout,
+      goOrders: () => this.go('orders'), goAccount: () => this.go('account'), goAddress: this.openAddressPicker,
       goSignin: this.accountAction,
     };
   }

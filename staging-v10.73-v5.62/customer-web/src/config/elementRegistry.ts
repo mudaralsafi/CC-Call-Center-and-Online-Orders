@@ -262,51 +262,6 @@ export const elementRegistry: Array<{key:string;page:string;tag:string;translati
     "kind": "text"
   },
   {
-    "key": "menu.div.030",
-    "page": "Menu",
-    "tag": "div",
-    "translation": "",
-    "hint": "",
-    "textEditable": false,
-    "kind": "layout"
-  },
-  {
-    "key": "menu.svg.031",
-    "page": "Menu",
-    "tag": "svg",
-    "translation": "",
-    "hint": "",
-    "textEditable": false,
-    "kind": "icon"
-  },
-  {
-    "key": "menu.input.032",
-    "page": "Menu",
-    "tag": "input",
-    "translation": "",
-    "hint": "",
-    "textEditable": false,
-    "kind": "field"
-  },
-  {
-    "key": "menu.button.033",
-    "page": "Menu",
-    "tag": "button",
-    "translation": "",
-    "hint": "",
-    "textEditable": false,
-    "kind": "button"
-  },
-  {
-    "key": "menu.svg.034",
-    "page": "Menu",
-    "tag": "svg",
-    "translation": "",
-    "hint": "",
-    "textEditable": false,
-    "kind": "icon"
-  },
-  {
     "key": "menu.div.035",
     "page": "Menu",
     "tag": "div",

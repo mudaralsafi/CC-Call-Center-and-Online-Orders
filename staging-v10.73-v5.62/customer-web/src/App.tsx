@@ -59,6 +59,7 @@ function applyTheme(config: CCConfig) {
 function CustomerSite() {
   const { config, ready, error, reload } = useConfig();
   const [locale, setLocale] = useState<Locale>(() => initialLocale(config));
+  const [splashDone, setSplashDone] = useState(() => window.parent !== window);
   const [welcome, setWelcome] = useState<'language' | 'welcome' | null>(() => {
     const languageLink = new URLSearchParams(window.location.search).get('lang');
     return window.parent === window
@@ -71,6 +72,11 @@ function CustomerSite() {
   const explicitLocale = useRef(Boolean(new URLSearchParams(window.location.search).get('lang') || localStorage.getItem(LOCALE_KEY)));
 
   useEffect(() => lockCustomerViewport(), []);
+  useEffect(() => {
+    if (splashDone) return;
+    const timer = window.setTimeout(() => setSplashDone(true), 2200);
+    return () => window.clearTimeout(timer);
+  }, [splashDone]);
 
   useEffect(() => { if (ready && !explicitLocale.current) setLocale(config.locale.default); }, [ready, config.locale.default]);
   useEffect(() => { if (ready) localStorage.setItem(LOCALE_KEY, locale); }, [locale, ready]);
@@ -91,11 +97,11 @@ function CustomerSite() {
 
   return (
     <I18nProvider value={i18n}>
-      {!ready || error
+      {!ready || error || !splashDone
         ? <SplashScreen retry={error ? reload : undefined} />
         : welcome
           ? <CustomerWelcome step={welcome} onContinue={() => setWelcome('welcome')} onDone={finishWelcome} />
-          : <OrderingApp config={config} locale={locale} dir={localeDir(locale)} t={t} onLocale={chooseLocale} />}
+          : <OrderingApp config={config} locale={locale} dir={localeDir(locale)} t={t} />}
     </I18nProvider>
   );
 }

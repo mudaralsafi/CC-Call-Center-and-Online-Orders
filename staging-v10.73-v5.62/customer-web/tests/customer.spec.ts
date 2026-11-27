@@ -30,7 +30,7 @@ test('menu, item and cart routes remain navigable at phone size', async ({ page 
   await page.goto('/menu?lang=ar');
   const menu = page.locator('[data-screen-label="Menu"]');
   await expect(menu).toBeVisible({ timeout: 20_000 });
-  await menu.locator('.cc-product-card').first().click();
+  await menu.locator('.cc-product-open').first().click();
   await expect(page.locator('[data-screen-label="Item"]')).toBeVisible();
   await page.goto('/cart?lang=ar');
   await expect(page.locator('[data-screen-label="Cart"]')).toBeVisible();

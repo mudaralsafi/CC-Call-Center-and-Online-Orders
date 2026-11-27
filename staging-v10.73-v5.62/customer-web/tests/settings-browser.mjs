@@ -19,6 +19,8 @@ const payload=()=>({siteConfig:published,categories:[
 ], items:[
   ...Array.from({length:12},(_,i)=>({id:'qa-'+i,sku:'QA-'+i,category_id:'qa-category',name_ar:'وجبة '+i,name_en:'Meal '+i,price:5000+i*250,image_url:'/assets/logo-tight.png'})),
   {id:'qa-burger-1',sku:'QA-BURGER',category_id:'qa-burger',name_ar:'بركر اختبار',name_en:'QA burger',price:5500},
+  {id:'qa-size-m',sku:'QA-SIZE-M',category_id:'qa-burger',name_ar:'طبق اختبار وسط',name_en:'QA platter medium',price:6000},
+  {id:'qa-size-l',sku:'QA-SIZE-L',category_id:'qa-burger',name_ar:'طبق اختبار كبير',name_en:'QA platter large',price:8000},
 ],
   areas:[{id:'qa-area',name_ar:'منطقة الاختبار',name_en:'Test area',delivery_fee:1000,base_eta_minutes:30}],services:['delivery'],settings:{default_min_order:0},paymentMethods:['cash']});
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.woff2':'font/woff2'};
@@ -82,6 +84,12 @@ try {
   await page.locator('.cc-promo-rail').waitFor();
   assert.equal(await page.locator('.cc-home-header .cc-delivery-pill').count(),1);
   assert.ok(await page.locator('.cc-home-category-grid > button').count()>1);
+  if(width===390){
+   await page.locator('.cc-delivery-pill button').tap();
+   await page.getByRole('dialog').waitFor();
+   await page.keyboard.press('Escape');
+   await page.getByRole('dialog').waitFor({state:'hidden'});
+  }
   await page.screenshot({path:path.join(out,'before-scroll-'+width+'.png')});
   await page.locator('.cc-bottom-nav [data-cc-element="shared.button.010"]').tap();
   await page.locator('.cc-catalog-sticky').waitFor();
@@ -92,8 +100,9 @@ try {
   console.log('Scroll check',width,scrollState);
   await page.waitForFunction(()=>scrollY>0,{},{timeout:3000});
   await page.evaluate(()=>scrollTo(0,0));
+  await page.waitForFunction(()=>scrollY===0,{},{timeout:5000});
   await page.screenshot({path:path.join(out,'mobile-'+width+'.png'),fullPage:false});
-  await page.locator('[data-cc-element="menu.button.041"]').first().tap();await page.locator('[data-screen-label="Item"]').waitFor();
+  await page.locator('[data-cc-element="menu.button.041"]').first().click();await page.locator('[data-screen-label="Item"]').waitFor();
   assert.equal(await page.locator('.cc-item-hero').evaluate(el=>el.offsetHeight),290);
   const field=page.locator('[data-cc-element="item.textarea.048"]');await field.fill('اختبار');await field.focus();
   assert.ok(await field.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=16));assert.equal(await page.evaluate(()=>visualViewport.scale),1);
@@ -106,21 +115,30 @@ try {
    const products=page.locator('[data-cc-element="menu.button.041"]');
    await products.filter({hasText:'QA burger'}).waitFor();
    assert.equal(await page.locator('[data-category-id]').count(),2,'catalog remains one continuous menu');
-   assert.equal(await products.count(),13);
-   const illustration=products.filter({hasText:'QA burger'}).locator('img');
+   assert.equal(await products.count(),14);
+   const illustration=page.locator('.cc-product-card').filter({hasText:'QA burger'}).locator('img');
    assert.match(await illustration.getAttribute('src'),/03-burger\.svg$/);
-   await page.locator('.cc-catalog-find summary').tap();
-   await page.getByRole('searchbox').fill('MEAL 11');
-   await products.filter({hasText:'Meal 11'}).waitFor();
-   assert.equal(await products.count(),1,'search spans the live catalog');
-   await page.getByRole('button',{name:'Clear search'}).tap();
-   await products.filter({hasText:'QA burger'}).waitFor();
+   await products.filter({hasText:'QA platter'}).click();
+   const size=page.locator('.cc-size-picker');
+   assert.equal(await size.getByRole('radio',{name:/Medium/}).isChecked(),true);
+   await size.getByText('Large',{exact:true}).click();
+   assert.equal(await size.getByRole('radio',{name:/Large/}).isChecked(),true);
+   assert.equal(new URL(page.url()).pathname,'/item/qa-size-l');
+   await page.locator('[data-cc-element="item.button.059"]').click();
+   await products.filter({hasText:'QA platter'}).waitFor();
+   const guest=await page.evaluate(()=>JSON.parse(localStorage.getItem('cc.customer.cart.v1:guest')));
+   assert.equal(guest.cart[0].itemKey,'qa-size-l');
+   const burgerAdd=page.locator('.cc-product-card').filter({hasText:'QA burger'}).getByRole('button',{name:'Add QA burger'});
+   await burgerAdd.click();
+   await burgerAdd.click();
+   assert.equal(await burgerAdd.innerText(),'×2');
+   assert.equal(await page.getByRole('searchbox').count(),0,'the catalog matches the approved header');
    await context.clearCookies();
    await page.evaluate(()=>localStorage.removeItem('cc.welcome.completed'));
    await page.goto(base+'/');
    const language=page.locator('[data-screen-label="Language"]');
    await language.getByRole('radio',{name:'English'}).check();
-   await language.getByRole('button',{name:'Continue'}).click();
+   await language.getByRole('button',{name:/Continue|متابعة/}).click();
    await page.locator('[data-screen-label="Welcome"]').getByRole('button',{name:'Continue as a guest'}).click();
    await page.locator('[data-screen-label="Home"]').waitFor();
    await page.reload();
