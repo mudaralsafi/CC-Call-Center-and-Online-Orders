@@ -893,9 +893,19 @@ function showPage(p){
 function dashboardIsArabic(){return window.CCI18N?.language==='ar'||document.documentElement.lang==='ar'||document.documentElement.dir==='rtl'}
 function dashboardText(ar,en){return dashboardIsArabic()?ar:en}
 function dashboardBranchMatch(o){return !state.dashboardBranchFilter||String(o?.branch||'')===String(state.dashboardBranchFilter)}
-function needsBranchResponseReview(o){return o.status==='waiting'&&Boolean(o.branchResponseTimedOutAt)}
+function needsBranchResponseReview(o){return o.status==='waiting'&&Boolean(o.branchUnavailabilityReason||o.branchResponseTimedOutAt)}
 function branchResponseAlertHtml(o){
- return needsBranchResponseReview(o)?`<div class="order-warning" data-branch-response-alert>${dashboardText('لم يستجب الفرع ولا يوجد بديل مناسب. يحتاج الطلب إلى متابعة.','Branch did not respond. No suitable backup. Review this order.')}</div>`:'';
+ if(!needsBranchResponseReview(o))return'';
+ const reason=o.branchUnavailabilityReason;
+ const branchIssue={
+  'offline':dashboardText('جهاز الفرع غير متصل.','The branch device is offline.'),
+  'closed':dashboardText('الفرع مغلق.','The branch is closed.'),
+  'marked-busy':dashboardText('تم وضع الفرع في حالة الانشغال.','The branch is marked busy.'),
+  'not-accepting':dashboardText('الفرع لا يقبل الطلبات أونلاين.','The branch is not accepting online orders.'),
+  'area-closed':dashboardText('أغلق الفرع منطقة التوصيل.','The branch closed the delivery area.'),
+ }[reason]||dashboardText('لم يستجب الفرع.','Branch did not respond.');
+ const review=dashboardText('لا يوجد بديل مناسب. يحتاج الطلب إلى متابعة.','No suitable backup. Review this order.');
+ return `<div class="order-warning" data-branch-response-alert>${branchIssue} ${review}</div>`;
 }
 function activePendingOrders(){return orders().filter(o=>o.status==='waiting'&&dashboardBranchMatch(o)).sort((a,b)=>Number(needsBranchResponseReview(b))-Number(needsBranchResponseReview(a))||new Date(b.createdAt)-new Date(a.createdAt))}
 function displayOrderStatus(o){
@@ -1783,12 +1793,13 @@ async function autoRerouteWaitingOrders(){
  const candidates=[];
  for(const source of orders()){
   if(source.status!=='waiting'||!source.zoneId||needsBranchResponseReview(source))continue;
+  if(source.source==='customer_web'&&source.serviceType==='delivery'&&source.deliveryWhen==='now')continue;
   if(source.deliveryWhen==='later'&&!orderDueNow(source))continue;
   const dt=source.deliveryWhen==='later'&&source.scheduledAt?new Date(source.scheduledAt):new Date(),currentSettings=branchLoadSettings()[source.branch],currentClosed=!isBranchOpenAt(source.branch,dt),currentManualBusy=!!currentSettings.manualBusy,currentOffline=branchDeviceInfo(source.branch).offline;
   if(!currentClosed&&!currentManualBusy&&!currentOffline)continue;
   const z=zones().find(x=>x.id===source.zoneId);if(!z)continue;
   const excludedBranches=Array.isArray(source.rerouteHistory)
-    ?source.rerouteHistory.filter(attempt=>['branch-rejection','branch-response-timeout'].includes(attempt?.kind)).map(attempt=>attempt.from):[];
+    ?source.rerouteHistory.filter(attempt=>['branch-rejection','branch-response-timeout','branch-unavailable'].includes(attempt?.kind)).map(attempt=>attempt.from):[];
   const route=routeForZone(z,source.deliveryWhen,source.scheduledAt,Date.now(),source.address,excludedBranches);if(!route.branch||route.branch===source.branch)continue;
   const before=JSON.parse(JSON.stringify(source)),next=JSON.parse(JSON.stringify(source)),old=source.branch,why=currentOffline?'Branch Device Offline':currentClosed?'closed':'marked busy',at=new Date().toISOString();
   next.branch=route.branch;next.autoBranch=route.branch;next.branchReceivedAt=at;next.etaBase=Math.max(0,Number(z.eta||45));next.branchDelayMinutes=Math.max(0,Number(route.delayMinutes||0));next.eta=Math.max(0,Number(route.eta||z.eta||45));next.rerouteReason=`${old} ${why} → shifted to ${route.branch}`;next.rerouteHistory=Array.isArray(next.rerouteHistory)?next.rerouteHistory:[];next.rerouteHistory.push({from:old,to:route.branch,at,reason:next.rerouteReason});next.statusHistory=Array.isArray(next.statusHistory)?next.statusHistory:[];next.statusHistory.push({status:`automatically rerouted ${old} → ${route.branch}: ${why}`,at,by:'System'});

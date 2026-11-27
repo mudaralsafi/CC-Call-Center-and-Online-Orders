@@ -110,6 +110,9 @@ async function main() {
           ...(token === 'qa-agent' ? { cc6_orders: [{
             id: 'qa-branch-timeout', orderNo: '99901', status: 'waiting', branch: 'Naseem', source: 'customer_web',
             createdAt: new Date(Date.now()-180000).toISOString(), branchResponseTimedOutAt: new Date().toISOString(),
+          },{
+            id: 'qa-branch-unavailable', orderNo: '99902', status: 'waiting', branch: 'Harithiya', source: 'customer_web',
+            createdAt: new Date(Date.now()-180000).toISOString(), branchUnavailabilityReason: 'offline',
           }] } : {}),
           cc6_area_routes: [testArea], cc6_branch_load: { Naseem: { areaOverrides: { [testArea.id]: { closed: true } } } } },
         versions: {} } });
@@ -259,8 +262,9 @@ async function main() {
     await page.locator('#callApp').waitFor();
     await page.locator('[data-call-nav="new-order"]').waitFor();
     await page.locator('#todayLiveOrders [data-branch-response-alert]').filter({ hasText: 'Branch did not respond.' }).waitFor();
+    await page.locator('#todayLiveOrders [data-branch-response-alert]').filter({ hasText: 'The branch device is offline.' }).waitFor();
     await page.locator('#dashboardViewAllOrders').click();
-    await page.locator('#liveOrders [data-branch-response-alert]').waitFor();
+    await page.locator('#liveOrders [data-branch-response-alert]').filter({ hasText: 'The branch device is offline.' }).waitFor();
     assert.equal(await page.locator('#adminApp').isVisible(), false);
     assert.equal(homeRequests, before);
     await logout();

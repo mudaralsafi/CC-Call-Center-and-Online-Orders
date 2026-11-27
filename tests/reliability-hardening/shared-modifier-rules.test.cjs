@@ -479,6 +479,124 @@ test('the timeout worker skips a due order while the accepting branch holds its 
   assert.deepEqual(result, { status: 'accepted', branch: order.branch, timer: null, events: 0, receipts: 1 });
 });
 
+test('the server safely handles offline, closed and busy branches for orders still waiting', async () => {
+  const auth = randomUUID(), customer = randomUUID(), address = randomUUID();
+  const actor = await q("select to_jsonb(id) from cc_users where username='audit-admin';");
+  const create = () => `public.cc_create_customer_channel_order_v1(
+    ${lit(auth)},'customer_web',${lit(randomUUID())},'delivery',${lit(address)},null,
+    ${onlineItems([salad, salad, salad, hummus])})`;
+  const id = table => `(select saved->>'id' from ${table})`;
+  const accept = (table, name, version) => `public.cc_execute_order_action_v1(
+    ${lit(randomUUID())},${id(table)},'accept','waiting',${version},'Synthetic',${lit(actor)},'Branch Manager',${lit(name)})`;
+  const primarySettings = values => `update cc_live_state set updated_at=clock_timestamp(),
+    value=jsonb_set(value,'{Harithiya}',coalesce(value->'Harithiya','{}') || ${lit(values)})
+    where key='cc6_branch_load';`;
+  const primaryHours = enabled => `update cc_channel_branch_hours h set enabled=${lit(enabled)}
+    from cc_branches_core b where b.id=h.branch_id and b.legacy_name='Harithiya' and h.channel_code='customer_web';`;
+  const heartbeat = age => `update cc_branch_device_heartbeats set last_seen_at=clock_timestamp()-make_interval(secs=>${age})
+    where branch='Harithiya';`;
+  const projection = name => `public.cc_order_projection_one_v1(${id(name)})`;
+  const result = await withModifiers(`
+    insert into auth.users(id) values(${lit(auth)});
+    insert into cc_customers_core(id,auth_user_id,phone,normalized_phone,first_name,last_name)
+      values(${lit(customer)},${lit(auth)},'07000000000',${lit('qa-'+customer)},'Synthetic','Unavailable branch');
+    insert into cc_customer_addresses_core(id,customer_id,area,street)
+      values(${lit(address)},${lit(customer)},'Mansour','Synthetic street');
+    update cc_live_state set updated_at=clock_timestamp(),
+      value=(select jsonb_agg(case when area->>'id'='ar_demo_mansour' then
+        area || '{"backupMode":"manual","eta":40,"backups":[{"branch":"Naseem","rank":1},{"branch":"Jadriya Mall","rank":2}]}'::jsonb
+        else area end order by position) from jsonb_array_elements(value) with ordinality as routes(area,position))
+    where key='cc6_area_routes';
+    ${primarySettings({ autoBusy: false, manualBusy: false, maxActive: 99 })}
+    update private.cc_branch_response_policy set enabled=false where singleton;
+
+    create temp table already_accepted as select ${create()}->'order' as saved;
+    select ${accept('already_accepted','Harithiya',1)};
+    create temp table offline as select ${create()}->'order' as saved;
+    do $expected$ begin
+      perform public.cc_submit_order_change_v1(${id('offline')},'waiting',1,'waiting',
+        (select saved || '{"branch":"Naseem"}' from offline),'{"kind":"automatic-reroute"}',
+        ${lit(randomUUID())},'Synthetic',${lit(actor)},'Admin');
+      raise exception 'Expected the cached browser to be blocked';
+    exception when raise_exception then
+      if sqlerrm <> 'Automatic reassignment for this order runs on the server' then raise; end if;
+    end $expected$;
+    ${heartbeat(10)}
+    select private.cc_review_online_branch_assignments();
+    create temp table grace as select ${projection('offline')} as saved;
+    ${heartbeat(40)}
+    update cc_live_state set value='{"Naseem":{"qa-cabbage":false}}' where key='cc6_modifier_avail';
+    select private.cc_review_online_branch_assignments();
+    create temp table offline_result as select ${projection('offline')} as saved;
+    create temp table print_before as select count(*) as jobs from cc_print_jobs where order_id=${id('offline')};
+    create temp table stale_accept as select ${accept('offline','Harithiya',1)} as result;
+    do $expected$ begin
+      update cc_orders set branch='Harithiya' where order_id=${id('offline')};
+      raise exception 'Expected the unavailable branch to stay excluded';
+    exception when raise_exception then
+      if sqlerrm <> 'An online order cannot return to a branch that was unavailable for it' then raise; end if;
+    end $expected$;
+    select ${accept('offline','Jadriya Mall',2)};
+    ${heartbeat(0)}
+    update cc_live_state set value='{}' where key='cc6_modifier_avail';
+
+    create temp table busy as select ${create()}->'order' as saved;
+    ${primarySettings({ autoBusy: true, manualBusy: false, maxActive: 1 })}
+    select private.cc_reassign_unavailable_online_orders();
+    create temp table at_capacity as select ${projection('busy')} as saved;
+    ${primarySettings({ manualBusy: true })}
+    select private.cc_reassign_unavailable_online_orders();
+    create temp table busy_result as select ${projection('busy')} as saved;
+    select ${accept('busy','Naseem',2)};
+    ${primarySettings({ autoBusy: false, manualBusy: false, maxActive: 99 })}
+
+    create temp table closed as select ${create()}->'order' as saved;
+    ${primaryHours(false)}
+    select private.cc_reassign_unavailable_online_orders();
+    create temp table closed_result as select ${projection('closed')} as saved;
+    select ${accept('closed','Naseem',2)};
+    ${primaryHours(true)}
+
+    create temp table blocked as select ${create()}->'order' as saved;
+    update cc_channel_menu_items set price_override=90000 where channel_code='customer_web' and sku=${lit(sku)};
+    ${primarySettings({ areaOverrides: { ar_demo_mansour: { closed: true } } })}
+    select private.cc_reassign_unavailable_online_orders();
+    create temp table blocked_result as select entry as saved
+      from jsonb_array_elements(public.cc_order_working_set_v1()#>'{row,value}') entry
+      where entry->>'id'=${id('blocked')};
+    select private.cc_reassign_unavailable_online_orders();
+    ${primarySettings({ areaOverrides: {} })}
+    select private.cc_reassign_unavailable_online_orders();
+
+    select jsonb_build_object(
+      'grace',(select saved->>'branch' from grace),
+      'already_accepted',jsonb_build_array(${projection('already_accepted')}->>'status', ${projection('already_accepted')}->>'branch'),
+      'offline',(select jsonb_build_array(offline_result.saved->>'branch', offline_result.saved#>>'{rerouteHistory,-1,reasonId}',
+        (offline.saved->'orderNo',offline.saved->'items',offline.saved->'finalTotal',offline.saved->'deliveryFee')
+        is not distinct from (offline_result.saved->'orderNo',offline_result.saved->'items',
+          offline_result.saved->'finalTotal',offline_result.saved->'deliveryFee'))
+        from offline,offline_result),
+      'stale_accept',(select result->>'code' from stale_accept),
+      'receipt',(select jsonb_build_array((select jobs from print_before),count(*),min(branch))
+        from cc_print_jobs where order_id=${id('offline')}),
+      'at_capacity',(select saved->>'branch' from at_capacity),
+      'busy',(select jsonb_build_array(saved->>'branch',saved#>>'{rerouteHistory,-1,reasonId}') from busy_result),
+      'closed',(select jsonb_build_array(saved->>'branch',saved#>>'{rerouteHistory,-1,reasonId}') from closed_result),
+      'blocked',(select jsonb_build_array(saved->>'status',saved->>'branch',saved->>'branchUnavailabilityReason') from blocked_result),
+      'blocked_events',(select count(*) from cc_order_events where event_type='branch_unavailability' and order_id=${id('blocked')}),
+      'recovered',jsonb_build_array(${projection('blocked')}->>'branch',${projection('blocked')} ? 'branchUnavailabilityReason'),
+      'private',not has_function_privilege('service_role','private.cc_reassign_unavailable_online_orders()','execute'));
+  `);
+  assert.deepEqual(result, {
+    grace: 'Harithiya', already_accepted: ['accepted','Harithiya'],
+    offline: ['Jadriya Mall','offline',true], stale_accept: 'ORDER_BRANCH_MISMATCH',
+    receipt: [0,1,'Jadriya Mall'], at_capacity: 'Harithiya',
+    busy: ['Naseem','marked-busy'], closed: ['Naseem','closed'],
+    blocked: ['waiting','Harithiya','area-closed'], blocked_events: 1,
+    recovered: ['Harithiya',false], private: true,
+  });
+});
+
 test('the internal modifier projections are only accessible by the service role', async () => {
   const result = await withModifiers(`
     set local role service_role;
