@@ -9,9 +9,8 @@
 
 html, body { margin: 0; padding: 0; }
 
-/* Keep scrolling, exclude pinch and double-tap zoom on the customer surface. */
-html.cc-customer-viewport, .cc-customer-viewport body,
-.cc-customer-viewport .cc-root, .cc-customer-viewport .cc-root * { touch-action: pan-x pan-y; }
+/* Keep scrolling and pinch zoom while avoiding accidental double-tap zoom. */
+.cc-customer-viewport .cc-root { touch-action: manipulation; }
 .cc-preview-select [data-cc-element]:hover { outline: 2px dashed #ec3013; outline-offset: -2px; cursor: crosshair; }
 @media (pointer: coarse) {
   .cc-customer-viewport .cc-root input,
