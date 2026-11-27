@@ -75,10 +75,10 @@ await context.addInitScript(()=>{
 const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
 const el=id=>page.locator('[data-cc-element="'+id+'"]');
 const reviewScreens=process.env.CC_COMPLAINT_REVIEW_DIR;
-async function capture(name){
+async function capture(name,target=page){
   if(reviewScreens){
-    await page.evaluate(()=>document.fonts.ready);
-    await page.screenshot({path:path.join(reviewScreens,name+'.png'),fullPage:true});
+    await target.evaluate(()=>document.fonts.ready);
+    await target.screenshot({path:path.join(reviewScreens,name+'.png'),fullPage:true});
   }
 }
 try {
@@ -139,7 +139,10 @@ try {
   await page.getByRole('dialog').waitFor({state:'hidden'});
   console.log('PASS: reorder restores option counts, and name editing and saved-address selection use the customer contract');
   await page.goto(base+'/account?lang=ar');
+  await page.getByText('QA Revised',{exact:true}).waitFor();
+  await capture('20-candidate-account');
   await page.getByRole('button',{name:'الشكاوى',exact:true}).click();
+  await page.reload();
   await page.getByRole('button',{name:'اختر نوع الشكوى'}).waitFor();
   assert.equal(await page.getByRole('button',{name:'اختر نوع الشكوى'}).isEnabled(),false);
   await page.getByRole('button',{name:/CC-12345/}).waitFor();
@@ -162,9 +165,14 @@ try {
   await capture('25-candidate-complaint-sent');
   console.log('PASS: complaint with linked order and photo retries with the same payload and shows the saved reference');
 
-  const guest=await browser.newContext({viewport:{width:430,height:900}});
+  const guest=await browser.newContext({viewport:{width:430,height:900},deviceScaleFactor:2});
   await guest.route('**/*',mockCustomer);
   const guestPage=await guest.newPage();
+  if(reviewScreens){
+    await guestPage.goto(base+'/account?lang=ar');
+    await guestPage.getByRole('button',{name:'دخول',exact:true}).waitFor();
+    await capture('21-candidate-guest-account',guestPage);
+  }
   await guestPage.goto(base+'/checkout?lang=en');
   await guestPage.waitForURL('**/sign-in');
   await guestPage.goto(base+'/menu?lang=en');
@@ -190,6 +198,45 @@ try {
   await guest.close();
   console.log('PASS: guest checkout requires sign-in and resumes with the same cart');
   console.log('PASS: no available branch blocks checkout while retaining the cart for retry');
+
+  if(reviewScreens){
+    await page.goto(base+'/orders?lang=ar');
+    await el('orders.button.013').first().waitFor();
+    await capture('19-candidate-orders');
+    await page.goto(base+'/account/edit-profile?lang=ar');
+    await page.getByRole('heading',{level:1}).waitFor();
+    await page.waitForFunction(()=>document.querySelector('.cc-profile-edit input[autocomplete="name"]')?.value==='QA Revised');
+    await capture('22-candidate-edit-profile');
+    await page.goto(base+'/account?lang=ar');
+    await el('account.button.005').click();
+    await page.getByRole('dialog').locator('.cc-sheet-address-select').first().waitFor();
+    await capture('26-candidate-address-picker');
+    await page.keyboard.press('Escape');
+    await el('account.button.025').click();
+    await page.locator('[data-screen-label="Language"]').waitFor();
+    await capture('31-candidate-language-from-account');
+
+    await page.goto(base+'/menu?lang=ar');
+    await el('menu.button.041').first().click();
+    await capture('14-candidate-quota-item');
+    for(let index=0;index<4;index++)await el('item.button.043').first().click();
+    await el('item.button.059').click();
+    await el('shared.button.004').waitFor();
+    await capture('10-candidate-menu-with-cart');
+    await page.locator('.cc-bottom-nav').getByRole('button',{name:'الرئيسية',exact:true}).click();
+    await page.locator('[data-screen-label="Home"]').waitFor();
+    await capture('11-candidate-home-with-cart');
+    await el('shared.button.004').click();
+    await el('cart.button.088').waitFor();
+    await capture('16-candidate-filled-cart');
+    await el('cart.button.088').click();
+    await el('checkout.button.058').waitFor();
+    await capture('17-candidate-checkout');
+    await el('checkout.button.058').click();
+    await page.waitForURL('**/order-confirmed');
+    await capture('18-candidate-confirmation');
+  }
+
   await page.goto(base+'/staff/dialog-test');
   await page.evaluate(()=>{document.getElementById('userEditorModal').classList.remove('hidden');const input=document.querySelector('#userEditorModal input');input.focus();input.dataset.returnFocus='yes';window.alert('Invalid username');});
   await page.locator('#appNoticeOk').click();assert.equal(await page.locator('#userEditorModal').isVisible(),true);

@@ -451,9 +451,21 @@
 
 .cc-account-help { margin: 0 16px 16px; border-radius: var(--cc-r-card); overflow: hidden; background: var(--color-surface); box-shadow: var(--cc-shadow-card); }
 .cc-account-help > * + * { border-top: 1px solid var(--color-divider); }
-.cc-account-help summary, .cc-account-help > button { box-sizing: border-box; width: 100%; min-height: 51px; padding: 14px 16px; text-align: start; font: 600 14px var(--font-heading); cursor: pointer; }
-.cc-account-help > button { display: flex; align-items: center; justify-content: space-between; border: 0; border-top: 1px solid var(--color-divider); border-radius: 0; color: inherit; background: transparent; }
+.cc-account-help summary, .cc-account-help > button { display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; padding: 13px 16px; text-align: start; font: 600 14px var(--font-heading); cursor: pointer; }
+.cc-account-help summary::-webkit-details-marker { display: none; }
+.cc-account-help > button { border: 0; border-top: 1px solid var(--color-divider); border-radius: 0; color: inherit; background: transparent; }
+.cc-help-icon { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 50%; background: var(--color-bg); }
+.cc-help-complaint .cc-help-icon { color: var(--cc-accent-700); background: var(--cc-accent-soft); }
+.cc-help-text { flex: 1; }
+.cc-help-text small { display: block; margin-top: 1px; font-size: 12px; font-weight: 400; color: var(--cc-muted-text); }
+.cc-help-chevron { flex: none; color: var(--cc-muted-text); }
+[dir="ltr"] .cc-help-chevron { transform: scaleX(-1); }
+.cc-account-help details[open] .cc-help-chevron { transform: rotate(-90deg); }
 .cc-account-help p { margin: 0; padding: 0 16px 14px; color: var(--cc-muted-text); white-space: pre-wrap; }
+.cc-account-glyph { font: 800 22px var(--font-heading); }
+.cc-account-logout { padding: 4px 16px 0; }
+.cc-account-logout button { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 52px; border: 0; border-radius: 14px; background: var(--color-surface); color: var(--cc-accent-700); font: 600 14px var(--font-heading); box-shadow: var(--cc-shadow-card); cursor: pointer; }
+.cc-account-version { margin: 14px 0 26px; text-align: center; font-size: 11.5px; color: var(--cc-muted-text); }
 
 .cc-complaint, .cc-complaint form { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .cc-complaint-header { display: flex; align-items: center; gap: 12px; padding: 14px 16px; font: 700 16px var(--font-heading); }

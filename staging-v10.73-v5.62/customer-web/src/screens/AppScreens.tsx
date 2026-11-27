@@ -4,9 +4,11 @@ import { formatIraqiPhone } from '../lib/format';
 import { ImageArea } from '../components/ImageArea';
 import { Storefront } from './Storefront';
 import { AddressPicker } from './AddressPicker';
+import { AccountHelp } from './AccountHelp';
 import { ComplaintScreen } from './ComplaintScreen';
 import { CustomerWelcome } from '../components/CustomerWelcome';
 import type { ViewModel } from '../app/types';
+import { version } from '../../package.json';
 
 /** Keep element and section keys stable. Published appearance settings use them. */
 export function AppScreens(v: ViewModel) {
@@ -489,9 +491,9 @@ export function AppScreens(v: ViewModel) {
     <div data-cc-element="account.div.001" data-cc-section="account.page" data-screen-label="Account" style={sx("flex:1")}>
     <div data-cc-element="account.div.002" className="cc-account-heading"><h1 data-cc-element="account.h3.003">{T['nav.account']}</h1></div>
     <section className={`cc-account-profile${v.isSignedIn ? '' : ' cc-account-guest'}`}>
-      <span className="cc-account-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg></span>
-      <span className="cc-account-identity"><strong>{v.isSignedIn ? v.profileName || T['nav.account'] : T['auth.signIn']}</strong><small data-cc-element="account.p.004">{v.isSignedIn ? <bdi dir="ltr">{formatIraqiPhone(v.addrPhone)}</bdi> : T['account.guestHint']}</small></span>
-      <button type="button" onClick={v.isSignedIn ? v.openProfile : v.goSignin}>{v.isSignedIn ? T['common.edit'] : T['auth.signIn']}</button>
+      <span className="cc-account-glyph" aria-hidden="true">{v.isSignedIn && v.profileName ? Array.from(v.profileName)[0].toLocaleUpperCase() : <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>}</span>
+      <span className="cc-account-identity"><strong>{v.isSignedIn ? v.profileName || T['nav.account'] : T['account.guestTitle']}</strong><small data-cc-element="account.p.004">{v.isSignedIn ? <bdi dir="ltr">{formatIraqiPhone(v.addrPhone)}</bdi> : T['account.guestHint']}</small></span>
+      <button type="button" onClick={v.isSignedIn ? v.openProfile : v.goSignin}>{v.isSignedIn ? T['common.edit'] : T['account.guestButton']}</button>
     </section>
     <div className="cc-account-shortcuts">
       <button data-cc-element="account.button.010" onClick={v.goOrders}>
@@ -521,14 +523,12 @@ export function AppScreens(v: ViewModel) {
     </div>
     
     </div>
-    <h2 className="cc-account-setting-title">{T['help.title']}</h2>
-    <div className="cc-account-help">
-      <details><summary>{T['help.contact']}</summary><p>{T['help.contactDraft']}</p></details>
-      <button type="button" onClick={v.goComplaint}>{T['complaint.title']} <span aria-hidden="true">‹</span></button>
-      <details><summary>{T['help.faq']}</summary><p>{T['help.faqDraft']}</p></details>
-      <details><summary>{T['help.legal']}</summary><p>{T['help.legalDraft']}</p></details>
-    </div>
-    {v.isSignedIn && <div data-cc-element="account.div.028" style={sx("padding:18px 16px 24px")}><button data-cc-element="account.button.029" onClick={v.goSignin} style={sx("text-align:start;width:100%;border:2px solid var(--color-divider);background:#fff;cursor:pointer;font:700 13px var(--font-heading);color:var(--color-accent-700);padding:14px")}>{v.accountActionLabel}</button></div>}
+    <AccountHelp t={T} goComplaint={v.goComplaint} />
+    {v.isSignedIn && <div data-cc-element="account.div.028" className="cc-account-logout"><button data-cc-element="account.button.029" type="button" onClick={v.goSignin}>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4m7 4 5 5-5 5m5-5H9" /></svg>
+      {v.accountActionLabel}
+    </button></div>}
+    <p className="cc-account-version">{v.brandName} · {T['account.version']} <bdi dir="ltr">{version}</bdi></p>
     </div>
     </>) : null}
     
