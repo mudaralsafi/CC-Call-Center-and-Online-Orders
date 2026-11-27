@@ -160,6 +160,7 @@ async function main() {
       await page.locator('#logoutBtn').click();
       await page.locator('#confirmLogout').click();
       await page.locator('#accessHome').waitFor();
+      await page.waitForFunction(() => document.activeElement === document.getElementById('homeUsername'));
     }
 
     await login('admin');
