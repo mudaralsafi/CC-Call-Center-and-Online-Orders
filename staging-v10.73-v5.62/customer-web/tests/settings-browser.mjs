@@ -57,7 +57,7 @@ async function fixtures(context){
 try {
  for(const width of [375,390,430]){
   const context=await browser.newContext({viewport:{width,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2});await fixtures(context);
-  const page=await context.newPage();await page.goto(base+'/?lang=ar');await page.locator('[data-screen-label="Menu"]').waitFor();
+  const page=await context.newPage();await page.goto(base+'/?lang=ar');await page.locator('[data-screen-label="Home"]').waitFor();
   assert.equal(await page.locator('html').getAttribute('dir'),'rtl');
   assert.ok((await page.locator('meta[name="viewport"]').getAttribute('content')).includes('user-scalable=no'));
   assert.equal(await page.locator('.cc-root').evaluate(el=>getComputedStyle(el).touchAction),'pan-x pan-y');
@@ -69,10 +69,12 @@ try {
   await page.touchscreen.tap(10,3);await page.touchscreen.tap(10,3);
   assert.equal(await page.evaluate(()=>visualViewport.scale),1,'zoom-out and double-tap stay at the default scale');
   await page.goto(base+'/?lang=ar');
-  await page.locator('.cc-promos').waitFor();
+  await page.locator('.cc-promo-rail').waitFor();
+  assert.equal(await page.locator('.cc-home-header .cc-delivery-pill').count(),1);
+  assert.ok(await page.locator('.cc-home-category-grid > button').count()>1);
   await page.screenshot({path:path.join(out,'before-scroll-'+width+'.png')});
   await page.locator('.cc-bottom-nav [data-cc-element="shared.button.010"]').tap();
-  await page.locator('.cc-categories-sticky').waitFor();
+  await page.locator('.cc-catalog-sticky').waitFor();
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:width/2,y:550}]});
   for(let y=520;y>=220;y-=30){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:width/2,y}]});await new Promise(resolve=>setTimeout(resolve,20));}
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
@@ -82,24 +84,38 @@ try {
   await page.evaluate(()=>scrollTo(0,0));
   await page.screenshot({path:path.join(out,'mobile-'+width+'.png'),fullPage:false});
   await page.locator('[data-cc-element="menu.button.041"]').first().tap();await page.locator('[data-screen-label="Item"]').waitFor();
+  assert.equal(await page.locator('.cc-item-hero').evaluate(el=>el.offsetHeight),290);
   const field=page.locator('[data-cc-element="item.textarea.048"]');await field.fill('اختبار');await field.focus();
   assert.ok(await field.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=16));assert.equal(await page.evaluate(()=>visualViewport.scale),1);
   await page.goto(base+'/account?lang=en');await page.locator('[data-screen-label="Account"]').waitFor();assert.equal(await page.locator('html').getAttribute('dir'),'ltr');
   if(width===390){
    await page.locator('.cc-bottom-nav').getByRole('button',{name:'Home',exact:true}).tap();
-   await page.locator('.cc-category-strip').getByRole('button',{name:'Burger',exact:true}).tap();
+   await page.locator('.cc-home-category-grid').getByRole('button',{name:'Burger',exact:true}).tap();
    assert.equal(new URL(page.url()).pathname,'/menu');
-   assert.equal(await page.locator('.cc-category-chip[aria-current]').getAttribute('aria-label'),'Burger');
+   await page.locator('.cc-category-chip[aria-current][aria-label="Burger"]').waitFor();
    const products=page.locator('[data-cc-element="menu.button.041"]');
    await products.filter({hasText:'QA burger'}).waitFor();
-   assert.equal(await products.count(),1);
-   const illustration=products.locator('img');
+   assert.equal(await page.locator('[data-category-id]').count(),2,'catalog remains one continuous menu');
+   assert.equal(await products.count(),13);
+   const illustration=products.filter({hasText:'QA burger'}).locator('img');
    assert.match(await illustration.getAttribute('src'),/03-burger\.svg$/);
+   await page.locator('.cc-catalog-find summary').tap();
    await page.getByRole('searchbox').fill('MEAL 11');
    await products.filter({hasText:'Meal 11'}).waitFor();
    assert.equal(await products.count(),1,'search spans the live catalog');
    await page.getByRole('button',{name:'Clear search'}).tap();
    await products.filter({hasText:'QA burger'}).waitFor();
+   await context.clearCookies();
+   await page.evaluate(()=>localStorage.removeItem('cc.welcome.completed'));
+   await page.goto(base+'/');
+   const language=page.locator('[data-screen-label="Language"]');
+   await language.getByRole('radio',{name:'English'}).check();
+   await language.getByRole('button',{name:'Continue'}).click();
+   await page.locator('[data-screen-label="Welcome"]').getByRole('button',{name:'Continue as a guest'}).click();
+   await page.locator('[data-screen-label="Home"]').waitFor();
+   await page.reload();
+   await page.locator('[data-screen-label="Home"]').waitFor();
+   assert.equal(await page.locator('html').getAttribute('dir'),'ltr');
   }
   results.push('PASS mobile '+width+': no overflow, pinch locked, scroll, tap, focus >=16px, Arabic/English');await context.close();
  }

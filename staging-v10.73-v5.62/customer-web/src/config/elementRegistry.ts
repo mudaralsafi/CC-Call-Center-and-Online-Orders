@@ -46,15 +46,6 @@ export const elementRegistry: Array<{key:string;page:string;tag:string;translati
     "kind": "layout"
   },
   {
-    "key": "menu.button.005",
-    "page": "Menu",
-    "tag": "button",
-    "translation": "nav.orders",
-    "hint": "",
-    "textEditable": true,
-    "kind": "button"
-  },
-  {
     "key": "menu.button.006",
     "page": "Menu",
     "tag": "button",
@@ -521,42 +512,6 @@ export const elementRegistry: Array<{key:string;page:string;tag:string;translati
     "hint": "",
     "textEditable": false,
     "kind": "icon"
-  },
-  {
-    "key": "item.span.005",
-    "page": "Item",
-    "tag": "span",
-    "translation": "",
-    "hint": "",
-    "textEditable": false,
-    "kind": "layout"
-  },
-  {
-    "key": "item.span.006",
-    "page": "Item",
-    "tag": "span",
-    "translation": "",
-    "hint": "itemName",
-    "textEditable": false,
-    "kind": "layout"
-  },
-  {
-    "key": "item.span.007",
-    "page": "Item",
-    "tag": "span",
-    "translation": "",
-    "hint": "",
-    "textEditable": false,
-    "kind": "layout"
-  },
-  {
-    "key": "item.span.008",
-    "page": "Item",
-    "tag": "span",
-    "translation": "",
-    "hint": "",
-    "textEditable": false,
-    "kind": "layout"
   },
   {
     "key": "item.div.009",

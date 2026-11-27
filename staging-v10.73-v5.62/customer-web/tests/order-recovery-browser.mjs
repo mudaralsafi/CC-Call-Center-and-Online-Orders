@@ -53,7 +53,7 @@ await context.addInitScript(()=>{
 const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
 const el=id=>page.locator('[data-cc-element="'+id+'"]');
 try {
-  await page.goto(base+'/?lang=en');await el('menu.button.041').click();
+  await page.goto(base+'/menu?lang=en');await el('menu.button.041').click();
   for(let i=0;i<3;i++)await el('item.button.043').nth(0).click();
   await el('item.button.043').nth(1).click();await el('item.textarea.048').fill('No salt');
   await el('item.button.059').click();

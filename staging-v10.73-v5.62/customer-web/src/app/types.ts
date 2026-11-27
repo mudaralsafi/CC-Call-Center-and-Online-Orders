@@ -23,8 +23,9 @@ export type Handler = () => void;
 export type InputHandler = (e: ChangeEvent<HTMLInputElement>) => void;
 export type TextAreaHandler = (e: ChangeEvent<HTMLTextAreaElement>) => void;
 
-export interface CategoryStripVM { key: string; short: string; full: string; image: string; icon: string; current: boolean; pick: Handler }
+export interface CategoryStripVM { key: string; short: string; full: string; image: string; icon: string; pick: Handler }
 export interface MenuItemVM { key: string; n: string; d: string; image: string; icon: string; price: string; tag: string; open: Handler }
+export interface MenuSectionVM { key: string; name: string; count: string; items: MenuItemVM[] }
 
 /**
  * One modifier row. A group renders either as pick rows (radio / strike-through) or as
@@ -113,7 +114,7 @@ export interface ViewModel {
   /* home */
   showPoster: boolean; showHero: boolean; showSearch: boolean;
   posterKicker: string; posterLine1: string; posterLine2: string;
-  featuredKicker: string; featuredTitle: string;
+  featuredKicker: string;
   brandName: string; brandLogo: string;
 
   areaName: string; areaMins: number; areaFee: string;
@@ -129,6 +130,15 @@ export interface ViewModel {
   goHome: Handler;
   featureImage: string;
   featureIcon: string;
+  featureName: string;
+  featureDescription: string;
+  featurePrice: string;
+  homePicks: MenuItemVM[];
+  homeFamilies: MenuItemVM[];
+  homeNew: MenuItemVM[];
+  activeMenuCategory: string;
+  menuSections: MenuSectionVM[];
+  onVisibleCategory: (key: string) => void;
   cats: CategoryStripVM[];
   goCats: Handler; goArea: Handler;
 
@@ -147,6 +157,7 @@ export interface ViewModel {
   /* item */
   itemCat: string; itemName: string; itemDesc: string; itemBase: string; itemImage: string;
   itemIcon: string;
+  itemBack: Handler;
   groups: GroupVM[];
   qty: number; notes: string;
   itemNotesTitle: string; itemNotesHint: string; itemNoteMax: number; notesCount: string;
@@ -198,7 +209,7 @@ export interface ViewModel {
 
   /* auth */
   email: string; password: string; onEmail: InputHandler; onPassword: InputHandler;
-  authError: string; accountActionLabel: string;
+  authError: string; accountActionLabel: string; isSignedIn: boolean; profileName: string;
   otpSendBg: string; otpSendFg: string; sendOtp: Handler;
   otpBoxes: OtpBoxVM[]; keys: KeypadKeyVM[];
   verifyBg: string; verifyFg: string; verifyOtp: Handler;
@@ -207,10 +218,10 @@ export interface ViewModel {
 
   /* shell */
   showNav: boolean;
-  tabMenuW: number; tabMenuBar: string; tabMenuSw: number;
-  tabCartW: number; tabCartBar: string; tabCartSw: number;
-  tabOrdersW: number; tabOrdersBar: string; tabOrdersSw: number;
-  tabAccountW: number; tabAccountBar: string; tabAccountSw: number;
+  tabMenuW: number; tabMenuSw: number;
+  tabCartW: number; tabCartSw: number;
+  tabOrdersW: number; tabOrdersSw: number;
+  tabAccountW: number; tabAccountSw: number;
 
   goMenu: Handler; goCart: Handler; goCheckout: Handler;
   goOrders: Handler; goAccount: Handler; goAddress: Handler; goSignin: Handler;

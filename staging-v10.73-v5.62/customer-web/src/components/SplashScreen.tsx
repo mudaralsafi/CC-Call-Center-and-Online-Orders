@@ -8,9 +8,9 @@ export function SplashScreen({ retry }: { retry?: () => void }) {
   const logo = config.assets['brand.logo'];
   const logoUrl = new URL(logo?.src || config.brand.logo || '/assets/logo-tight.png', window.location.origin);
   return (
-    <main className="cc-startup" dir={locale === 'ar' ? 'rtl' : 'ltr'}>
+    <main className={retry ? 'cc-startup cc-startup-error' : 'cc-startup cc-startup-loading'} dir={locale === 'ar' ? 'rtl' : 'ltr'}>
       <section className="cc-startup-card" data-screen-label="Splash">
-        {logo?.enabled !== false && <img src={logoUrl.href} alt={config.brand.name[locale]} />}
+        {logo?.enabled !== false && <span className="cc-startup-logo"><img src={logoUrl.href} alt={config.brand.name[locale]} /></span>}
         {retry ? (
           <>
             <div role="alert">
@@ -20,10 +20,11 @@ export function SplashScreen({ retry }: { retry?: () => void }) {
             <button type="button" onClick={retry}>{t['common.retryMenu']}</button>
           </>
         ) : (
-          <div role="status">
-            <span className="cc-startup-spinner" aria-hidden="true" />
-            <p>{t['common.loadingMenu']}</p>
+          <div role="status" aria-label={t['common.loadingMenu']}>
+            <h1>{t['home.welcomeOne']}</h1>
+            <p>{t['home.welcomeOneHint']}</p>
             {config.sections.splash?.enabled && <small>{t['splash.tagline']}</small>}
+            <div className="cc-startup-dots" aria-hidden="true"><span /><span /><span /></div>
           </div>
         )}
       </section>

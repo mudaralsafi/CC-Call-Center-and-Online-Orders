@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import './styles/modernist-tokens.css';
 import './styles/app.css';
 import './styles/menu-style.css';
+import './styles/storefront.css';
 import { App } from './App';
 
 createRoot(document.getElementById('root')!).render(<App />);

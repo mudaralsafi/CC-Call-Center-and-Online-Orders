@@ -99,6 +99,7 @@ type Group = ModifierGroupConfig;
 
 export class OrderingApp extends React.Component<Props, State> {
   private submitting = false;
+  private itemReturn: Screen = 'catalog';
   private scope = readCustomerSession()?.user?.id || 'guest';
   private restored = readDraft(this.scope);
 
@@ -392,6 +393,7 @@ export class OrderingApp extends React.Component<Props, State> {
   }
 
   private openItem(key: string) {
+    this.itemReturn = this.state.screen === 'item' ? 'catalog' : this.state.screen;
     this.setState({ screen: 'item', itemKey: key, sel: {}, qty: 1, notes: '' });
     this.push('item', key);
     window.scrollTo(0, 0);
@@ -693,27 +695,41 @@ export class OrderingApp extends React.Component<Props, State> {
     const t = this.t;
     const A = this.area;
     const cashOnly = !this.flag('cardPayment', false);
-    const q = s.q.trim();
+    const q = s.q.trim().toLowerCase();
     const items = this.ITEMS;
     const categories = this.CATS;
     const isLanding = s.screen === 'menu';
-    const activeCategory = categories[s.cat] || categories[0];
+    const activeCategory = categories[s.cat];
+    const categoryByKey = new Map(categories.map((category) => [category.key, category]));
     const featuredKey = this.cfg.sections['home.featured']?.itemKey;
     const configuredFeature = items.find((it) => it.key === featuredKey);
-    const featured = configuredFeature || items.find((it) => it.image && this.cfg.assets[it.image]?.src) || items[0];
+    const family = isLanding ? items.filter((it) => /^(وجبة|طبق|كيلو)|10 قطع/.test(it.name.ar)) : [];
+    const featured = configuredFeature || family.find((it) => /^طبق.*ستي\s*سنتر/.test(it.name.ar)) || family[0] || items[0];
     const iconFor = (category?: typeof activeCategory) => categoryIllustration(
       category ? `${category.name.en} ${category.name.ar}` : '',
     );
     const toMenuItem = (it: ItemConfig): MenuItemVM => ({
       key: it.key, n: this.nm(it.name), d: this.nm(it.description), price: money(it.price),
       image: it.image || `item.${it.key}`,
-      icon: iconFor(categories.find((category) => category.key === it.category)),
+      icon: iconFor(categoryByKey.get(it.category)),
       tag: it.tag ? this.nm(it.tag) : '', open: () => this.openItem(it.key),
     });
 
     const src = q
-      ? items.filter((it) => [this.nm(it.name), this.nm(it.description)].some((value) => value.toLowerCase().includes(q.toLowerCase())))
-      : items.filter((it) => it.category === activeCategory?.key);
+      ? items.filter((it) => [this.nm(it.name), this.nm(it.description)].some((value) => value.toLowerCase().includes(q)))
+      : items;
+    const itemsByCategory = new Map<string, MenuItemVM[]>();
+    if (s.screen === 'catalog' && !q) {
+      for (const item of items) {
+        const list = itemsByCategory.get(item.category) || [];
+        list.push(toMenuItem(item));
+        itemsByCategory.set(item.category, list);
+      }
+    }
+    const homePicks = isLanding ? categories.flatMap((category) => {
+      const pick = items.find((it) => it.category === category.key);
+      return pick ? [pick] : [];
+    }).slice(0, 6) : [];
 
     const item = this.itemByKey(s.itemKey);
     const miss = item ? this.missing(item, s.sel) : 0;
@@ -829,15 +845,14 @@ export class OrderingApp extends React.Component<Props, State> {
     const upsellCategory = upsellTabs[s.upsellTab]?.category;
     const categoryTiles = categories.map((c, i): CategoryStripVM => ({
       key: c.key, short: this.nm(c.short) || this.nm(c.name), full: this.nm(c.name),
-      image: c.image || `category.${c.key}`, icon: iconFor(c), current: c === activeCategory,
+      image: c.image || `category.${c.key}`, icon: iconFor(c),
       pick: () => {
+        this.push('catalog');
         this.setState({ cat: i, q: '', screen: 'catalog' }, () => {
-          if (s.screen === 'catalog') document.getElementById('cc-menu-results')?.scrollIntoView({ block: 'start' });
+          const section = document.getElementById(`cc-category-${c.key}`);
+          if (section) section.scrollIntoView({ block: 'start' });
+          else window.scrollTo(0, 0);
         });
-        if (s.screen !== 'catalog') {
-          this.push('catalog');
-          window.scrollTo(0, 0);
-        }
       },
     }));
 
@@ -854,14 +869,28 @@ export class OrderingApp extends React.Component<Props, State> {
       /* home */
       isLanding, menuCurrent: s.screen === 'catalog' || s.screen === 'cats' || s.screen === 'item',
       goHome: () => { this.setState({ q: '' }); this.go('menu'); },
-      showPoster: isLanding && sectionVisible(this.cfg, 'home.poster') && this.flag('poster', true) && !q,
-      showHero: isLanding && !!featured && sectionVisible(this.cfg, 'home.featured') && this.flag('featuredBanner', true) && !q,
+      showPoster: isLanding && sectionVisible(this.cfg, 'home.poster') && this.flag('poster', true),
+      showHero: isLanding && !!featured && sectionVisible(this.cfg, 'home.featured') && this.flag('featuredBanner', true),
       featureImage: featured?.image || '',
-      featureIcon: iconFor(categories.find((c) => c.key === featured?.category)),
+      featureIcon: iconFor(categoryByKey.get(featured?.category || '')),
+      featureName: featured ? this.cfg.copy[this.props.locale]?.['copy.featuredTitle']?.trim() || this.nm(featured.name) : '',
+      featureDescription: featured ? this.nm(featured.description) : '',
+      featurePrice: featured ? money(featured.price) : '',
+      homePicks: isLanding ? homePicks.map(toMenuItem) : [],
+      homeFamilies: isLanding ? family.slice(0, 6).map(toMenuItem) : [],
+      homeNew: isLanding ? items.filter((it) => it.tag && /^(new|جديد)/i.test(it.tag.en || it.tag.ar)).slice(0, 6).map(toMenuItem) : [],
+      activeMenuCategory: activeCategory?.key || '',
+      menuSections: categories.flatMap((category) => {
+        const list = itemsByCategory.get(category.key);
+        return list ? [{ key: category.key, name: this.nm(category.name), count: fill(t['menu.itemCount'], { n: list.length }), items: list }] : [];
+      }),
+      onVisibleCategory: (key) => {
+        const cat = categories.findIndex((category) => category.key === key);
+        if (cat !== this.state.cat && cat !== -1) this.setState({ cat });
+      },
       showSearch: sectionVisible(this.cfg, 'home.search') && this.flag('search', true),
       posterKicker: t['copy.posterKicker'], posterLine1: t['copy.posterLine1'], posterLine2: t['copy.posterLine2'],
       featuredKicker: configuredFeature ? t['copy.featuredKicker'] : t['home.featuredDish'],
-      featuredTitle: featured ? `${this.nm(featured.name)} · ${money(featured.price)} ${t['common.currency']}` : '',
       brandName: this.nm(this.cfg.brand.name),
       brandLogo: this.cfg.assets['brand.logo'] ? (this.cfg.assets['brand.logo'].enabled === false ? '' : this.cfg.assets['brand.logo'].src) : this.cfg.brand.logo || 'assets/logo-tight.png',
 
@@ -921,7 +950,7 @@ export class OrderingApp extends React.Component<Props, State> {
 
       listTitle: q ? t['menu.searchResults'] : this.nm(activeCategory?.name) || t['nav.menu'],
       listCount: fill(t['menu.itemCount'], { n: src.length }),
-      items: (isLanding && !q ? src.slice(0, 8) : src).map(toMenuItem),
+      items: q ? src.map(toMenuItem) : [],
       noResultsVisible: src.length === 0,
       noResultsTitle: t['copy.noResults'],
       openFeature: () => {
@@ -935,7 +964,8 @@ export class OrderingApp extends React.Component<Props, State> {
       itemDesc: item ? this.nm(item.description) : '',
       itemBase: item ? money(item.price) : '0',
       itemImage: item?.image || (item ? `item.${item.key}` : 'productPlaceholder'),
-      itemIcon: iconFor(categories.find((category) => category.key === item?.category)),
+      itemIcon: iconFor(categoryByKey.get(item?.category || '')),
+      itemBack: () => this.go(this.itemReturn),
       groups,
       qty: s.qty, notes: s.notes,
       itemNotesTitle: t['copy.itemNotesTitle'], itemNotesHint: t['copy.itemNotesHint'],
@@ -1062,6 +1092,8 @@ export class OrderingApp extends React.Component<Props, State> {
       onPassword: (e: React.ChangeEvent<HTMLInputElement>) => this.setState({ password: e.target.value, authError: '' }),
       authError: s.authError,
       accountActionLabel: s.signedIn ? t['account.signOut'] : (this.props.locale === 'ar' ? 'تسجيل الدخول' : 'Sign in'),
+      isSignedIn: s.signedIn,
+      profileName: [s.profile?.firstName, s.profile?.lastName].filter(Boolean).join(' '),
       otpSendBg: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email.trim()) ? red : 'var(--color-neutral-300)',
       otpSendFg: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email.trim()) ? '#fff' : 'var(--color-neutral-600)',
       sendOtp: this.continueEmail,
@@ -1079,13 +1111,13 @@ export class OrderingApp extends React.Component<Props, State> {
       /* shell */
       showNav: sectionVisible(this.cfg, 'bottomNav') && s.screen !== 'signin' && s.screen !== 'password' && s.screen !== 'item',
       tabMenuW: tabOn('menu') ? 800 : 600,
-      tabMenuBar: tabOn('menu') ? red : 'transparent', tabMenuSw: tabOn('menu') ? 2.4 : 1.9,
+      tabMenuSw: tabOn('menu') ? 2.4 : 1.9,
       tabCartW: tabOn('cart') ? 800 : 600,
-      tabCartBar: tabOn('cart') ? red : 'transparent', tabCartSw: tabOn('cart') ? 2.4 : 1.9,
+      tabCartSw: tabOn('cart') ? 2.4 : 1.9,
       tabOrdersW: tabOn('orders') ? 800 : 600,
-      tabOrdersBar: tabOn('orders') ? red : 'transparent', tabOrdersSw: tabOn('orders') ? 2.4 : 1.9,
+      tabOrdersSw: tabOn('orders') ? 2.4 : 1.9,
       tabAccountW: tabOn('account') ? 800 : 600,
-      tabAccountBar: tabOn('account') ? red : 'transparent', tabAccountSw: tabOn('account') ? 2.4 : 1.9,
+      tabAccountSw: tabOn('account') ? 2.4 : 1.9,
 
       goMenu: () => { this.setState({ q: '' }); this.go('catalog'); }, goCart: () => this.go('cart'), goCheckout: this.reviewCheckout,
       goOrders: () => this.go('orders'), goAccount: () => this.go('account'), goAddress: () => this.go('address'),

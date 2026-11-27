@@ -57,7 +57,7 @@ test('global theme size, weights, spacing and frame settings affect rendered val
 });
 test('every registered visual key occurs once in source and has upload guidance',()=>{
  assert.equal(new Set(elementRegistry.map(e=>e.key)).size,elementRegistry.length);
- const source=readFileSync(new URL('../src/screens/AppScreens.tsx',import.meta.url),'utf8');
+ const source=['AppScreens','Storefront'].map(name=>readFileSync(new URL(`../src/screens/${name}.tsx`,import.meta.url),'utf8')).join('\n');
  for(const entry of elementRegistry)assert.equal(source.split(`data-cc-element="${entry.key}"`).length-1,1,entry.key);
  assert.ok(assetSpec('product.card').width>0);assert.ok(assetSpec('element.shared.svg.012').height>0);assert.ok(!assetSpec('brand.logo').formats.includes('svg'));
 });
