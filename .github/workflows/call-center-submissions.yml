@@ -39,7 +39,8 @@ jobs:
         run: |
           node --test --test-isolation=none tests/reliability-hardening/local.test.cjs tests/reliability-hardening/history.test.cjs
           npm ci --ignore-scripts --prefix staging-v10.73-v5.62/customer-web
-          npm run check --prefix staging-v10.73-v5.62/customer-web
+          npm run build --prefix staging-v10.73-v5.62/customer-web
+          npm test --prefix staging-v10.73-v5.62/customer-web
       - name: Install pinned local browser harness
         run: |
           npm ci --ignore-scripts --prefix tests/reliability-hardening

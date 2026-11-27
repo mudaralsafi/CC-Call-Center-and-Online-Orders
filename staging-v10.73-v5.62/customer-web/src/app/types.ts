@@ -23,9 +23,8 @@ export type Handler = () => void;
 export type InputHandler = (e: ChangeEvent<HTMLInputElement>) => void;
 export type TextAreaHandler = (e: ChangeEvent<HTMLTextAreaElement>) => void;
 
-export interface CategoryStripVM { short: string; w: number; bg: string; fg: string; pick: Handler }
-export interface CategoryTileVM { full: string; image: string; span: string; h: string; plateBg: string; plateFg: string; pick: Handler }
-export interface MenuItemVM { n: string; d: string; image: string; price: string; tag: string; open: Handler }
+export interface CategoryStripVM { key: string; short: string; full: string; image: string; icon: string; current: boolean; pick: Handler }
+export interface MenuItemVM { key: string; n: string; d: string; image: string; icon: string; price: string; tag: string; open: Handler }
 
 /**
  * One modifier row. A group renders either as pick rows (radio / strike-through) or as
@@ -125,8 +124,12 @@ export interface ViewModel {
   onQuery: InputHandler; clearQuery: Handler;
 
   catName: string;
+  isLanding: boolean;
+  menuCurrent: boolean;
+  goHome: Handler;
+  featureImage: string;
+  featureIcon: string;
   cats: CategoryStripVM[];
-  catTiles: CategoryTileVM[];
   goCats: Handler; goArea: Handler;
 
   hasSaved: boolean;
@@ -143,6 +146,7 @@ export interface ViewModel {
 
   /* item */
   itemCat: string; itemName: string; itemDesc: string; itemBase: string; itemImage: string;
+  itemIcon: string;
   groups: GroupVM[];
   qty: number; notes: string;
   itemNotesTitle: string; itemNotesHint: string; itemNoteMax: number; notesCount: string;
@@ -203,10 +207,10 @@ export interface ViewModel {
 
   /* shell */
   showNav: boolean;
-  tabMenuFg: string; tabMenuW: number; tabMenuBar: string; tabMenuSw: number;
-  tabCartFg: string; tabCartW: number; tabCartBar: string; tabCartSw: number;
-  tabOrdersFg: string; tabOrdersW: number; tabOrdersBar: string; tabOrdersSw: number;
-  tabAccountFg: string; tabAccountW: number; tabAccountBar: string; tabAccountSw: number;
+  tabMenuW: number; tabMenuBar: string; tabMenuSw: number;
+  tabCartW: number; tabCartBar: string; tabCartSw: number;
+  tabOrdersW: number; tabOrdersBar: string; tabOrdersSw: number;
+  tabAccountW: number; tabAccountBar: string; tabAccountSw: number;
 
   goMenu: Handler; goCart: Handler; goCheckout: Handler;
   goOrders: Handler; goAccount: Handler; goAddress: Handler; goSignin: Handler;

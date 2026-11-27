@@ -5,9 +5,14 @@ only to the active City Center Staging environment.
 
 - Supabase: `crtaidddnnybksaupidx`
 - Netlify: `city-center-customer-web-staging`
-- Customer site: `/`
+- Customer home: `/`
+- Full catalog: `/menu`
 - Design administration: `/admin`
 - Build output: `dist`
+
+The menu-style export supplies the visual design, category illustrations and local
+fonts. Menu items, prices, images and pickup/delivery availability come from City
+Center Staging. Admin-published appearance settings still apply.
 
 ## Local verification
 

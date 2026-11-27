@@ -4,17 +4,24 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { chromium } from '@playwright/test';
+import { createRequire } from 'node:module';
 import { loadTS } from './support/load-ts.mjs';
+const require=createRequire(import.meta.url);
+const {chromium}=require(process.env.CC_PLAYWRIGHT_MODULE || '@playwright/test');
 const root=path.resolve(import.meta.dirname,'..'),dist=path.join(root,'dist'),out=path.join(root,'test-results/settings');
 await fs.mkdir(out,{recursive:true});
 const {defaultConfig}=loadTS('src/config/defaultConfig.ts');
 const original=structuredClone(defaultConfig);
 let draft=structuredClone(original),published=structuredClone(original),failPublish=false,uploaded=0;
-const payload=()=>({siteConfig:published,categories:[{id:'qa-category',name_ar:'وجبات الاختبار',name_en:'Test meals'}],
-  items:Array.from({length:12},(_,i)=>({id:'qa-'+i,sku:'QA-'+i,category_id:'qa-category',name_ar:'وجبة '+i,name_en:'Meal '+i,price:5000+i*250,image_url:'/assets/logo-tight.png'})),
-  areas:[{id:'qa-area',name_ar:'منطقة الاختبار',name_en:'Test area',delivery_fee:1000,eta_minutes:30}],services:['delivery'],settings:{default_min_order:0},paymentMethods:['cash']});
-const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml'};
+const payload=()=>({siteConfig:published,categories:[
+  {id:'qa-category',name_ar:'وجبات الاختبار',name_en:'Test meals'},
+  {id:'qa-burger',name_ar:'بركر',name_en:'Burger'},
+], items:[
+  ...Array.from({length:12},(_,i)=>({id:'qa-'+i,sku:'QA-'+i,category_id:'qa-category',name_ar:'وجبة '+i,name_en:'Meal '+i,price:5000+i*250,image_url:'/assets/logo-tight.png'})),
+  {id:'qa-burger-1',sku:'QA-BURGER',category_id:'qa-burger',name_ar:'بركر اختبار',name_en:'QA burger',price:5500},
+],
+  areas:[{id:'qa-area',name_ar:'منطقة الاختبار',name_en:'Test area',delivery_fee:1000,base_eta_minutes:30}],services:['delivery'],settings:{default_min_order:0},paymentMethods:['cash']});
+const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.woff2':'font/woff2'};
 const server=createServer(async(req,res)=>{
  const pathname=decodeURIComponent(new URL(req.url,'http://localhost').pathname),file=path.resolve(dist,'.'+pathname);
  if(!file.startsWith(dist+path.sep)&&file!==dist){res.writeHead(404).end();return;}
@@ -59,9 +66,13 @@ try {
   await cdp.send('Input.synthesizePinchGesture',{x:width/2,y:380,scaleFactor:2,relativeSpeed:800,gestureSourceType:'touch'});
   assert.equal(await page.evaluate(()=>visualViewport.scale),1);
   await cdp.send('Input.synthesizePinchGesture',{x:width/2,y:380,scaleFactor:0.5,relativeSpeed:800,gestureSourceType:'touch'});
-  await page.touchscreen.tap(10,90);await page.touchscreen.tap(10,90);
+  await page.touchscreen.tap(10,3);await page.touchscreen.tap(10,3);
   assert.equal(await page.evaluate(()=>visualViewport.scale),1,'zoom-out and double-tap stay at the default scale');
+  await page.goto(base+'/?lang=ar');
+  await page.locator('.cc-promos').waitFor();
   await page.screenshot({path:path.join(out,'before-scroll-'+width+'.png')});
+  await page.locator('.cc-bottom-nav [data-cc-element="shared.button.010"]').tap();
+  await page.locator('.cc-categories-sticky').waitFor();
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:width/2,y:550}]});
   for(let y=520;y>=220;y-=30){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:width/2,y}]});await new Promise(resolve=>setTimeout(resolve,20));}
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
@@ -74,10 +85,30 @@ try {
   const field=page.locator('[data-cc-element="item.textarea.048"]');await field.fill('اختبار');await field.focus();
   assert.ok(await field.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=16));assert.equal(await page.evaluate(()=>visualViewport.scale),1);
   await page.goto(base+'/account?lang=en');await page.locator('[data-screen-label="Account"]').waitFor();assert.equal(await page.locator('html').getAttribute('dir'),'ltr');
+  if(width===390){
+   await page.locator('.cc-bottom-nav').getByRole('button',{name:'Home',exact:true}).tap();
+   await page.locator('.cc-category-strip').getByRole('button',{name:'Burger',exact:true}).tap();
+   assert.equal(new URL(page.url()).pathname,'/menu');
+   assert.equal(await page.locator('.cc-category-chip[aria-current]').getAttribute('aria-label'),'Burger');
+   const products=page.locator('[data-cc-element="menu.button.041"]');
+   await products.filter({hasText:'QA burger'}).waitFor();
+   assert.equal(await products.count(),1);
+   const illustration=products.locator('img');
+   assert.match(await illustration.getAttribute('src'),/03-burger\.svg$/);
+   await page.getByRole('searchbox').fill('MEAL 11');
+   await products.filter({hasText:'Meal 11'}).waitFor();
+   assert.equal(await products.count(),1,'search spans the live catalog');
+   await page.getByRole('button',{name:'Clear search'}).tap();
+   await products.filter({hasText:'QA burger'}).waitFor();
+  }
   results.push('PASS mobile '+width+': no overflow, pinch locked, scroll, tap, focus >=16px, Arabic/English');await context.close();
  }
  const context=await browser.newContext({viewport:{width:1600,height:1050}});await fixtures(context);
- await context.addInitScript(()=>sessionStorage.setItem('cc.customer.admin.token.v1','isolated-browser-fixture'));
+ await context.addInitScript((fixtureOrigin)=>{
+  if(location.origin===fixtureOrigin && location.pathname==='/admin'){
+   sessionStorage.setItem('cc.customer.admin.token.v1','isolated-browser-fixture');
+  }
+ },base);
  const page=await context.newPage();await page.goto(base+'/admin');
  await page.getByRole('button',{name:'English UI',exact:true}).click();
  await page.getByRole('button',{name:'Publish',exact:true}).waitFor();

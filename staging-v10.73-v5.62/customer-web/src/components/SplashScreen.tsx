@@ -1,28 +1,32 @@
-import React, { useEffect } from 'react';
-import { sx } from '../lib/sx';
+import React from 'react';
 import { useConfig } from '../config/ConfigProvider';
 import { useI18n } from '../i18n';
 
-/**
- * NOT PART OF THE APPROVED DESIGN — disabled by default (sections.splash.enabled = false).
- * Included because the customization schema and the handoff brief call for a splash slot.
- * It uses only approved tokens: accent ground, logo, one kicker line.
- */
-export function SplashScreen({ onDone }: { onDone: () => void }) {
+export function SplashScreen({ retry }: { retry?: () => void }) {
   const { config } = useConfig();
   const { t, locale } = useI18n();
-  useEffect(() => {
-    const id = setTimeout(onDone, 1200);
-    return () => clearTimeout(id);
-  }, [onDone]);
+  const logo = config.assets['brand.logo'];
+  const logoUrl = new URL(logo?.src || config.brand.logo || '/assets/logo-tight.png', window.location.origin);
   return (
-    <div
-      data-screen-label="Splash"
-      dir={locale === 'ar' ? 'rtl' : 'ltr'}
-      style={sx('max-width:430px;margin:0 auto;min-height:100vh;background:var(--color-accent);border-inline:2px solid #201e1d;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px')}
-    >
-      <img src={config.brand.logo} alt={config.brand.name[locale]} style={sx('height:64px;width:auto;background:#fff;padding:10px')} />
-      <div style={sx('font:800 11px var(--font-heading);color:#fff;background:rgba(0,0,0,.18);padding:6px 8px')}>{t['splash.tagline']}</div>
-    </div>
+    <main className="cc-startup" dir={locale === 'ar' ? 'rtl' : 'ltr'}>
+      <section className="cc-startup-card" data-screen-label="Splash">
+        {logo?.enabled !== false && <img src={logoUrl.href} alt={config.brand.name[locale]} />}
+        {retry ? (
+          <>
+            <div role="alert">
+              <h1>{t['common.menuLoadError']}</h1>
+              <p>{t['common.menuLoadHint']}</p>
+            </div>
+            <button type="button" onClick={retry}>{t['common.retryMenu']}</button>
+          </>
+        ) : (
+          <div role="status">
+            <span className="cc-startup-spinner" aria-hidden="true" />
+            <p>{t['common.loadingMenu']}</p>
+            {config.sections.splash?.enabled && <small>{t['splash.tagline']}</small>}
+          </div>
+        )}
+      </section>
+    </main>
   );
 }

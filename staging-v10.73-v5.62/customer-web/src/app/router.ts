@@ -6,6 +6,7 @@ import type { Screen } from './types.routes';
  */
 export const routes: { screen: Screen; path: string }[] = [
   { screen: 'menu', path: '/' },
+  { screen: 'catalog', path: '/menu' },
   { screen: 'cats', path: '/categories' },
   { screen: 'item', path: '/item' },            // /item/:itemKey
   { screen: 'cart', path: '/cart' },

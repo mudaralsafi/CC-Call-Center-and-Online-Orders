@@ -4,16 +4,21 @@ import { useConfig } from '../config/ConfigProvider';
 import { useI18n } from '../i18n';
 import type { AssetRef } from '../config/schema';
 
-/**
- * ImageArea — a configured image slot (hero, category tile, product photo).
- * With no image configured it renders the approved design's hatched placeholder and
- * the slot's recommended size, so an empty slot is obvious in review but never broken.
- * Focal point comes from the config so crops keep the food centred on narrow screens.
- */
-export function ImageArea({ slot, override }: { slot: string; override?: AssetRef }) {
+interface ImageAreaProps {
+  slot: string;
+  override?: AssetRef;
+  fallback?: string;
+  fallbackSlot?: string;
+  lazy?: boolean;
+}
+
+export function ImageArea({ slot, override, fallback, fallbackSlot, lazy }: ImageAreaProps) {
   const { config } = useConfig();
   const { locale } = useI18n();
-  const asset = override || config.assets[slot];
+  const primary = override || config.assets[slot];
+  const secondary = fallbackSlot ? config.assets[fallbackSlot] : undefined;
+  if (primary?.enabled === false) return null;
+  const asset = primary?.src ? primary : secondary;
   if (asset?.enabled === false) return null;
   if (asset && asset.src) {
     return (
@@ -22,14 +27,12 @@ export function ImageArea({ slot, override }: { slot: string; override?: AssetRe
       <img
         src={asset.src}
         alt={asset.alt ? asset.alt[locale] : ''}
+        loading={lazy ? 'lazy' : undefined}
+        decoding="async"
         style={sx('position:absolute;inset:0;width:100%;height:100%;object-fit:' + (asset.fit || 'cover') + ';object-position:' + (asset.focal || 'center'))}
       />
       </picture>
     );
   }
-  return (
-    <div style={sx('position:absolute;inset:0;display:flex;align-items:flex-end;padding:10px;background:repeating-linear-gradient(135deg,#dedbdb 0 7px,#eae9e9 7px 14px)')}>
-      {/* Upload guidance belongs in admin settings, never in the customer flow. */}
-    </div>
-  );
+  return fallback ? <img className="cc-art-fallback" src={fallback} alt="" loading={lazy ? 'lazy' : undefined} decoding="async" /> : null;
 }
