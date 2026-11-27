@@ -77,7 +77,9 @@ export interface CustomerOrder {
   serviceType?: string;
   branch?: string;
   branchId?: string;
-  eta?: number;
+  eta?: number | null;
+  deliveryDelayed?: boolean;
+  stateUpdatedAt?: string | null;
   finalTotal?: number;
   total?: number;
   createdAt?: string;

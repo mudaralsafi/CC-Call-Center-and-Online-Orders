@@ -183,6 +183,47 @@ test('the timeout API requires an Admin, validates settings, and detects stale s
   ]);
 });
 
+test('customer tracking and history hide delayed estimates and share the revised estimate after recovery', async () => {
+  const customerId = 'synthetic-customer';
+  const order = { order_no: '90001', order_id: 'synthetic-order', status: 'waiting',
+    created_at: '2026-11-27T12:00:00Z', updated_at: '2026-11-27T12:03:00Z',
+    snapshot: { eta: 55, branchUnavailabilityReason: 'offline' } };
+  const h = edge('city-center-customer-api', async raw => {
+    const url = new URL(raw), table = url.pathname.split('/').at(-1);
+    if (table === 'cc_orders' || table === 'cc_orders_core') {
+      assert.equal(url.searchParams.get('customer_id'), 'eq.' + customerId);
+      if (table === 'cc_orders') {
+        assert.equal(url.searchParams.get('source_code'), 'eq.customer_web');
+        return Response.json([order]);
+      }
+      return Response.json([{ order_no: order.order_no, status: 'waiting', eta_minutes: 55 }]);
+    }
+    assert.equal(table, 'cc_order_events');
+    assert.equal(url.searchParams.get('order_id'), 'eq.' + order.order_id);
+    return Response.json([]);
+  });
+  const checkReports = async (isDelayed, eta) => {
+    const reports = await vm.runInContext(`Promise.all([trackedOrder('${customerId}','90001'), orderHistory('${customerId}')])`, h);
+    assert.equal(reports[1].length, 1, 'The normalized order overrides the stale legacy history row');
+    for (const reply of [reports[0], reports[1][0]]) {
+      assert.equal(reply.deliveryDelayed, isDelayed);
+      assert.equal(reply.eta, eta);
+      assert.equal(reply.stateUpdatedAt, order.updated_at);
+      assert.equal(Object.hasOwn(reply,'branchUnavailabilityReason'), false);
+      assert.equal(Object.hasOwn(reply,'branchResponseTimedOutAt'), false);
+    }
+  };
+  await checkReports(true, null);
+  order.snapshot = { eta: 55, branchResponseTimedOutAt: order.updated_at };
+  await checkReports(true, null);
+  order.updated_at = '2026-11-27T12:05:00Z';
+  order.snapshot = { eta: 64 };
+  await checkReports(false, 64);
+  order.status = 'accepted';
+  order.snapshot.branchUnavailabilityReason = 'offline';
+  await checkReports(false, 64);
+});
+
 test('visible late commit is returned even with timestamp before cursor',async()=>{
  let fingerprint='before',snapshots=0;
  const h=edge('city-center-live-api',async url=>{

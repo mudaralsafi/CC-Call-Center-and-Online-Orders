@@ -308,7 +308,7 @@ async function createOrder(customer: any, body: any, uid: string) {
       source: order.source || "customer_web",
       serviceType,
       branch: order.branch || "",
-      eta: Number(order.eta || 0),
+      ...deliveryTracking(order.status || "waiting", order, order.stateUpdatedAt ?? order.createdAt),
       finalTotal: num(order.finalTotal),
       createdAt: order.createdAt || new Date().toISOString(),
       scheduledAt,
@@ -316,6 +316,17 @@ async function createOrder(customer: any, body: any, uid: string) {
       discount: num(order.discount),
       provider: order.deliveryProvider || "",
     },
+  };
+}
+
+function deliveryTracking(status: unknown, snapshot: Record<string, unknown>, updatedAt: unknown) {
+  const deliveryDelayed = status === "waiting" &&
+    Boolean(snapshot.branchUnavailabilityReason || snapshot.branchResponseTimedOutAt);
+  const eta = snapshot.eta == null ? null : Number(snapshot.eta);
+  return {
+    deliveryDelayed,
+    eta: deliveryDelayed || eta === null || !Number.isFinite(eta) || eta <= 0 ? null : eta,
+    stateUpdatedAt: typeof updatedAt === "string" ? updatedAt : null,
   };
 }
 
@@ -339,7 +350,7 @@ async function orderHistory(customerId: string) {
       total: num(snapshot.finalTotal),
       deliveryFee: num(snapshot.deliveryFee),
       discount: num(snapshot.discount),
-      eta: snapshot.eta == null ? null : Number(snapshot.eta),
+      ...deliveryTracking(row.status, snapshot, row.updated_at),
       promoCode: snapshot.promoCode || "",
     };
   });
@@ -387,7 +398,7 @@ async function trackedOrder(customerId: string, orderNoRaw: unknown) {
       dispatchedAt: snapshot.dispatchedAt || null,
       deliveredAt: snapshot.deliveredAt || null,
       cancelledAt: snapshot.cancelledAt || null,
-      eta: snapshot.eta == null ? null : Number(snapshot.eta),
+      ...deliveryTracking(current.status, snapshot, current.updated_at),
       subtotal: num(snapshot.subtotal),
       deliveryFee: num(snapshot.deliveryFee),
       discount: num(snapshot.discount),

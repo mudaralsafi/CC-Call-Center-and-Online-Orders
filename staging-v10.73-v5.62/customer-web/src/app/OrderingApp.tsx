@@ -71,7 +71,18 @@ interface Props {
 }
 
 type Text = L10n | string;
-interface HistoryOrder { no: string; when: Text; total: number; lines: Text[]; status?: string; eta?: number }
+interface OrderTracking {
+  no: string; status?: string; eta?: number | null; deliveryDelayed?: boolean; stateUpdatedAt?: string | null;
+}
+interface HistoryOrder extends OrderTracking { when: Text; total: number; lines: Text[] }
+
+function trackingDetails(order: CustomerOrder, previousEta?: number | null): OrderTracking {
+  const deliveryDelayed = orderStatus(order.status) === 'waiting' && order.deliveryDelayed === true;
+  let eta = previousEta;
+  if (deliveryDelayed || order.eta === null) eta = null;
+  else if (typeof order.eta === 'number' && Number.isFinite(order.eta) && order.eta > 0) eta = order.eta;
+  return { no: String(order.orderNo), status: order.status, eta, deliveryDelayed, stateUpdatedAt: order.stateUpdatedAt };
+}
 
 interface State {
   screen: Screen;
@@ -382,6 +393,10 @@ export class OrderingApp extends React.Component<Props, State> {
       return;
     }
     const routeState = window.history.state;
+    if (screen === 'confirm' && userId === this.scope) {
+      const tracking = this.confirmationReference();
+      if (tracking) this.rememberConfirmationTracking(tracking);
+    }
     this.setState(state => ({
       screen, itemKey: itemKey ?? state.itemKey, addressPickerOpen: false,
       lastOrder: screen === 'confirm'
@@ -478,20 +493,30 @@ export class OrderingApp extends React.Component<Props, State> {
   private async fetchOrderHistory(): Promise<HistoryOrder[]> {
     const { orders } = await customerRequest<{ orders: CustomerOrder[] }>('orders');
     return (orders || []).map(order => ({
-      no: String(order.orderNo),
+      ...trackingDetails(order),
       when: order.createdAt ? new Date(order.createdAt).toLocaleString(this.props.locale === 'ar' ? 'ar-IQ' : 'en-IQ', { numberingSystem: 'latn' }) : '',
       total: Number(order.finalTotal ?? order.total ?? 0),
-      status: String(order.status || ''),
-      eta: typeof order.eta === 'number' && Number.isFinite(order.eta) && order.eta > 0 ? order.eta : undefined,
       lines: [String(order.branch || '')].filter(Boolean),
     }));
   }
 
-  private confirmationReference(): { no: string; status?: string; eta?: number } | null {
+  private confirmationReference(): OrderTracking | null {
     const entry = window.history.state;
     if (entry?.scope && entry.scope !== this.scope) return null;
-    if (entry?.orderTracking?.scope === this.scope && entry.orderTracking.no) return entry.orderTracking;
-    return entry?.scope === this.scope && entry.order?.no ? entry.order : null;
+    const saved: OrderTracking | null = entry?.orderTracking?.scope === this.scope && entry.orderTracking.no
+      ? entry.orderTracking : entry?.scope === this.scope && entry.order?.no ? entry.order : null;
+    if (!saved) return null;
+    const historyOrder = this.state.history.find(order => order.no === saved.no);
+    if (historyOrder && Date.parse(historyOrder.stateUpdatedAt ?? '') > (Date.parse(saved.stateUpdatedAt ?? '') || 0)) {
+      return historyOrder;
+    }
+    return saved;
+  }
+
+  private rememberConfirmationTracking({ no, status, eta, deliveryDelayed, stateUpdatedAt }: OrderTracking) {
+    window.history.replaceState({
+      ...window.history.state, orderTracking: { scope: this.scope, no, status, eta, deliveryDelayed, stateUpdatedAt },
+    }, '');
   }
 
   private trackingTarget(): string | null {
@@ -529,22 +554,17 @@ export class OrderingApp extends React.Component<Props, State> {
         if (String(order?.orderNo) !== target) throw new Error('Tracking response did not match the order');
         poll = activeOrder(orderStatus(order.status));
         if (isCurrent()) {
-          const eta = typeof order.eta === 'number' && Number.isFinite(order.eta) && order.eta > 0
-            ? order.eta : this.confirmationReference()?.eta;
-          window.history.replaceState({
-            ...window.history.state, orderTracking: { scope, no: target, status: order.status, eta },
-          }, '');
+          const tracking = trackingDetails(order, this.confirmationReference()?.eta);
+          this.rememberConfirmationTracking(tracking);
           this.setState(state => {
             const previous = state.lastOrder?.no === target ? state.lastOrder : null;
             return {
               trackingInterrupted: false,
               lastOrder: {
                 ...previous,
-                no: target,
+                ...tracking,
                 when: previous?.when ?? this.t['orders.today'],
                 total: Number(order.finalTotal ?? order.total ?? previous?.total ?? 0),
-                status: String(order.status || ''),
-                eta: eta ?? previous?.eta,
                 lines: previous?.lines ?? (order.items ?? []).flatMap(item => {
                   const label = item.name || item.name_snapshot || item.sku;
                   const quantity = Number(item.qty ?? item.quantity);
@@ -887,11 +907,9 @@ export class OrderingApp extends React.Component<Props, State> {
       if (!body.order?.orderNo) throw new Error('Order confirmation was incomplete. Please retry.');
       if (!pending.response) await window.CustomerSubmission.confirm(scope, pending.payload.clientRequestId, body);
       const created = body.order;
-      const eta = Number(created.eta);
       const order: HistoryOrder = {
-        no: String(created.orderNo), when: this.t['orders.today'],
+        ...trackingDetails(created), when: this.t['orders.today'],
         total: Number(created.finalTotal || 0), status: String(created.status || 'waiting'),
-        eta: Number.isFinite(eta) && eta > 0 ? eta : undefined,
         lines: (pending.draft?.cart || this.state.cart).map(l => (l.qty > 1 ? l.qty + '× ' : '') + l.name),
       };
       // Persist the empty cart before removing the confirmed recovery record.
@@ -906,9 +924,7 @@ export class OrderingApp extends React.Component<Props, State> {
       this.push('confirm');
       window.history.replaceState({ screen: 'confirm', scope, order }, '', pathFor('confirm'));
       window.scrollTo(0, 0);
-      window.history.replaceState({
-        ...window.history.state, orderTracking: { scope, no: order.no, status: order.status, eta: order.eta },
-      }, '');
+      this.rememberConfirmationTracking(order);
       void this.refreshTracking();
     } catch (cause) {
       // Only definite validation rejection permits a new request. Network
@@ -1021,6 +1037,9 @@ export class OrderingApp extends React.Component<Props, State> {
     const confirmationNo = confirmationReference?.no ?? null;
     const confirmation = s.lastOrder?.no === confirmationNo ? s.lastOrder : null;
     const confirmationStatus = orderStatus(confirmationReference?.status ?? confirmation?.status);
+    const confirmationDelayed = confirmationStatus === 'waiting' && confirmationReference?.deliveryDelayed === true;
+    const trackedEta = confirmationReference?.eta;
+    const confirmationEta = trackedEta === undefined ? confirmation?.eta ?? null : trackedEta;
     const A = this.area;
     const addressAreaIdx = s.addressAreaIdx ?? s.areaIdx;
     const cashOnly = !this.flag('cardPayment', false);
@@ -1386,7 +1405,8 @@ export class OrderingApp extends React.Component<Props, State> {
       /* confirmation */
       orderNo: confirmationNo || '',
       orderTotal: s.lastOrder ? money(s.lastOrder.total) : '0',
-      orderEta: confirmationReference?.eta ?? confirmation?.eta ?? null,
+      orderDelayed: confirmationDelayed,
+      orderEta: confirmationDelayed ? null : confirmationEta,
       orderLines: s.lastOrder ? s.lastOrder.lines.map((l) => this.nm(l)) : [],
       orderStage: orderProgress.findIndex(status => status === confirmationStatus),
       orderStatusLabel: t['tracking.' + confirmationStatus],
@@ -1422,11 +1442,13 @@ export class OrderingApp extends React.Component<Props, State> {
       /* orders + account */
       history: s.history.map((o): HistoryRowVM => {
         const status = orderStatus(o.status);
+        const delayed = status === 'waiting' && o.deliveryDelayed === true;
         return {
           no: o.no, when: this.nm(o.when), total: money(o.total),
           summary: o.lines.map((l) => this.nm(l)).join(' · '),
-          status: t['tracking.' + status], needsSupport: status === 'failed' || status === 'cancelled',
-          eta: activeOrder(status) ? o.eta : undefined,
+          status: delayed ? t['tracking.delayed'] : t['tracking.' + status],
+          needsSupport: status === 'failed' || status === 'cancelled',
+          eta: !delayed && activeOrder(status) ? o.eta ?? undefined : undefined,
           reorder: () => { void this.reorder(o.no); },
         };
       }),

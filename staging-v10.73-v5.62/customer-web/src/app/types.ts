@@ -204,7 +204,7 @@ export interface ViewModel {
   placeOrder: Handler;
 
   /* confirmation */
-  orderNo: string; orderTotal: string; orderEta: number | null; orderLines: string[]; orderStage: number;
+  orderNo: string; orderTotal: string; orderEta: number | null; orderLines: string[]; orderStage: number; orderDelayed: boolean;
 
   /* address */
   addrBack: Handler; saveAddress: Handler; addressSaveLabel: string; canSaveAddress: boolean;

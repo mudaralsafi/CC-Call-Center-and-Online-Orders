@@ -9,6 +9,8 @@ export default {
   'confirm.preparing': 'نحضّر طلبك',
   'confirm.onTheWay': 'بالطريق إلك',
   'tracking.waiting': 'بانتظار قبول الفرع',
+  'tracking.delayedTitle': 'الطلب متأخر',
+  'tracking.delayed': 'تأخر طلبك. سنحدّث وقت التوصيل المتوقع بمجرد توفره.',
   'tracking.accepted': 'قيد التحضير',
   'tracking.dispatched': 'خرج للتوصيل',
   'tracking.delivered': 'تم التوصيل',
