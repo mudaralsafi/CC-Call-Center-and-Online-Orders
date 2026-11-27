@@ -1037,14 +1037,14 @@ export class OrderingApp extends React.Component<Props, State> {
     const confirmationNo = confirmationReference?.no ?? null;
     const confirmation = s.lastOrder?.no === confirmationNo ? s.lastOrder : null;
     const confirmationStatus = orderStatus(confirmationReference?.status ?? confirmation?.status);
-    const confirmationDelayed = confirmationStatus === 'waiting' && confirmationReference?.deliveryDelayed === true;
-    const trackedEta = confirmationReference?.eta;
-    const confirmationEta = trackedEta === undefined ? confirmation?.eta ?? null : trackedEta;
     const A = this.area;
     const addressAreaIdx = s.addressAreaIdx ?? s.areaIdx;
     const cashOnly = !this.flag('cardPayment', false);
     const items = this.ITEMS;
     const categories = this.CATS;
+    const confirmationDelayed = confirmationStatus === 'waiting' && confirmationReference?.deliveryDelayed === true;
+    const trackedEta = confirmationReference?.eta;
+    const confirmationEta = trackedEta === undefined ? confirmation?.eta ?? null : trackedEta;
     const isLanding = s.screen === 'menu';
     const activeCategory = categories[s.cat];
     const categoryByKey = new Map(categories.map((category) => [category.key, category]));
