@@ -584,7 +584,10 @@ test('the server safely handles offline, closed and busy branches for orders sti
       'closed',(select jsonb_build_array(saved->>'branch',saved#>>'{rerouteHistory,-1,reasonId}') from closed_result),
       'blocked',(select jsonb_build_array(saved->>'status',saved->>'branch',saved->>'branchUnavailabilityReason') from blocked_result),
       'blocked_events',(select count(*) from cc_order_events where event_type='branch_unavailability' and order_id=${id('blocked')}),
-      'recovered',jsonb_build_array(${projection('blocked')}->>'branch',${projection('blocked')} ? 'branchUnavailabilityReason'),
+      'recovered',(select jsonb_build_array(latest->>'branch',latest ? 'branchUnavailabilityReason',
+        (latest->>'deliveryEstimateStartedAt')::timestamptz > (saved->>'branchReceivedAt')::timestamptz,
+        (latest->'createdAt',latest->'branchReceivedAt') is not distinct from (saved->'createdAt',saved->'branchReceivedAt'))
+        from blocked cross join lateral (select public.cc_order_projection_one_v1(saved->>'id') latest) projection),
       'private',not has_function_privilege('service_role','private.cc_reassign_unavailable_online_orders()','execute'));
   `);
   assert.deepEqual(result, {
@@ -593,7 +596,7 @@ test('the server safely handles offline, closed and busy branches for orders sti
     receipt: [0,1,'Jadriya Mall'], at_capacity: 'Harithiya',
     busy: ['Naseem','marked-busy'], closed: ['Naseem','closed'],
     blocked: ['waiting','Harithiya','area-closed'], blocked_events: 1,
-    recovered: ['Harithiya',false], private: true,
+    recovered: ['Harithiya',false,true,true], private: true,
   });
 });
 

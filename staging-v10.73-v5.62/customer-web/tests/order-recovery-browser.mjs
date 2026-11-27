@@ -168,8 +168,9 @@ try {
   tracked.deliveryDelayed=false;
   tracked.eta=64;
   tracked.stateUpdatedAt=new Date(Date.now()+2000).toISOString();
+  tracked.expectedAt=new Date(await page.evaluate(()=>Date.now())+62*60_000-10_000).toISOString();
   await page.evaluate(()=>window.dispatchEvent(new Event('online')));
-  await el('confirmation.div.008').filter({hasText:'64'}).waitFor();
+  await el('confirmation.div.008').filter({hasText:'62'}).waitFor();
   assert.equal(await currentStatus.textContent(),'Waiting for branch acceptance');
   assert.equal(orders.size,1,'A branch reassignment updates the original confirmation');
   tracked.status='accepted';
@@ -197,9 +198,10 @@ try {
   await page.getByText('Could not refresh the order status. Showing the last available update.').waitFor();
   trackingOffline=false;
   tracked.status='accepted';
+  tracked.expectedAt=new Date(await page.evaluate(()=>Date.now())+42*60_000-10_000).toISOString();
   await el('confirmation.button.020').click();
   await el('orders.div.009').getByRole('status').filter({hasText:'Preparing your order'}).waitFor();
-  await el('orders.div.005').getByText(/Expected arrival · 64 min/).waitFor();
+  await el('orders.div.005').getByText(/Expected arrival · 42 min/).waitFor();
   tracked.status='cancelled';
   await page.clock.fastForward(16_000);
   await el('orders.div.009').getByRole('status').filter({hasText:'Order cancelled'}).waitFor();

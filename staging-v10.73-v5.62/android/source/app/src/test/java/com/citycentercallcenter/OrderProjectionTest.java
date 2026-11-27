@@ -6,6 +6,22 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public final class OrderProjectionTest {
+    @Test public void receiptUsesAssignmentOrRecoveryTimeAndKeepsTheScheduledTime() throws Exception {
+        JSONObject order = new JSONObject().put("createdAt", "2026-11-27T12:00:00Z").put("eta", 40);
+        assertEquals(OrderModel.parseMs("2026-11-27T12:40:00Z"), new OrderModel(order).expectedDeliveryMs(0));
+        order.put("branchReceivedAt", "2026-11-27T12:15:00Z");
+        assertEquals(OrderModel.parseMs("2026-11-27T12:55:00Z"), new OrderModel(order).expectedDeliveryMs(0));
+        order.put("deliveryEstimateStartedAt", "2026-11-27T12:25:00Z");
+        assertEquals(OrderModel.parseMs("2026-11-27T13:05:00Z"), new OrderModel(order).expectedDeliveryMs(0));
+        assertEquals(OrderModel.parseMs("2026-11-27T12:15:00Z"), new OrderModel(order).receivedMs());
+        order.put("branchReceivedAt", "2026-11-27T12:30:00Z");
+        assertEquals(OrderModel.parseMs("2026-11-27T13:10:00Z"), new OrderModel(order).expectedDeliveryMs(0));
+        order.put("deliveryWhen", "later").put("scheduledAt", "2026-11-27T17:00:00+03:00");
+        assertEquals(OrderModel.parseMs("2026-11-27T14:00:00Z"), new OrderModel(order).expectedDeliveryMs(0));
+        order.put("scheduledAt", "2026-11-27T17:00");
+        assertEquals(OrderModel.parseMs("2026-11-27T14:00:00Z"), new OrderModel(order).expectedDeliveryMs(0));
+    }
+
     @Test public void repeatableModifiersShowExactPortionsAndLegacyOptionsStillRender() throws Exception {
         OrderModel.Modifier salad = new OrderModel.Modifier(new JSONObject()
             .put("name", "سلطة لهانة").put("price", 250).put("quantity", 3).put("repeatable", true));

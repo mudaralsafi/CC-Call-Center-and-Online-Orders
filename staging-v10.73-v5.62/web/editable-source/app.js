@@ -1004,7 +1004,23 @@ function orderHistoryTime(o,prefix){const h=(o?.statusHistory||[]).slice().rever
 function orderDeliveredTime(o){return o?.deliveredAt||orderHistoryTime(o,'delivered')}
 function orderFailedTime(o){return o?.failedAt||orderHistoryTime(o,'failed')}
 function orderCancelledTime(o){return o?.cancelledAt||orderHistoryTime(o,'cancelled')}
-function orderPromiseDueAt(o){if(o?.deliveryWhen==='later'&&o?.scheduledAt){const t=new Date(o.scheduledAt).getTime();if(Number.isFinite(t))return t}const start=new Date(o?.createdAt).getTime(),eta=Math.max(0,Number(o?.eta||45))*60000;return Number.isFinite(start)?start+eta:Date.now()}
+function bookedDeliveryTime(value){
+ const booking=String(value??'').trim();
+ // Older order forms saved datetime-local values in Baghdad time.
+ const local=/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(booking);
+ return Date.parse(local?booking.replace(' ','T')+'+03:00':booking);
+}
+function orderPromiseDueAt(o){
+ const scheduled=o?.deliveryWhen==='later';
+ const booked=scheduled?bookedDeliveryTime(o.scheduledAt):NaN;
+ if(Number.isFinite(booked))return booked;
+ const anchors=[o?.createdAt];
+ if(!scheduled)anchors.push(o?.branchReceivedAt,o?.deliveryEstimateStartedAt);
+ const start=Math.max(...anchors.map(value=>Date.parse(value)).filter(Number.isFinite));
+ if(!Number.isFinite(start))return Date.now();
+ const eta=Number(o?.eta??45);
+ return start+Math.max(0,Number.isFinite(eta)?Math.trunc(eta):45)*60000;
+}
 function formatCompactDuration(ms){let s=Math.max(0,Math.round(ms/1000)),h=Math.floor(s/3600);s%=3600;const m=Math.floor(s/60);if(dashboardIsArabic())return h?`${h} س ${m} د`:`${m} دقيقة`;if(h)return `${h}h ${m}m`;return `${m} min`}
 function formatClockDuration(ms){let s=Math.max(0,Math.floor(ms/1000)),h=Math.floor(s/3600);s%=3600;const m=Math.floor(s/60),sec=s%60;return h?`${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`:`${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`}
 function orderTimingInfo(o,now=Date.now()){const status=String(o?.status||'waiting').toLowerCase(),created=new Date(o?.createdAt).getTime(),ar=dashboardIsArabic();if(status==='delivered'){const end=new Date(orderDeliveredTime(o)).getTime();return{kind:'delivered',text:Number.isFinite(created)&&Number.isFinite(end)?`${ar?'تم خلال':'Delivered in'} ${formatCompactDuration(end-created)}`:(ar?'تم التوصيل':'Delivered')}}if(status==='failed'){const end=new Date(orderFailedTime(o)).getTime();return{kind:'failed',text:Number.isFinite(created)&&Number.isFinite(end)?`${ar?'تعذر بعد':'Failed after'} ${formatCompactDuration(end-created)}`:(ar?'تعذر التوصيل':'Failed delivery')}}if(status==='cancelled'){const end=new Date(orderCancelledTime(o)).getTime();return{kind:'cancelled',text:Number.isFinite(created)&&Number.isFinite(end)?`${ar?'ألغي بعد':'Cancelled after'} ${formatCompactDuration(end-created)}`:(ar?'ملغى':'Cancelled')}}const diff=orderPromiseDueAt(o)-now;return diff>=0?{kind:'remaining',text:ar?`متبقي ${formatClockDuration(diff)}`:`${formatClockDuration(diff)} remaining`}:{kind:'overdue',text:ar?`متأخر ${formatClockDuration(-diff)}`:`Overdue ${formatClockDuration(-diff)}`}}
@@ -2232,7 +2248,7 @@ async function reviseOrder(id){
  audit(o.status==='waiting'?'Waiting-order note updated':'Accepted-order note sent',note,updated.orderNo);
  $('actionModal').classList.add('hidden');renderLiveOrders();renderDashboard();renderBranch();
 }
-function orderDueNow(o,now=Date.now()){return o.deliveryWhen!=='later'||new Date(o.scheduledAt).getTime()-now<=Math.max(15,Number(o.eta||45))*60000;}
+function orderDueNow(o,now=Date.now()){return o.deliveryWhen!=='later'||bookedDeliveryTime(o.scheduledAt)-now<=Math.max(15,Number(o.eta||45))*60000;}
 function orderHistoryHasPrefix(o,prefix){return(o?.statusHistory||[]).some(h=>String(h?.status||'').toLowerCase().startsWith(String(prefix||'').toLowerCase()))}
 function pendingOrderNote(o){const id=String(o?.noteNotice?.id||o?.noteNotice?.at||'').trim();return id&&!orderHistoryHasPrefix(o,'note acknowledged:'+id)}
 function pendingCancellationNotice(o){return o?.status==='cancelled'&&o?.cancelNoticeAt&&!orderHistoryHasPrefix(o,'cancellation notification acknowledged')}

@@ -319,21 +319,50 @@ async function createOrder(customer: any, body: any, uid: string) {
   };
 }
 
-function deliveryTracking(status: unknown, snapshot: Record<string, unknown>, updatedAt: unknown) {
+function expectedDeliveryAt(snapshot: Record<string, unknown>, eta: number | null, fallbackCreatedAt: unknown) {
+  const parseTime = (value: unknown) => typeof value === "string" ? Date.parse(value) : NaN;
+  const scheduled = snapshot.deliveryWhen === "later";
+  const booking = typeof snapshot.scheduledAt === "string" ? snapshot.scheduledAt.trim() : "";
+  const localBooking = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(booking);
+  const booked = scheduled ? parseTime(localBooking ? booking.replace(" ", "T") + "+03:00" : booking) : NaN;
+  if (Number.isFinite(booked)) return new Date(booked).toISOString();
+  if (eta === null) return null;
+
+  const created = parseTime(snapshot.createdAt);
+  const anchors = [Number.isFinite(created) ? created : parseTime(fallbackCreatedAt)];
+  if (!scheduled) anchors.push(parseTime(snapshot.branchReceivedAt), parseTime(snapshot.deliveryEstimateStartedAt));
+  const start = Math.max(...anchors.filter(Number.isFinite));
+  const expected = new Date(start + eta * 60_000);
+  return Number.isFinite(expected.getTime()) ? expected.toISOString() : null;
+}
+
+function deliveryTracking(status: unknown, snapshot: Record<string, unknown>, updatedAt: unknown, createdAt?: unknown) {
   const deliveryDelayed = status === "waiting" &&
     Boolean(snapshot.branchUnavailabilityReason || snapshot.branchResponseTimedOutAt);
-  const eta = snapshot.eta == null ? null : Number(snapshot.eta);
+  const rawEta = snapshot.eta == null ? NaN : Number(snapshot.eta);
+  const eta = Number.isFinite(rawEta) ? Math.max(0, Math.trunc(rawEta)) : null;
   return {
     deliveryDelayed,
-    eta: deliveryDelayed || eta === null || !Number.isFinite(eta) || eta <= 0 ? null : eta,
+    eta: deliveryDelayed ? null : eta,
+    expectedAt: deliveryDelayed ? null : expectedDeliveryAt(snapshot, eta, createdAt),
     stateUpdatedAt: typeof updatedAt === "string" ? updatedAt : null,
   };
+}
+
+function legacyDeliveryTracking(row: any, snapshot: Record<string, unknown> = row.legacy_payload || {}, status = row.status, updatedAt = row.updated_at) {
+  return deliveryTracking(status, {
+    ...snapshot,
+    eta: snapshot.eta ?? row.eta_minutes,
+    deliveryWhen: snapshot.deliveryWhen ?? row.delivery_when,
+    scheduledAt: snapshot.scheduledAt ?? row.scheduled_at,
+    branchReceivedAt: snapshot.branchReceivedAt ?? row.branch_received_at,
+  }, updatedAt, row.created_at);
 }
 
 async function orderHistory(customerId: string) {
   const [channelRows, legacyRows] = await Promise.all([
     readRows(`cc_orders?select=order_id,order_no,status,snapshot,created_at,updated_at&customer_id=eq.${encodeURIComponent(customerId)}&source_code=eq.customer_web&order=created_at.desc&limit=50`),
-    readRows(`cc_orders_core?select=id,order_no,status,source_code,created_at,accepted_at,dispatched_at,delivered_at,cancelled_at,final_total,delivery_fee,discount,eta_minutes,legacy_payload&customer_id=eq.${encodeURIComponent(customerId)}&order=created_at.desc&limit=50`),
+    readRows(`cc_orders_core?select=id,order_no,status,source_code,created_at,updated_at,delivery_when,scheduled_at,branch_received_at,accepted_at,dispatched_at,delivered_at,cancelled_at,final_total,delivery_fee,discount,eta_minutes,legacy_payload&customer_id=eq.${encodeURIComponent(customerId)}&order=created_at.desc&limit=50`),
   ]);
   const normalized = channelRows.map((row: any) => {
     const snapshot = row.snapshot || {};
@@ -350,7 +379,7 @@ async function orderHistory(customerId: string) {
       total: num(snapshot.finalTotal),
       deliveryFee: num(snapshot.deliveryFee),
       discount: num(snapshot.discount),
-      ...deliveryTracking(row.status, snapshot, row.updated_at),
+      ...deliveryTracking(row.status, snapshot, row.updated_at, row.created_at),
       promoCode: snapshot.promoCode || "",
     };
   });
@@ -368,7 +397,7 @@ async function orderHistory(customerId: string) {
     total: num(row.final_total),
     deliveryFee: num(row.delivery_fee),
     discount: num(row.discount),
-    eta: row.eta_minutes == null ? null : Number(row.eta_minutes),
+    ...legacyDeliveryTracking(row),
     promoCode: row.legacy_payload?.promoCode || "",
   }));
   return [...normalized, ...legacy]
@@ -398,7 +427,7 @@ async function trackedOrder(customerId: string, orderNoRaw: unknown) {
       dispatchedAt: snapshot.dispatchedAt || null,
       deliveredAt: snapshot.deliveredAt || null,
       cancelledAt: snapshot.cancelledAt || null,
-      ...deliveryTracking(current.status, snapshot, current.updated_at),
+      ...deliveryTracking(current.status, snapshot, current.updated_at, current.created_at),
       subtotal: num(snapshot.subtotal),
       deliveryFee: num(snapshot.deliveryFee),
       discount: num(snapshot.discount),
@@ -438,7 +467,7 @@ async function trackedOrder(customerId: string, orderNoRaw: unknown) {
     dispatchedAt: snapshot.dispatchedAt || o.dispatched_at,
     deliveredAt: snapshot.deliveredAt || o.delivered_at,
     cancelledAt: snapshot.cancelledAt || o.cancelled_at,
-    eta: snapshot.eta == null ? (o.eta_minutes == null ? null : Number(o.eta_minutes)) : Number(snapshot.eta),
+    ...legacyDeliveryTracking(o, snapshot, current.status ?? o.status, current.updated_at ?? o.updated_at),
     subtotal: num(snapshot.subtotal ?? o.subtotal),
     deliveryFee: num(snapshot.deliveryFee ?? o.delivery_fee),
     discount: num(snapshot.discount ?? o.discount),

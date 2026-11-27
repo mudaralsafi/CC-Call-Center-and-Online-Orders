@@ -85,7 +85,7 @@ final class ReceiptRenderer {
         printPaymentBadge(d, o.payment);
         d.feed(1);
 
-        long expectedMs = expectedTimeMs(o);
+        long expectedMs = o.expectedDeliveryMs(System.currentTimeMillis());
         d.text("الوقت المتوقع", 26.5f, false, ReceiptDocument.ALIGN_CENTER);
         d.text(formatTime(expectedMs), 37f, true, ReceiptDocument.ALIGN_CENTER);
         d.text(totalQty(o) + " عناصر", 19f, true, ReceiptDocument.ALIGN_CENTER);
@@ -182,16 +182,6 @@ final class ReceiptRenderer {
         int n = 0;
         for (OrderModel.OrderItem i : o.items) n += Math.max(1, i.qty);
         return n;
-    }
-
-    private static long expectedTimeMs(OrderModel o) {
-        if ("later".equalsIgnoreCase(o.deliveryWhen)) {
-            long scheduled = OrderModel.parseMs(o.scheduledAt);
-            if (scheduled > 0) return scheduled;
-        }
-        long created = o.createdMs();
-        if (created <= 0) created = System.currentTimeMillis();
-        return created + Math.max(0, o.eta) * 60_000L;
     }
 
     private String formattedAddress(OrderModel o) {

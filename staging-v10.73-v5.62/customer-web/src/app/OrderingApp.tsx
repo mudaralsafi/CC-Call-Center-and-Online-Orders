@@ -6,7 +6,7 @@ import { money, fill, formatIraqiPhone } from '../lib/format';
 import { pathFor, parsePath } from './router';
 import { categoryIllustration } from './categoryIllustration';
 import { groupCatalogProducts, type CatalogProduct } from './catalogProducts';
-import { activeOrder, orderProgress, orderStatus } from './orderStatus';
+import { activeOrder, orderProgress, orderStatus, remainingDeliveryMinutes } from './orderStatus';
 import type { Screen } from './types.routes';
 import type {
   AddressLabelVM, AreaRowVM, CartLineVM, CategoryStripVM, Dir, GroupVM,
@@ -72,7 +72,8 @@ interface Props {
 
 type Text = L10n | string;
 interface OrderTracking {
-  no: string; status?: string; eta?: number | null; deliveryDelayed?: boolean; stateUpdatedAt?: string | null;
+  no: string; status?: string; eta?: number | null; expectedAt?: string | null;
+  deliveryDelayed?: boolean; stateUpdatedAt?: string | null;
 }
 interface HistoryOrder extends OrderTracking { when: Text; total: number; lines: Text[] }
 
@@ -80,8 +81,9 @@ function trackingDetails(order: CustomerOrder, previousEta?: number | null): Ord
   const deliveryDelayed = orderStatus(order.status) === 'waiting' && order.deliveryDelayed === true;
   let eta = previousEta;
   if (deliveryDelayed || order.eta === null) eta = null;
-  else if (typeof order.eta === 'number' && Number.isFinite(order.eta) && order.eta > 0) eta = order.eta;
-  return { no: String(order.orderNo), status: order.status, eta, deliveryDelayed, stateUpdatedAt: order.stateUpdatedAt };
+  else if (typeof order.eta === 'number' && Number.isFinite(order.eta) && order.eta >= 0) eta = order.eta;
+  return { no: String(order.orderNo), status: order.status, eta, expectedAt: deliveryDelayed ? null : order.expectedAt,
+    deliveryDelayed, stateUpdatedAt: order.stateUpdatedAt };
 }
 
 interface State {
@@ -513,9 +515,9 @@ export class OrderingApp extends React.Component<Props, State> {
     return saved;
   }
 
-  private rememberConfirmationTracking({ no, status, eta, deliveryDelayed, stateUpdatedAt }: OrderTracking) {
+  private rememberConfirmationTracking({ no, status, eta, expectedAt, deliveryDelayed, stateUpdatedAt }: OrderTracking) {
     window.history.replaceState({
-      ...window.history.state, orderTracking: { scope: this.scope, no, status, eta, deliveryDelayed, stateUpdatedAt },
+      ...window.history.state, orderTracking: { scope: this.scope, no, status, eta, expectedAt, deliveryDelayed, stateUpdatedAt },
     }, '');
   }
 
@@ -1045,6 +1047,9 @@ export class OrderingApp extends React.Component<Props, State> {
     const confirmationDelayed = confirmationStatus === 'waiting' && confirmationReference?.deliveryDelayed === true;
     const trackedEta = confirmationReference?.eta;
     const confirmationEta = trackedEta === undefined ? confirmation?.eta ?? null : trackedEta;
+    const now = Date.now();
+    const remainingEta = activeOrder(confirmationStatus)
+      ? remainingDeliveryMinutes(confirmationEta, confirmationReference?.expectedAt, now) : confirmationEta;
     const isLanding = s.screen === 'menu';
     const activeCategory = categories[s.cat];
     const categoryByKey = new Map(categories.map((category) => [category.key, category]));
@@ -1406,7 +1411,7 @@ export class OrderingApp extends React.Component<Props, State> {
       orderNo: confirmationNo || '',
       orderTotal: s.lastOrder ? money(s.lastOrder.total) : '0',
       orderDelayed: confirmationDelayed,
-      orderEta: confirmationDelayed ? null : confirmationEta,
+      orderEta: confirmationDelayed ? null : remainingEta,
       orderLines: s.lastOrder ? s.lastOrder.lines.map((l) => this.nm(l)) : [],
       orderStage: orderProgress.findIndex(status => status === confirmationStatus),
       orderStatusLabel: t['tracking.' + confirmationStatus],
@@ -1448,7 +1453,7 @@ export class OrderingApp extends React.Component<Props, State> {
           summary: o.lines.map((l) => this.nm(l)).join(' · '),
           status: delayed ? t['tracking.delayed'] : t['tracking.' + status],
           needsSupport: status === 'failed' || status === 'cancelled',
-          eta: !delayed && activeOrder(status) ? o.eta ?? undefined : undefined,
+          eta: !delayed && activeOrder(status) ? remainingDeliveryMinutes(o.eta ?? null, o.expectedAt, now) ?? undefined : undefined,
           reorder: () => { void this.reorder(o.no); },
         };
       }),

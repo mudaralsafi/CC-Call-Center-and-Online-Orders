@@ -22,6 +22,7 @@ final class OrderModel {
     final String status;
     final String createdAt;
     final String branchReceivedAt;
+    final String deliveryEstimateStartedAt;
     final String acceptedAt;
     final String dispatchedAt;
     final String deliveredAt;
@@ -58,6 +59,7 @@ final class OrderModel {
         status = normalizeStatus(strOr(o, "status", "waiting"));
         createdAt = str(o, "createdAt");
         branchReceivedAt = str(o, "branchReceivedAt");
+        deliveryEstimateStartedAt = str(o, "deliveryEstimateStartedAt");
         acceptedAt = str(o, "acceptedAt");
         dispatchedAt = str(o, "dispatchedAt");
         deliveredAt = str(o, "deliveredAt");
@@ -163,11 +165,32 @@ final class OrderModel {
     }
 
     long createdMs() { return parseMs(createdAt); }
+    long expectedDeliveryMs(long fallbackNow) {
+        boolean scheduled = "later".equalsIgnoreCase(deliveryWhen);
+        long booked = scheduled ? bookedDeliveryMs() : 0;
+        if (booked > 0) return booked;
+        long start = createdMs();
+        if (!scheduled) {
+            start = Math.max(start, Math.max(parseMs(branchReceivedAt), parseMs(deliveryEstimateStartedAt)));
+        }
+        return (start > 0 ? start : fallbackNow) + eta * 60_000L;
+    }
+    private long bookedDeliveryMs() {
+        String booking = scheduledAt.replace(' ', 'T');
+        if (booking.matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?:Z|[+-]\\d{2}:?\\d{2})?")) {
+            booking = booking.substring(0, 16) + ":00" + booking.substring(16);
+        }
+        // Bookings without a timezone came from the Baghdad-local order form.
+        if (booking.matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?")) {
+            booking += "+03:00";
+        }
+        return parseMs(booking);
+    }
     long receivedMs() {
         long r = parseMs(branchReceivedAt);
         if (r > 0) return r;
         if ("later".equalsIgnoreCase(deliveryWhen)) {
-            long sched = parseMs(scheduledAt);
+            long sched = bookedDeliveryMs();
             long created = createdMs();
             if (sched > 0) return Math.max(created, sched - (long)eta * 60_000L);
         }
@@ -178,7 +201,7 @@ final class OrderModel {
 
     boolean dueNow(long now) {
         if (!"later".equalsIgnoreCase(deliveryWhen)) return true;
-        long scheduled = parseMs(scheduledAt);
+        long scheduled = bookedDeliveryMs();
         if (scheduled <= 0) return true;
         return scheduled - now <= Math.max(15, eta) * 60_000L;
     }

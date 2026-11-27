@@ -202,26 +202,35 @@ test('customer tracking and history hide delayed estimates and share the revised
     assert.equal(url.searchParams.get('order_id'), 'eq.' + order.order_id);
     return Response.json([]);
   });
-  const checkReports = async (isDelayed, eta) => {
+  const checkReports = async (isDelayed, eta, expectedAt) => {
     const reports = await vm.runInContext(`Promise.all([trackedOrder('${customerId}','90001'), orderHistory('${customerId}')])`, h);
     assert.equal(reports[1].length, 1, 'The normalized order overrides the stale legacy history row');
     for (const reply of [reports[0], reports[1][0]]) {
       assert.equal(reply.deliveryDelayed, isDelayed);
       assert.equal(reply.eta, eta);
+      assert.equal(reply.expectedAt, expectedAt);
       assert.equal(reply.stateUpdatedAt, order.updated_at);
       assert.equal(Object.hasOwn(reply,'branchUnavailabilityReason'), false);
       assert.equal(Object.hasOwn(reply,'branchResponseTimedOutAt'), false);
     }
   };
-  await checkReports(true, null);
+  await checkReports(true, null, null);
   order.snapshot = { eta: 55, branchResponseTimedOutAt: order.updated_at };
-  await checkReports(true, null);
-  order.updated_at = '2026-11-27T12:05:00Z';
-  order.snapshot = { eta: 64 };
-  await checkReports(false, 64);
+  await checkReports(true, null, null);
+  order.updated_at = '2026-11-27T12:15:00Z';
+  order.snapshot = { eta: 40, branchReceivedAt: order.updated_at };
+  await checkReports(false, 40, '2026-11-27T12:55:00.000Z');
+  order.updated_at = '2026-11-27T12:25:00Z';
+  order.snapshot.deliveryEstimateStartedAt = order.updated_at;
+  await checkReports(false, 40, '2026-11-27T13:05:00.000Z');
   order.status = 'accepted';
   order.snapshot.branchUnavailabilityReason = 'offline';
-  await checkReports(false, 64);
+  await checkReports(false, 40, '2026-11-27T13:05:00.000Z');
+  order.snapshot.deliveryWhen = 'later';
+  order.snapshot.scheduledAt = '2026-11-27T17:00:00+03:00';
+  await checkReports(false, 40, '2026-11-27T14:00:00.000Z');
+  order.snapshot.scheduledAt = '2026-11-27T17:00';
+  await checkReports(false, 40, '2026-11-27T14:00:00.000Z');
 });
 
 test('visible late commit is returned even with timestamp before cursor',async()=>{
@@ -244,6 +253,22 @@ function extract(src,name){
  return src.slice(m.index).match(/^[^]*?^}/m)[0];
 }
 const web=read('web/editable-source/app.js');
+test('the Call Center countdown uses the latest assignment or recovery and keeps the scheduled time', () => {
+ const h=vm.createContext({});
+ vm.runInContext(extract(web,'bookedDeliveryTime')+'\n'+extract(web,'orderPromiseDueAt'),h);
+ const order={createdAt:'2026-11-27T12:00:00Z',eta:40};
+ assert.equal(h.orderPromiseDueAt(order),Date.parse('2026-11-27T12:40:00Z'));
+ order.branchReceivedAt='2026-11-27T12:15:00Z';
+ assert.equal(h.orderPromiseDueAt(order),Date.parse('2026-11-27T12:55:00Z'));
+ order.deliveryEstimateStartedAt='2026-11-27T12:25:00Z';
+ assert.equal(h.orderPromiseDueAt(order),Date.parse('2026-11-27T13:05:00Z'));
+ order.branchReceivedAt='2026-11-27T12:30:00Z';
+ assert.equal(h.orderPromiseDueAt(order),Date.parse('2026-11-27T13:10:00Z'));
+ order.deliveryWhen='later';order.scheduledAt='2026-11-27T17:00:00+03:00';
+ assert.equal(h.orderPromiseDueAt(order),Date.parse('2026-11-27T14:00:00Z'));
+ order.scheduledAt='2026-11-27T17:00';
+ assert.equal(h.orderPromiseDueAt(order),Date.parse('2026-11-27T14:00:00Z'));
+});
 test('sync serializes bootstrap and polling; a queued old-account read never runs',async()=>{
  let release,calls=[];
  const h=vm.createContext({Promise,liveToken:'a',task:async token=>{calls.push(token);await new Promise(r=>release=r);return true}});

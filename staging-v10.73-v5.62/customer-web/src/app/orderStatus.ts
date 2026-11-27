@@ -25,3 +25,8 @@ export function orderStatus(value?: string): OrderStatus {
 export function activeOrder(status: OrderStatus): boolean {
   return status === 'waiting' || status === 'accepted' || status === 'dispatched';
 }
+
+export function remainingDeliveryMinutes(eta: number | null, expectedAt: string | null | undefined, now: number): number | null {
+  const deadline = Date.parse(expectedAt ?? '');
+  return Number.isFinite(deadline) ? Math.max(0, Math.ceil((deadline - now) / 60_000)) : eta;
+}
