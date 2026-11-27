@@ -28,6 +28,7 @@ const exe=process.env.CC_BROWSER_EXE||(process.platform==='win32'?'C:\\Program F
 const browser=await chromium.launch(exe?{executablePath:exe,headless:true,ignoreDefaultArgs:['--headless=old'],args:['--headless=new']}:{headless:true});
 const sent=[],orders=new Map();let loseResponse=true;
 const complaints=[];let loseComplaintResponse=true;
+let unavailableOnQuote='', unavailableOnSubmit='';
 let deliveryUnavailable=false;
 let profilePause;
 let customer={id:'qa-customer',firstName:'QA',lastName:'Customer',phone:'07701234567',canOrder:true};
@@ -59,9 +60,11 @@ const mockCustomer=async route=>{
   }
   else if(action==='quote'){
     if(deliveryUnavailable)return route.fulfill({status:409,contentType:'application/json',body:'{"error":"No customer-web branch is available"}'});
+    if(unavailableOnQuote)return route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({error:unavailableOnQuote})});
     data={quote:{subtotal:5000,deliveryFee:1000,discount:0,finalTotal:6000,branch:'QA',eta:30}};
   }
   else if(action==='create-order'){
+    if(unavailableOnSubmit)return route.fulfill({status:422,contentType:'application/json',body:JSON.stringify({error:unavailableOnSubmit})});
     const payload=JSON.parse(req.postData());sent.push(payload);
     if(!orders.has(payload.clientRequestId))orders.set(payload.clientRequestId,{
       orderNo:12345,status:'waiting',finalTotal:6000,
@@ -212,6 +215,18 @@ try {
   const resumed=await guestPage.evaluate(()=>JSON.parse(localStorage.getItem('cc.customer.cart.v1:newly-signed-in')));
   assert.deepEqual(resumed.cart[0].optionIds,['salad','salad','salad','salad']);
   assert.equal(orders.size,1,'Signing in must only resume checkout, without placing an order');
+  unavailableOnSubmit='item QA-1 is sold out for customer web at selected branch';
+  await guestPage.locator('[data-cc-element="checkout.button.058"]').click();
+  await guestPage.waitForURL('**/cart');
+  await guestPage.getByRole('alert').filter({hasText:'QA meal is unavailable for this order. Review your cart.'}).waitFor();
+  assert.deepEqual(await guestPage.evaluate(()=>JSON.parse(localStorage.getItem('cc.customer.cart.v1:newly-signed-in')).cart[0].optionIds),resumed.cart[0].optionIds);
+  assert.equal(await guestPage.getByTestId('pending-order').count(),0);
+  unavailableOnSubmit='';
+  unavailableOnQuote='A selected modifier is unavailable at branch: سلطة لهانة';
+  await guestPage.locator('[data-cc-element="cart.button.088"]').click();
+  await guestPage.getByRole('alert').filter({hasText:'سلطة لهانة is unavailable for this order.'}).waitFor();
+  unavailableOnQuote='';
+  console.log('PASS: a stock rejection names the affected item or option and leaves the cart editable');
   await guest.close();
   console.log('PASS: guest checkout requires sign-in and resumes with the same cart');
   console.log('PASS: no available branch blocks checkout while retaining the cart for retry');

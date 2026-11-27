@@ -141,6 +141,79 @@ test('Call Center and Online Ordering both persist exact modifier portions on br
   assert.deepEqual(portions(result.online), repeated);
 });
 
+test('online delivery uses the first eligible branch that can fulfill the whole cart', async () => {
+  const auth = randomUUID(), customer = randomUUID(), address = randomUUID(), request = randomUUID();
+  const items = `${onlineItems([salad, salad, salad, hummus])} || '[{"sku":"CC-1002","qty":1}]'::jsonb`;
+  const delivery = lines => `public.cc_quote_customer_channel_order_secure(
+    'customer_web',${lit(customer)},${lit(address)},${lines})`;
+  const submit = `public.cc_create_customer_channel_order_with_quote_v1(
+    ${lit(auth)},'customer_web',${lit(request)},'delivery',${lit(address)},null,
+    ${items},'','now',null,'','Cash',
+    (select (payload->>'subtotal')::numeric from reviewed),
+    (select (payload->>'finalTotal')::numeric from reviewed))`;
+  const result = await withModifiers(`
+    insert into auth.users(id) values(${lit(auth)});
+    insert into cc_customers_core(id,auth_user_id,phone,normalized_phone,first_name,last_name)
+      values(${lit(customer)},${lit(auth)},'07000000000',${lit('qa-'+customer)},'Synthetic','Cart routing');
+    insert into cc_customer_addresses_core(id,customer_id,area,street)
+      values(${lit(address)},${lit(customer)},'Mansour','Synthetic street');
+    update cc_live_state set updated_at=clock_timestamp(),
+      value=(select jsonb_agg(case when area->>'id'='ar_demo_mansour' then
+        area || '{"backupMode":"manual","eta":40,"backups":[{"branch":"Naseem","rank":1},{"branch":"Jadriya Mall","rank":2}]}'::jsonb
+        else area end order by position) from jsonb_array_elements(value) with ordinality as routes(area,position))
+    where key='cc6_area_routes';
+    update cc_channel_branches c set extra_delay_minutes=case b.legacy_name when 'Naseem' then 12 else 20 end
+      from cc_branches_core b where c.branch_id=b.id and c.channel_code='customer_web'
+        and b.legacy_name in ('Naseem','Jadriya Mall');
+    create temp table primary_quote as select ${delivery(items)} as payload;
+    select public.cc_set_availability_atomic_v1('Harithiya','CC-1001',false,null,'Synthetic','Branch Manager');
+    create temp table physical_item_fallback as select ${delivery(items)} as payload;
+    select public.cc_set_availability_atomic_v1('Harithiya','CC-1001',true,null,'Synthetic','Branch Manager');
+    insert into cc_channel_item_availability(channel_code,branch_id,item_id,available)
+      select 'customer_web',b.id,i.id,false from cc_branches_core b cross join cc_channel_menu_items i
+      where i.channel_code='customer_web' and (b.legacy_name,i.sku) in (('Harithiya','CC-1001'),('Naseem','CC-1002'))
+      on conflict (channel_code,branch_id,item_id) do update set available=false;
+    create temp table item_fallback as select ${delivery(items)} as payload;
+    update cc_channel_item_availability a set available=true from cc_branches_core b,cc_channel_menu_items i
+      where a.channel_code='customer_web' and i.channel_code=a.channel_code and a.branch_id=b.id and a.item_id=i.id
+        and (b.legacy_name,i.sku) in (('Harithiya','CC-1001'),('Naseem','CC-1002'));
+    update cc_live_state set value='{"Harithiya":{"qa-cabbage":false}}'::jsonb where key='cc6_modifier_avail';
+    create temp table reviewed as select ${delivery(items)} as payload;
+    update cc_live_state set value='{"Harithiya":{"qa-cabbage":false},"Naseem":{"qa-cabbage":false}}'::jsonb
+      where key='cc6_modifier_avail';
+    create temp table confirmed as select ${submit} as payload;
+    update cc_live_state set value=value || '{"Jadriya Mall":{"qa-cabbage":false}}'::jsonb where key='cc6_modifier_avail';
+    ${expectRejection(delivery(items), 'unavailable at branch: سلطة لهانة')}
+    ${expectRejection(delivery(`${items} || '[{"sku":"MISSING","qty":1}]'::jsonb`), 'item MISSING is unavailable')}
+    ${expectRejection(delivery(onlineItems([salad, salad, hummus])), 'invalid choices')}
+    create temp table replay as select ${submit} as payload;
+    insert into cc_channel_item_availability(channel_code,branch_id,item_id,available)
+      select 'customer_web',id,${listing},false from cc_branches_core
+      where legacy_name in ('Harithiya','Naseem','Jadriya Mall')
+      on conflict (channel_code,branch_id,item_id) do update set available=false;
+    ${expectRejection(delivery(items), 'item CC-1001 is sold out')}
+    select jsonb_build_object(
+      'early_address_plan',public.cc_route_customer_channel_order_secure('customer_web','Mansour')->>'branch',
+      'primary',(select payload#>>'{route,branch}' from primary_quote),
+      'physical_item_fallback',(select payload#>>'{route,branch}' from physical_item_fallback),
+      'item_fallback',(select payload#>>'{route,branch}' from item_fallback),
+      'reviewed',(select jsonb_build_array(payload#>>'{route,branch}',payload#>'{route,eta}') from reviewed),
+      'confirmed',(select jsonb_build_array(payload#>>'{order,branch}',payload#>'{order,eta}',
+        jsonb_array_length(payload#>'{order,items}'),payload#>'{order,items,0,modifiers,0,quantity}') from confirmed),
+      'same_order',(select confirmed.payload#>>'{order,id}'=replay.payload#>>'{order,id}' and
+        replay.payload->'changed'='false'::jsonb from confirmed,replay),
+      'single_order',(select count(*) from cc_orders where create_idempotency_key=${lit(request)}),
+      'private',not has_function_privilege('authenticated',
+        'private.cc_plan_customer_delivery(text,text,text,timestamptz,timestamptz,jsonb)','execute'));
+  `);
+  assert.deepEqual(result, {
+    early_address_plan: 'Harithiya', primary: 'Harithiya', item_fallback: 'Jadriya Mall',
+    physical_item_fallback: 'Naseem',
+    reviewed: ['Naseem', 52], confirmed: ['Jadriya Mall', 60, 2, 3],
+    same_order: true, single_order: 1, private: true,
+  });
+});
+
 test('the internal modifier projections are only accessible by the service role', async () => {
   const result = await withModifiers(`
     set local role service_role;

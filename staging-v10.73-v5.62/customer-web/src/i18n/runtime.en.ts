@@ -141,6 +141,7 @@ export default {
   'complaint.receivedHint': "Thanks for letting us know. Our team will contact you at your phone number.",
   'complaint.reference': "Complaint reference",
   'complaint.backAccount': "Back to my account",
+  'checkout.stockUnavailable': '{item} is unavailable for this order. Review your cart.',
   'help.title': "Help",
   'help.contact': "Contact us",
   'help.contactHint': 'Call us',

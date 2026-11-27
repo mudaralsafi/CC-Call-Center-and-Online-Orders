@@ -375,6 +375,16 @@ export class OrderingApp extends React.Component<Props, State> {
     if (screen === 'orders' && this.state.signedIn) void this.loadOrders();
   }
 
+  private cartStockError(cause: unknown) {
+    if (!(cause instanceof CustomerRequestError)) return '';
+    const modifier = /^A selected modifier is unavailable at branch:\s*(.+)$/i.exec(cause.message);
+    if (modifier) return fill(this.t['checkout.stockUnavailable'], { item: modifier[1] });
+    const item = /^item (.+?) (?:is sold out(?: for customer web)? at selected branch|is unavailable)$/i.exec(cause.message);
+    if (!item) return '';
+    const product = this.cfg.items.find(entry => (entry.sku || entry.key) === item[1]);
+    return fill(this.t['checkout.stockUnavailable'], { item: product ? this.nm(product.name) : item[1] });
+  }
+
   private fail = (cause: unknown) => {
     let error = cause instanceof Error ? cause.message : String(cause);
     if (cause instanceof CustomerRequestError &&
@@ -386,11 +396,9 @@ export class OrderingApp extends React.Component<Props, State> {
         ? 'تغيّر إجمالي الطلب. راجع المبلغ الجديد قبل الإرسال.'
         : 'The order total changed. Review the new total before sending.';
     }
-    if (cause instanceof CustomerRequestError && /^A selected modifier is unavailable at branch/i.test(error)) {
-      const name = error.split(':').slice(1).join(':').trim();
-      error = this.props.locale === 'ar'
-        ? `أحد الخيارات غير متاح في فرع التوصيل${name ? ' (' + name + ')' : ''}. عدّل اختياراتك في السلة.`
-        : `A choice is sold out at the delivery branch${name ? ' (' + name + ')' : ''}. Change it in your cart.`;
+    const stockError = this.cartStockError(cause);
+    if (stockError) {
+      error = stockError;
     } else if (cause instanceof CustomerRequestError && /^(invalid choices for|Too many portions of modifier|A selected modifier is no longer available)/i.test(error)) {
       error = this.props.locale === 'ar'
         ? 'راجع الإضافات وحدود الاختيار في السلة قبل المتابعة.'
@@ -792,6 +800,10 @@ export class OrderingApp extends React.Component<Props, State> {
       if (pending && cause instanceof CustomerRequestError && cause.status === 422) {
         await window.CustomerSubmission.reject(scope, pending.payload.clientRequestId);
         this.setState({ pendingOrder: null, quote: null });
+        if (scope === this.scope && this.cartStockError(cause)) {
+          this.setState({ screen: 'cart' });
+          this.push('cart');
+        }
       }
       this.fail(cause);
     } finally {
