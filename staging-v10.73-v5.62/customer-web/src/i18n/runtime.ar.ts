@@ -129,6 +129,7 @@ export default {
   'complaint.type.app-issue': "مشكلة بالتطبيق",
   'complaint.type.other': "أخرى",
   'complaint.order': "الطلب المتعلّق",
+  'complaint.linkedOrder': 'الطلب المرتبط بالشكوى',
   'complaint.optional': "(اختياري)",
   'complaint.details': "التفاصيل",
   'complaint.example': "مثال: الطلب وصل بارد وناقص علبة بطاطا",

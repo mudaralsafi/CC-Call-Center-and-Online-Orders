@@ -394,6 +394,21 @@ export class OrderingApp extends React.Component<Props, State> {
     window.scrollTo(0, 0);
   }
 
+  private openComplaint(orderNo?: string) {
+    if (!this.state.signedIn) {
+      this.setState({ desiredAfterAuth: 'complaint' });
+      this.go('signin');
+      return;
+    }
+    this.push('complaint');
+    window.history.replaceState({
+      screen: 'complaint',
+      complaintOrder: orderNo ? { scope: this.scope, no: orderNo } : null,
+    }, '');
+    this.setState({ screen: 'complaint' });
+    window.scrollTo(0, 0);
+  }
+
   private fail = (cause: unknown) => {
     let error = cause instanceof Error ? cause.message : String(cause);
     if (cause instanceof CustomerRequestError &&
@@ -995,6 +1010,7 @@ export class OrderingApp extends React.Component<Props, State> {
     const confirmationNo = confirmationReference?.no ?? null;
     const confirmation = s.lastOrder?.no === confirmationNo ? s.lastOrder : null;
     const confirmationStatus = orderStatus(confirmationReference?.status ?? confirmation?.status);
+    const complaintOrder = s.screen === 'complaint' ? window.history.state?.complaintOrder : null;
     const A = this.area;
     const addressAreaIdx = s.addressAreaIdx ?? s.areaIdx;
     const cashOnly = !this.flag('cardPayment', false);
@@ -1420,10 +1436,10 @@ export class OrderingApp extends React.Component<Props, State> {
       profileEdit: s.screen === 'profile' && s.signedIn,
       accountLanguage: s.screen === 'language',
       complaintOpen: s.screen === 'complaint' && s.signedIn,
-      goComplaint: () => {
-        if (s.signedIn) this.go('complaint');
-        else { this.setState({ desiredAfterAuth: 'complaint' }); this.go('signin'); }
-      },
+      complaintOrderNo: complaintOrder?.scope === this.scope && this.scope === readCustomerSession()?.user?.id &&
+        typeof complaintOrder.no === 'string' ? complaintOrder.no : null,
+      goComplaint: () => this.openComplaint(),
+      goOrderComplaint: (orderNo) => this.openComplaint(orderNo),
       profileEditName: s.profileEditName ?? [s.profile?.firstName, s.profile?.lastName].filter(Boolean).join(' '),
       profileEmail: s.signedIn ? readCustomerSession()?.user?.email ?? '' : '',
       openProfile: this.openProfile,

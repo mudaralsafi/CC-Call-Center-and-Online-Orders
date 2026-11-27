@@ -172,6 +172,16 @@ try {
   assert.equal(await page.locator('.cc-confirmation-steps').count(),0);
   await page.getByRole('button',{name:'Contact support',exact:true}).click();
   await page.waitForURL('**/account/complaints');
+  await page.getByTestId('complaint-linked-order').filter({hasText:'CC-12345'}).waitFor();
+  await page.reload();
+  await page.getByTestId('complaint-linked-order').filter({hasText:'CC-12345'}).waitFor();
+  await page.evaluate(()=>{
+    const entry=history.state;
+    history.replaceState({...entry,complaintOrder:{...entry.complaintOrder,scope:'other-account'}},'');
+  });
+  await page.reload();
+  await page.getByRole('button',{name:'Other',exact:true}).waitFor();
+  assert.equal(await page.getByTestId('complaint-linked-order').count(),0);
   await page.goto(base+'/orders?lang=ar');
   await el('orders.div.009').getByRole('status').filter({hasText:'تعذّر التوصيل'}).waitFor();
   tracked.status='waiting';
@@ -241,6 +251,31 @@ try {
   assert.equal(complaints[0].photo.type,'image/png');
   await capture('25-candidate-complaint-sent');
   console.log('PASS: complaint with linked order and photo retries with the same payload and shows the saved reference');
+
+  for(let i=0;i<10;i++)orders.set('unrelated-'+i,{orderNo:12500+i,status:'delivered',finalTotal:6000});
+  orders.set('older-cancelled',{orderNo:12155,status:'cancelled',finalTotal:6000,branch:'Naseem'});
+  await page.goto(base+'/orders?lang=en');
+  await el('orders.div.005').filter({hasText:'CC-12155'}).getByRole('button',{name:'Contact support',exact:true}).click();
+  await page.getByTestId('complaint-linked-order').filter({hasText:'CC-12155'}).waitFor();
+  await page.getByRole('button',{name:'Other',exact:true}).click();
+  await page.locator('#cc-complaint-details').fill('This question is about the cancelled order.');
+  await page.getByRole('button',{name:'Send complaint',exact:true}).click();
+  await page.getByText('CP-42',{exact:true}).waitFor();
+  assert.equal(complaints.length,3);
+  assert.equal(complaints[2].orderNo,'12155');
+  assert.equal('branch' in complaints[2],false);
+  await page.getByRole('button',{name:'Back to my account',exact:true}).click();
+  await page.getByRole('button',{name:'Complaints',exact:true}).click();
+  await page.getByRole('button',{name:'Other',exact:true}).click();
+  assert.equal(await page.getByTestId('complaint-linked-order').count(),0);
+  await page.locator('#cc-complaint-details').fill('This is a general support request.');
+  await page.getByRole('button',{name:'Send complaint',exact:true}).click();
+  await page.getByText('CP-42',{exact:true}).waitFor();
+  assert.equal(complaints.length,4);
+  assert.equal('orderNo' in complaints[3],false);
+  orders.delete('older-cancelled');
+  for(let i=0;i<10;i++)orders.delete('unrelated-'+i);
+  console.log('PASS: support links the exact order from confirmation or history, survives reload, and allows unlinked account complaints');
 
   const guest=await browser.newContext({viewport:{width:430,height:900},deviceScaleFactor:2});
   await guest.route('**/*',mockCustomer);
