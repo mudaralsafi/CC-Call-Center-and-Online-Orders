@@ -1,0 +1,62 @@
+/* City Center — design tokens (Menu Style). Source: design/src/index.html :root + inline styles.
+   Import once at the app root. Do not invent new values; extend this file if something is missing. */
+:root {
+  /* Brand */
+  --cc-accent: #d42a10;          /* buttons, active tab, + buttons, selected borders */
+  --cc-accent-menu: #ec3013;     /* category ring + badge fill on the Menu tab (matches the QR menu) */
+  --cc-accent-700: #ae1800;      /* prices, red text on tints, links */
+  --cc-accent-400: #f59a7f;
+  --cc-accent-200: #fbd9ce;
+  --cc-accent-100: #fff2ef;      /* soft red tint backgrounds */
+  --cc-offer-red: #b3200c;       /* "عرض الأسبوع" banner */
+
+  /* Neutrals */
+  --cc-bg: #f5f4f3;              /* page background */
+  --cc-surface: #ffffff;         /* cards, sheets, header, tab bar */
+  --cc-ink: #201e1d;             /* main text, dark buttons, cart bar */
+  --cc-muted: #605d5d;           /* secondary text */
+  --cc-faint: #7d7979;           /* counts, footer */
+  --cc-line: #d7d3d3;            /* header bottom line, pill borders */
+  --cc-divider: #e8e4e3;         /* list dividers, input borders */
+  --cc-neutral-300: #e6e2e1;     /* disabled button background */
+  --cc-neutral-500: #a19c9b;
+  --cc-neutral-700: #4a4746;     /* disabled button text */
+  --cc-img-bg: #efecea;          /* image placeholder */
+  --cc-ring-idle: #ebe7e6;       /* category circle ring (not selected) */
+
+  /* Tinted surfaces / labels */
+  --cc-family-bg: #fff7f4;  --cc-family-line: #ffd9cf;   /* "للعائلة" cards */
+  --cc-veg-bg: #ecf5e9;     --cc-veg-fg: #2f6b2a;        /* "نباتي" label */
+  --cc-tag-bg: #fff1e0;     --cc-tag-fg: #8a4300;        /* custom ribbon tag */
+  --cc-whatsapp: #1f8a4c;
+
+  /* Typography */
+  --cc-font-heading: 'Noto Kufi Arabic', sans-serif;      /* h1, h2 · weight 800 */
+  --cc-font-body: 'IBM Plex Sans Arabic', system-ui, sans-serif; /* 400 / 500 / 600 / 700 */
+  --cc-fs-h1: 22px;  --cc-fs-h1-large: 24px;  --cc-fs-h2: 17px;
+  --cc-fs-title: 15px; --cc-fs-body: 13.5px; --cc-fs-small: 12.5px; --cc-fs-caption: 11.5px; --cc-fs-tag: 10.5px;
+
+  /* Radius */
+  --cc-r-card: 16px;      /* cards, inputs (14px), category tiles */
+  --cc-r-input: 14px;
+  --cc-r-button: 14px;    /* primary / secondary buttons (height 50–56px) */
+  --cc-r-banner: 18px;    /* promo slides */
+  --cc-r-sheet: 20px 20px 0 0;  /* bottom bars, sheets (sheet uses 22px) */
+  --cc-r-thumb: 12px;     /* dish thumbnails */
+  --cc-r-pill: 999px;     /* chips, tab highlight, steppers */
+
+  /* Elevation */
+  --cc-shadow-card: 0 1px 6px rgba(32,30,29,.08);
+  --cc-shadow-mini: 0 2px 10px rgba(32,30,29,.07);
+  --cc-shadow-header: 0 1px 0 #d7d3d3, 0 6px 16px rgba(32,30,29,.07);
+  --cc-shadow-bar: 0 -8px 28px -14px rgba(32,30,29,.28);
+  --cc-shadow-cartbar: 0 10px 24px -8px rgba(32,30,29,.55);
+  --cc-shadow-primary: 0 10px 24px -10px rgba(212,42,16,.6);
+  --cc-shadow-offer: 0 8px 20px rgba(179,32,12,.28);
+
+  /* Layout */
+  --cc-app-max: 430px;    /* centred phone column */
+  --cc-gutter: 16px;      /* page side padding */
+  --cc-gap: 10px;         /* gap between stacked cards */
+  --cc-tap: 44px;         /* minimum tap target */
+}

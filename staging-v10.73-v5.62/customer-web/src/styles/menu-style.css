@@ -1,10 +1,9 @@
 /* Customer UI. Inline appearance settings on registered elements take priority. */
 .cc-root,
 .cc-startup {
-  --cc-card-radius: max(16px, var(--cc-radius, 0px));
-  --cc-card-shadow: 0 1px 6px rgb(32 30 29 / 8%);
-  --cc-line: color-mix(in srgb, var(--color-divider) 42%, transparent);
-  --cc-accent-soft: color-mix(in srgb, var(--color-accent) 9%, var(--color-surface));
+  --cc-card-radius: max(var(--cc-r-card), var(--cc-radius, 0px));
+  --cc-card-shadow: var(--cc-shadow-card);
+  --cc-accent-soft: var(--cc-accent-100);
   background: var(--color-bg);
   color: var(--color-text);
 }
@@ -14,7 +13,8 @@
 }
 
 .cc-root {
-  border-inline: 1px solid var(--cc-line);
+  box-sizing: border-box;
+  max-width: var(--cc-frame-max-width, var(--cc-app-max));
 }
 .cc-root h1, .cc-root h2, .cc-startup h1 { font-family: var(--cc-display-font, var(--font-heading)); font-weight: 800; }
 

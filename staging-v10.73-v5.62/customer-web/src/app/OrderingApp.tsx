@@ -378,7 +378,7 @@ export class OrderingApp extends React.Component<Props, State> {
       const body = await customerRequest<{ orders: CustomerOrder[] }>('orders');
       const history: HistoryOrder[] = (body.orders || []).map((order) => ({
         no: String(order.orderNo),
-        when: order.createdAt ? new Date(order.createdAt).toLocaleString(this.props.locale === 'ar' ? 'ar-IQ' : 'en-IQ') : '',
+        when: order.createdAt ? new Date(order.createdAt).toLocaleString(this.props.locale === 'ar' ? 'ar-IQ' : 'en-IQ', { numberingSystem: 'latn' }) : '',
         total: Number(order.finalTotal ?? order.total ?? 0),
         status: String(order.status || ''),
         lines: [String(order.status || ''), String(order.branch || '')].filter(Boolean),
