@@ -49,6 +49,7 @@ jobs:
         run: |
           node tests/reliability-hardening/browser.cjs
           node tests/reliability-hardening/history-browser.cjs
+          node tests/reliability-hardening/staff-portal-browser.cjs
   database-checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15

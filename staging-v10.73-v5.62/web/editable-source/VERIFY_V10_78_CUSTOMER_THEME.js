@@ -20,7 +20,7 @@ const customerSource=readTree(customerRoot).join('\n');
 const combined=[admin,html,css,defaults,adminApi,publicApi,migration,customerSource].join('\n');
 
 for(const marker of [
-  'Customer Website Admin','site-config-publish','site-config-draft',
+  'Design &amp; Content','site-config-publish','site-config-draft',
   'cc_customer_web_theme','copy_ar','copy_en','typography','colors','assets','theme-asset',
   'applyLegacyTheme','loadCustomerConfig','theme-asset','theme.type.baseSize','--font-heading','--font-body',
   'emptySearch','emptyCart','emptyOrders','emptyOffers','productPlaceholder'

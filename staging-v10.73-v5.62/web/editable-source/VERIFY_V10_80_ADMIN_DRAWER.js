@@ -20,7 +20,7 @@ for(const [value,label] of [
 
 for(const [value,label] of [
   ["drawer.toggleAttribute('inert',isCollapsed)",'drawer inert state'],
-  ["document.body.classList.toggle('cc-admin-menu-open',isOpen)",'page scroll lock'],
+  ["document.body.classList.toggle('cc-admin-menu-open',isOpen&&!persistent)",'drawer-only page scroll lock'],
   ["$('adminSidebarBackdrop').onclick",'backdrop close handler'],
   ["e.key==='Escape'",'keyboard close handler'],
   ["setAdminSidebarCollapsed(true);$('adminSidebarLauncher')?.focus()",'close and focus return'],
@@ -35,8 +35,7 @@ for(const [value,label] of [
   ['v10.80 final authority','legacy responsive override protection'],
 ])requireText(css,value,label);
 
-const callCenterIndex=html.indexOf('Call Center settings');
-const customerIndex=html.indexOf('Independent settings');
-if(callCenterIndex<0||customerIndex<0||callCenterIndex>=customerIndex)throw new Error('Admin navigation group order changed');
+requireText(html,'data-atab="home"','home in admin navigation');
+requireText(css,'#adminApp.cc-admin-portal .cc-admin-shell { display: grid','persistent desktop sidebar');
 
 console.log('PASS v10.80 Admin navigation drawer behavior and layout.');

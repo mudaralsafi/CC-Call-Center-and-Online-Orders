@@ -5,8 +5,8 @@ const html=read('index.html'),admin=read('customer_channel_admin.js'),app=read('
 const links=[...html.matchAll(/data-customer-admin-url="([^"]+)"/g)];
 assert.equal(links.length,1);
 assert.equal(links[0][1],'https://city-center-customer-web-staging.netlify.app/admin');
-assert.ok(i18n.includes("'Customer Website Admin':'إدارة موقع الزبون'"));
-assert.ok(app.includes("window.open(b.dataset.customerAdminUrl,'_blank','noopener,noreferrer')"));
+assert.ok(i18n.includes("'Design & Content':'التصميم والمحتوى'"));
+assert.match(app,/function openStorefrontEditor\(\)\{\s*if\(currentRole\(\)!=='Admin'\)return;[\s\S]*?window\.open\(shortcut\.dataset\.customerAdminUrl,'_blank','noopener,noreferrer'\)/);
 assert.ok(!/data-customer-channel-tab="(?:home|design)"/.test(html));
 assert.ok(!/data-cc-(?:save-theme|upload-theme-asset|save-home-card|upload-home-card)/.test(admin));
 for(const tab of ['menu','modifiers','branches','delivery','providers','history','overview']){

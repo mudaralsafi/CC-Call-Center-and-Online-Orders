@@ -1,0 +1,147 @@
+// Exercise actual staff routing and controls with synthetic responses and external traffic blocked.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const http = require('node:http');
+const path = require('node:path');
+
+const web = path.resolve(__dirname, '../../staging-v10.73-v5.62/web/editable-source');
+const editorUrl = 'https://city-center-customer-web-staging.netlify.app/admin';
+const roleByName = { admin: 'Admin', agent: 'Call Center Agent', supervisor: 'Supervisor' };
+const users = Object.fromEntries(Object.entries(roleByName).map(([key, role]) => [
+  'qa-' + key, { id: 'qa-' + key, username: key, full_name: 'Test ' + key, role }
+]));
+const types = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png' };
+
+async function main() {
+  const server = http.createServer(async (req, res) => {
+    const pathname = new URL(req.url, 'http://localhost').pathname;
+    const file = path.resolve(web, pathname === '/' ? 'index.html' : '.' + pathname);
+    if (!file.startsWith(web + path.sep)) { res.writeHead(403).end(); return; }
+    try {
+      const body = await fs.readFile(file);
+      res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' }).end(body);
+    } catch { res.writeHead(404).end(); }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const host = 'http://127.0.0.1:' + server.address().port;
+  const browser = await chromium.launch({ headless: true, ...(process.env.CC_BROWSER ? { executablePath: process.env.CC_BROWSER } : {}) });
+  try {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const errors = [];
+    let homeRequests = 0;
+    let onlineActive = true;
+    let hasDraft = true;
+
+    await context.addInitScript(() => localStorage.setItem('cc_ui_language', 'en'));
+    await context.route('**/*', route => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (url.origin === host) return route.continue();
+      if (url.toString() === editorUrl) return route.fulfill({ contentType: 'text/html', body: '<title>Test editor destination</title>' });
+      if (url.hostname !== 'crtaidddnnybksaupidx.supabase.co') return route.abort();
+
+      const endpoint = url.pathname.split('/').at(-1);
+      const token = req.headers().authorization?.replace(/^Bearer /, '');
+      if (endpoint === 'login') {
+        const session = 'qa-' + req.postDataJSON().username;
+        return route.fulfill({ json: { token: session, user: users[session] } });
+      }
+      if (url.pathname.includes('/city-center-customer-admin-api/') && endpoint === 'bootstrap') {
+        homeRequests++;
+        assert.equal(token, 'qa-admin');
+        const published = { brand: { name: 'Published example' } };
+        const draft = hasDraft ? { brand: { name: 'Draft example' } } : published;
+        return route.fulfill({ json: {
+          settings: { active: onlineActive },
+          theme: { draft_config: draft, published_config: published, published_at: '2026-11-26T12:00:00Z',
+            draft_updated_at: hasDraft ? '2026-11-27T12:00:00Z' : '2026-11-26T12:00:00Z' }
+        } });
+      }
+      if (endpoint === 'bootstrap') return route.fulfill({ json: { user: users[token], state: {}, versions: {} } });
+      return route.fulfill({ json: { state: {}, versions: {}, rows: [], orders: [], complaints: [], jobs: [] } });
+    });
+    const page = await context.newPage();
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(host);
+    await page.locator('#accessHome').waitFor();
+    assert.equal(await page.locator('#adminHome').isVisible(), false);
+    assert.equal(homeRequests, 0);
+
+    async function login(name) {
+      await page.locator('#homeUsername').fill(name);
+      await page.locator('#homePassword').fill('synthetic-test-password');
+      await page.locator('#homeLoginSubmit').click();
+    }
+    async function logout() {
+      await page.locator('#logoutBtn').click();
+      await page.locator('#confirmLogout').click();
+      await page.locator('#accessHome').waitFor();
+    }
+
+    await login('admin');
+    await page.locator('#adminHome').waitFor();
+    await page.locator('#adminOrderingStatus[data-state="open"]').waitFor();
+    await page.locator('#adminStorefrontDraft').waitFor();
+    assert.equal(await page.locator('#adminSidebarDrawer').getAttribute('inert'), null);
+    assert.equal(await page.locator('#adminSidebarLauncher').isVisible(), false);
+    assert.equal(await page.locator('#adminSidebarBackdrop').isVisible(), false);
+    const rail = await page.locator('#adminSidebarDrawer').boundingBox();
+    const workspace = await page.locator('#adminApp .cc-admin-workspace').boundingBox();
+    const sideBySide = rail.x + rail.width <= workspace.x + 1 || workspace.x + workspace.width <= rail.x + 1;
+    assert(sideBySide, 'sidebar should sit beside the desktop workspace: ' + JSON.stringify({ rail, workspace }));
+    await page.locator('#adminNavigation summary').filter({ hasText: 'Menu & Pricing' }).click();
+    await page.locator('#adminNavigation [data-atab="pos"]').click();
+    await page.locator('#adminPos').waitFor();
+    assert.equal(await page.locator('#adminNavigation [data-atab="pos"]').getAttribute('aria-current'), 'page');
+    await page.locator('#adminNavigation [data-atab="home"]').click();
+    await page.locator('#adminHome').waitFor();
+
+    const popupPromise = page.waitForEvent('popup');
+    await page.locator('#adminContinueStorefront').click();
+    const popup = await popupPromise;
+    await popup.waitForLoadState();
+    assert.equal(popup.url(), editorUrl);
+    await popup.close();
+    console.log('PASS Admin lands in the Sidebar Home, sees the draft, and opens the existing editor');
+
+    onlineActive = false;
+    hasDraft = false;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.locator('#adminOrderingStatus[data-state="paused"]').waitFor();
+    assert.equal(await page.locator('#adminStorefrontDraft').isVisible(), false);
+    await page.evaluate(() => CCI18N.setLanguage('ar'));
+    await page.getByRole('heading', { name: 'الصفحة الرئيسية للإدارة' }).waitFor();
+    assert.match(await page.locator('#adminOrderingStatus').innerText(), /متوقفة/);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('#adminSidebarLauncher').click();
+    assert.equal(await page.locator('#adminSidebarDrawer').getAttribute('inert'), null);
+    await page.keyboard.press('Escape');
+    assert.notEqual(await page.locator('#adminSidebarDrawer').getAttribute('inert'), null);
+    assert(await page.locator('#adminHome').evaluate(home => home.scrollWidth <= home.clientWidth + 1));
+    await page.evaluate(() => CCI18N.setLanguage('en'));
+    console.log('PASS publish status refreshes, Arabic works, and the mobile drawer closes accessibly');
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await logout();
+    let before = homeRequests;
+    await login('agent');
+    await page.locator('#callApp').waitFor();
+    await page.locator('[data-call-nav="new-order"]').waitFor();
+    assert.equal(await page.locator('#adminApp').isVisible(), false);
+    assert.equal(homeRequests, before);
+    await logout();
+    before = homeRequests;
+    await login('supervisor');
+    await page.locator('#adminBranch').waitFor();
+    assert.equal(await page.locator('#adminHome').isVisible(), false);
+    assert.equal(homeRequests, before);
+    assert.deepEqual(errors, []);
+    console.log('PASS agents keep the current Dashboard and supervisors keep their existing access');
+  } finally {
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });
