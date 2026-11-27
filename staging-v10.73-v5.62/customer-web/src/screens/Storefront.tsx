@@ -140,7 +140,7 @@ function productCard(v: ViewModel, item: MenuItemVM, horizontal: boolean) {
         </button>
         <button type="button" className="cc-product-plus" onClick={item.add} data-in-cart={item.cartQuantity > 0}
           aria-label={T['menu.addProduct'] + ' ' + item.n}>
-          {item.cartQuantity > 0 ? <bdi>×{item.cartQuantity}</bdi> : '+'}
+          <span className="cc-product-plus-icon" aria-hidden="true">{item.cartQuantity > 0 ? <bdi>×{item.cartQuantity}</bdi> : '+'}</span>
         </button>
       </span>
   </article>;

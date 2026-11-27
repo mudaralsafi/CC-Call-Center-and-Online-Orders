@@ -71,15 +71,16 @@ try {
   assert.equal(foundation.accent,'#d42a10');
   assert.match(foundation.body,/IBM Plex Sans Arabic/);
   assert.match(foundation.heading,/Noto Kufi Arabic/);
-  assert.ok((await page.locator('meta[name="viewport"]').getAttribute('content')).includes('user-scalable=no'));
-  assert.equal(await page.locator('.cc-root').evaluate(el=>getComputedStyle(el).touchAction),'pan-x pan-y');
+  assert.doesNotMatch(await page.locator('meta[name="viewport"]').getAttribute('content'),/user-scalable\s*=\s*no|maximum-scale/);
+  assert.equal(await page.locator('.cc-root').evaluate(el=>getComputedStyle(el).touchAction),'manipulation');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert.ok(await page.locator('.cc-root').evaluate(el=>{
+   const touches=[new Touch({identifier:1,target:el}),new Touch({identifier:2,target:el})];
+   return el.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,cancelable:true,touches}))
+    && el.dispatchEvent(new TouchEvent('touchmove',{bubbles:true,cancelable:true,touches}))
+    && el.dispatchEvent(new Event('gesturestart',{bubbles:true,cancelable:true}));
+  }));
   const cdp=await context.newCDPSession(page);
-  await cdp.send('Input.synthesizePinchGesture',{x:width/2,y:380,scaleFactor:2,relativeSpeed:800,gestureSourceType:'touch'});
-  assert.equal(await page.evaluate(()=>visualViewport.scale),1);
-  await cdp.send('Input.synthesizePinchGesture',{x:width/2,y:380,scaleFactor:0.5,relativeSpeed:800,gestureSourceType:'touch'});
-  await page.touchscreen.tap(10,3);await page.touchscreen.tap(10,3);
-  assert.equal(await page.evaluate(()=>visualViewport.scale),1,'zoom-out and double-tap stay at the default scale');
   await page.goto(base+'/?lang=ar');
   await page.locator('.cc-promo-rail').waitFor();
   assert.equal(await page.locator('.cc-home-header .cc-delivery-pill').count(),1);
@@ -145,7 +146,7 @@ try {
    await page.locator('[data-screen-label="Home"]').waitFor();
    assert.equal(await page.locator('html').getAttribute('dir'),'ltr');
   }
-  results.push('PASS mobile '+width+': no overflow, pinch locked, scroll, tap, focus >=16px, Arabic/English');await context.close();
+  results.push('PASS mobile '+width+': no overflow, zoom permitted, scroll, tap, focus >=16px, Arabic/English');await context.close();
  }
  const context=await browser.newContext({viewport:{width:1600,height:1050}});await fixtures(context);
  await context.addInitScript((fixtureOrigin)=>{

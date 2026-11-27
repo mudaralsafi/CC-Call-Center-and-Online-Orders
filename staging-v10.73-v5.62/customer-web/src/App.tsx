@@ -6,7 +6,7 @@ import { SplashScreen } from './components/SplashScreen';
 import { CustomerWelcome } from './components/CustomerWelcome';
 import { AdminApp } from './admin/AdminApp';
 import { isAdminPath } from './app/router';
-import { lockCustomerViewport } from './app/mobileViewport';
+import { attachCustomerViewport } from './app/mobileViewport';
 import { defaultConfig } from './config/defaultConfig';
 import type { CCConfig, Locale } from './config/schema';
 import {
@@ -71,7 +71,7 @@ function CustomerSite() {
   });
   const explicitLocale = useRef(Boolean(new URLSearchParams(window.location.search).get('lang') || localStorage.getItem(LOCALE_KEY)));
 
-  useEffect(() => lockCustomerViewport(), []);
+  useEffect(attachCustomerViewport, []);
   useEffect(() => {
     if (splashDone) return;
     const timer = window.setTimeout(() => setSplashDone(true), 2200);
