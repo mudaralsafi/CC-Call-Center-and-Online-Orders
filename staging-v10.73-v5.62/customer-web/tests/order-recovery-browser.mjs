@@ -98,6 +98,10 @@ try {
   assert.deepEqual(repeated.cart[0].optionIds,['salad','salad','salad','hummus']);
   assert.equal(repeated.cart[0].note,'No salt');
   await page.goto(base+'/account?lang=en');
+  const notificationSwitch=page.getByRole('switch',{name:/notifications/i});
+  assert.equal(await notificationSwitch.getAttribute('aria-checked'),'true');
+  await notificationSwitch.click();
+  assert.equal(await notificationSwitch.getAttribute('aria-checked'),'false');
   await page.getByRole('button',{name:'Edit',exact:true}).click();
   await page.getByRole('textbox',{name:'Name',exact:true}).fill('QA Revised');
   assert.equal(await page.getByRole('textbox',{name:/Phone/}).getAttribute('readonly'),'');

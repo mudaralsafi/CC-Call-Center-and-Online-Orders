@@ -1247,6 +1247,7 @@ export class OrderingApp extends React.Component<Props, State> {
         reorder: () => { void this.reorder(o.no); },
       })),
       historyCount: fill(t['orders.count'], { n: s.history.length }),
+      notificationsEnabled: s.notif,
       notifBg: s.notif ? red : 'transparent',
       notifKnob: s.notif ? '#fff' : '#201e1d',
       notifJustify: s.notif ? 'flex-start' : 'flex-end',
