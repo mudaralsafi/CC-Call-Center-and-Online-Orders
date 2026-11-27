@@ -3,6 +3,7 @@ import { ConfigProvider, useConfig } from './config/ConfigProvider';
 import { I18nProvider, buildDictionary, localeDir } from './i18n';
 import { OrderingApp } from './app/OrderingApp';
 import { SplashScreen } from './components/SplashScreen';
+import { CustomerWelcome } from './components/CustomerWelcome';
 import { AdminApp } from './admin/AdminApp';
 import { isAdminPath } from './app/router';
 import { lockCustomerViewport } from './app/mobileViewport';
@@ -10,11 +11,13 @@ import type { CCConfig, Locale } from './config/schema';
 import {
   loadAdminConfig,
   readAdminToken,
+  readCustomerSession,
   saveAdminToken,
   signInAdmin,
 } from './api/cityCenterGateway';
 
 const LOCALE_KEY = 'cc.locale';
+const WELCOME_KEY = 'cc.welcome.completed';
 
 /**
  * Which language to render.
@@ -34,14 +37,18 @@ function initialLocale(config: CCConfig): Locale {
 function applyTheme(config: CCConfig) {
   const r = document.documentElement.style;
   const c = config.theme.colors;
-  r.setProperty('--color-accent', config.brand.accent || c.accent);
-  r.setProperty('--color-bg', c.bg);
+  const accent = config.brand.accent || c.accent;
+  r.setProperty('--color-accent', accent === '#ec3013' ? '#d42a10' : accent);
+  r.setProperty('--color-bg', c.bg === '#f3f2f2' ? '#f5f4f3' : c.bg);
   r.setProperty('--color-surface', c.surface);
   r.setProperty('--color-text', c.ink);
-  r.setProperty('--color-divider', c.divider);
+  r.setProperty('--color-divider', c.divider === 'color-mix(in srgb, #201e1d 40%, transparent)' ? '#e8e4e3' : c.divider);
   r.setProperty('--cc-on-accent', c.accentInk);
   r.setProperty('--cc-muted-text', c.mutedText);
-  r.setProperty('--font-heading', config.theme.type.headingFamily);
+  const heading = config.theme.type.headingFamily;
+  const oldHeading = "'Noto Kufi Arabic', system-ui, sans-serif";
+  r.setProperty('--cc-display-font', heading);
+  r.setProperty('--font-heading', heading === oldHeading ? config.theme.type.bodyFamily : heading);
   r.setProperty('--font-body', config.theme.type.bodyFamily);
   r.setProperty('--font-heading-weight', String(config.theme.type.headingWeight));
   r.setProperty('--cc-frame-max-width', config.theme.frame.maxWidth);
@@ -51,6 +58,15 @@ function applyTheme(config: CCConfig) {
 function CustomerSite() {
   const { config, ready, error, reload } = useConfig();
   const [locale, setLocale] = useState<Locale>(() => initialLocale(config));
+  const [welcome, setWelcome] = useState<'language' | 'welcome' | null>(() => {
+    const languageLink = new URLSearchParams(window.location.search).get('lang');
+    return window.parent === window
+      && window.location.pathname === '/'
+      && languageLink !== 'ar' && languageLink !== 'en'
+      && !localStorage.getItem(WELCOME_KEY)
+      && !readCustomerSession()
+      ? 'language' : null;
+  });
   const explicitLocale = useRef(Boolean(new URLSearchParams(window.location.search).get('lang') || localStorage.getItem(LOCALE_KEY)));
 
   useEffect(() => lockCustomerViewport(), []);
@@ -66,12 +82,19 @@ function CustomerSite() {
   const t = useMemo(() => buildDictionary(locale, config), [locale, config]);
   const chooseLocale = (next: Locale) => { explicitLocale.current = true; setLocale(next); };
   const i18n = { locale, t, setLocale: chooseLocale };
+  const finishWelcome = (signIn: boolean) => {
+    localStorage.setItem(WELCOME_KEY, '1');
+    if (signIn) window.history.pushState({ screen: 'signin' }, '', '/sign-in');
+    setWelcome(null);
+  };
 
   return (
     <I18nProvider value={i18n}>
       {!ready || error
         ? <SplashScreen retry={error ? reload : undefined} />
-        : <OrderingApp config={config} locale={locale} dir={localeDir(locale)} t={t} onLocale={chooseLocale} />}
+        : welcome
+          ? <CustomerWelcome step={welcome} onContinue={() => setWelcome('welcome')} onDone={finishWelcome} />
+          : <OrderingApp config={config} locale={locale} dir={localeDir(locale)} t={t} onLocale={chooseLocale} />}
     </I18nProvider>
   );
 }

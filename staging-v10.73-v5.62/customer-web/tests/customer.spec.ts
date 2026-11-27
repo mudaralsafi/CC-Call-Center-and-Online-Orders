@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
 
-test('Arabic mobile menu loads real Staging content without horizontal overflow', async ({ page }) => {
+test('Arabic mobile home loads real Staging content without horizontal overflow', async ({ page }) => {
   await page.goto('/?lang=ar');
-  const menu = page.locator('[data-screen-label="Menu"]');
-  await expect(menu).toBeVisible({ timeout: 20_000 });
+  const home = page.locator('[data-screen-label="Home"]');
+  await expect(home).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-  await expect(page.getByRole('button', { name: 'السلة' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'كل الأقسام' })).toBeVisible();
+  await expect(home.getByRole('button', { name: 'السلة', exact: true })).toBeVisible();
+  await expect(home.locator('.cc-home-category-grid button').first()).toBeVisible();
 
   const dimensions = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,
@@ -27,10 +27,10 @@ test('English selection changes the complete customer interface direction', asyn
 });
 
 test('menu, item and cart routes remain navigable at phone size', async ({ page }) => {
-  await page.goto('/?lang=ar');
+  await page.goto('/menu?lang=ar');
   const menu = page.locator('[data-screen-label="Menu"]');
   await expect(menu).toBeVisible({ timeout: 20_000 });
-  await menu.locator(':scope > button').first().click();
+  await menu.locator('.cc-product-card').first().click();
   await expect(page.locator('[data-screen-label="Item"]')).toBeVisible();
   await page.goto('/cart?lang=ar');
   await expect(page.locator('[data-screen-label="Cart"]')).toBeVisible();
