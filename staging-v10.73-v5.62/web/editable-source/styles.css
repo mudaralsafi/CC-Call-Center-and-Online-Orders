@@ -2893,3 +2893,9 @@ html[dir="rtl"] .dashboard-kpi>strong{grid-column:2}
   body:not(.login-view) .dashboard-order-total{gap:7px;margin-top:4px;padding-top:4px;font-size:12px;line-height:15px}
   body:not(.login-view) .dashboard-order-total b{font-size:12px;line-height:15px}
 }
+.online-complaint-inbox { margin-block-end: 16px; }
+.online-complaint-row { padding-block: 12px; border-block-start: 1px solid #dbe1ea; }
+.online-complaint-row p { margin-block: 5px; }
+.online-complaint-details { white-space: pre-wrap; overflow-wrap: anywhere; }
+.online-complaint-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.online-complaint-row img { display: block; max-inline-size: min(480px, 100%); max-block-size: 480px; object-fit: contain; margin-block-start: 8px; }

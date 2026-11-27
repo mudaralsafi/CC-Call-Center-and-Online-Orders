@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { ComplaintError, staffComplaintAction } from "../_shared/customer-complaints.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SECRET_KEYS = (() => {
@@ -308,6 +309,15 @@ Deno.serve(async (req) => {
       new URL(req.url).pathname.split("/").filter(Boolean).pop() || "";
     const body = await req.json().catch(() => ({}));
     const actor = user.full_name || user.username || user.role;
+
+    if (["complaints-count", "complaints-list", "complaints-claim", "complaints-resolve", "complaints-photo"].includes(path)) {
+      try {
+        return json(await staffComplaintAction(rest, path, body, { id: user.id, role: user.role, label: actor }));
+      } catch (error) {
+        if (error instanceof ComplaintError) return json({ error: error.message }, error.status);
+        throw error;
+      }
+    }
 
     if (path === "submission") {
       if (!["Call Center Agent", "Admin"].includes(user.role))

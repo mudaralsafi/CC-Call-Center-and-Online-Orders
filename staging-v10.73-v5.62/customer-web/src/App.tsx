@@ -6,7 +6,8 @@ import { SplashScreen } from './components/SplashScreen';
 import { CustomerWelcome } from './components/CustomerWelcome';
 import { AdminApp } from './admin/AdminApp';
 import { isAdminPath } from './app/router';
-import { lockCustomerViewport } from './app/mobileViewport';
+import { attachCustomerViewport } from './app/mobileViewport';
+import { defaultConfig } from './config/defaultConfig';
 import type { CCConfig, Locale } from './config/schema';
 import {
   loadAdminConfig,
@@ -37,27 +38,28 @@ function initialLocale(config: CCConfig): Locale {
 function applyTheme(config: CCConfig) {
   const r = document.documentElement.style;
   const c = config.theme.colors;
+  const defaults = defaultConfig.theme;
   const accent = config.brand.accent || c.accent;
-  r.setProperty('--color-accent', accent === '#ec3013' ? '#d42a10' : accent);
-  r.setProperty('--color-bg', c.bg === '#f3f2f2' ? '#f5f4f3' : c.bg);
-  r.setProperty('--color-surface', c.surface);
-  r.setProperty('--color-text', c.ink);
-  r.setProperty('--color-divider', c.divider === 'color-mix(in srgb, #201e1d 40%, transparent)' ? '#e8e4e3' : c.divider);
+  r.setProperty('--color-accent', accent === defaultConfig.brand.accent ? 'var(--cc-accent)' : accent);
+  r.setProperty('--color-bg', c.bg === defaults.colors.bg ? 'var(--cc-bg)' : c.bg);
+  r.setProperty('--color-surface', c.surface === defaults.colors.surface ? 'var(--cc-surface)' : c.surface);
+  r.setProperty('--color-text', c.ink === defaults.colors.ink ? 'var(--cc-ink)' : c.ink);
+  r.setProperty('--color-divider', c.divider === defaults.colors.divider ? 'var(--cc-divider)' : c.divider);
   r.setProperty('--cc-on-accent', c.accentInk);
-  r.setProperty('--cc-muted-text', c.mutedText);
+  r.setProperty('--cc-muted-text', c.mutedText === defaults.colors.mutedText ? 'var(--cc-muted)' : c.mutedText);
   const heading = config.theme.type.headingFamily;
-  const oldHeading = "'Noto Kufi Arabic', system-ui, sans-serif";
-  r.setProperty('--cc-display-font', heading);
-  r.setProperty('--font-heading', heading === oldHeading ? config.theme.type.bodyFamily : heading);
-  r.setProperty('--font-body', config.theme.type.bodyFamily);
+  r.setProperty('--cc-display-font', heading === defaults.type.headingFamily ? 'var(--cc-font-heading)' : heading);
+  r.setProperty('--font-heading', heading === defaults.type.headingFamily ? 'var(--font-body)' : heading);
+  r.setProperty('--font-body', config.theme.type.bodyFamily === defaults.type.bodyFamily ? 'var(--cc-font-body)' : config.theme.type.bodyFamily);
   r.setProperty('--font-heading-weight', String(config.theme.type.headingWeight));
-  r.setProperty('--cc-frame-max-width', config.theme.frame.maxWidth);
+  r.setProperty('--cc-frame-max-width', config.theme.frame.maxWidth === defaults.frame.maxWidth ? 'var(--cc-app-max)' : config.theme.frame.maxWidth);
   r.setProperty('--cc-radius', config.theme.radius.md);
 }
 
 function CustomerSite() {
   const { config, ready, error, reload } = useConfig();
   const [locale, setLocale] = useState<Locale>(() => initialLocale(config));
+  const [splashDone, setSplashDone] = useState(() => window.parent !== window);
   const [welcome, setWelcome] = useState<'language' | 'welcome' | null>(() => {
     const languageLink = new URLSearchParams(window.location.search).get('lang');
     return window.parent === window
@@ -69,7 +71,12 @@ function CustomerSite() {
   });
   const explicitLocale = useRef(Boolean(new URLSearchParams(window.location.search).get('lang') || localStorage.getItem(LOCALE_KEY)));
 
-  useEffect(() => lockCustomerViewport(), []);
+  useEffect(attachCustomerViewport, []);
+  useEffect(() => {
+    if (splashDone) return;
+    const timer = window.setTimeout(() => setSplashDone(true), 2200);
+    return () => window.clearTimeout(timer);
+  }, [splashDone]);
 
   useEffect(() => { if (ready && !explicitLocale.current) setLocale(config.locale.default); }, [ready, config.locale.default]);
   useEffect(() => { if (ready) localStorage.setItem(LOCALE_KEY, locale); }, [locale, ready]);
@@ -90,11 +97,11 @@ function CustomerSite() {
 
   return (
     <I18nProvider value={i18n}>
-      {!ready || error
+      {!ready || error || !splashDone
         ? <SplashScreen retry={error ? reload : undefined} />
         : welcome
           ? <CustomerWelcome step={welcome} onContinue={() => setWelcome('welcome')} onDone={finishWelcome} />
-          : <OrderingApp config={config} locale={locale} dir={localeDir(locale)} t={t} onLocale={chooseLocale} />}
+          : <OrderingApp config={config} locale={locale} dir={localeDir(locale)} t={t} />}
     </I18nProvider>
   );
 }

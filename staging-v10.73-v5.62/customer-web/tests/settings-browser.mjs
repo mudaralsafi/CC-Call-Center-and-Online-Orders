@@ -19,6 +19,8 @@ const payload=()=>({siteConfig:published,categories:[
 ], items:[
   ...Array.from({length:12},(_,i)=>({id:'qa-'+i,sku:'QA-'+i,category_id:'qa-category',name_ar:'وجبة '+i,name_en:'Meal '+i,price:5000+i*250,image_url:'/assets/logo-tight.png'})),
   {id:'qa-burger-1',sku:'QA-BURGER',category_id:'qa-burger',name_ar:'بركر اختبار',name_en:'QA burger',price:5500},
+  {id:'qa-size-m',sku:'QA-SIZE-M',category_id:'qa-burger',name_ar:'طبق اختبار وسط',name_en:'QA platter medium',price:6000},
+  {id:'qa-size-l',sku:'QA-SIZE-L',category_id:'qa-burger',name_ar:'طبق اختبار كبير',name_en:'QA platter large',price:8000},
 ],
   areas:[{id:'qa-area',name_ar:'منطقة الاختبار',name_en:'Test area',delivery_fee:1000,base_eta_minutes:30}],services:['delivery'],settings:{default_min_order:0},paymentMethods:['cash']});
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.woff2':'font/woff2'};
@@ -55,23 +57,40 @@ async function fixtures(context){
  });
 }
 try {
- for(const width of [375,390,430]){
-  const context=await browser.newContext({viewport:{width,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2});await fixtures(context);
+ for(const width of [360,390,430,480]){
+  const context=await browser.newContext({viewport:{width,height:900},isMobile:true,hasTouch:true,deviceScaleFactor:2});await fixtures(context);
   const page=await context.newPage();await page.goto(base+'/?lang=ar');await page.locator('[data-screen-label="Home"]').waitFor();
   assert.equal(await page.locator('html').getAttribute('dir'),'rtl');
-  assert.ok((await page.locator('meta[name="viewport"]').getAttribute('content')).includes('user-scalable=no'));
-  assert.equal(await page.locator('.cc-root').evaluate(el=>getComputedStyle(el).touchAction),'pan-x pan-y');
+  const foundation=await page.locator('.cc-root').evaluate(el=>{
+   const style=getComputedStyle(el);
+   return {width:el.getBoundingClientRect().width,bg:style.backgroundColor,body:style.fontFamily,
+    heading:getComputedStyle(el.querySelector('h2')).fontFamily,accent:style.getPropertyValue('--cc-accent').trim()};
+  });
+  assert.equal(foundation.width,Math.min(width,430));
+  assert.equal(foundation.bg,'rgb(245, 244, 243)');
+  assert.equal(foundation.accent,'#d42a10');
+  assert.match(foundation.body,/IBM Plex Sans Arabic/);
+  assert.match(foundation.heading,/Noto Kufi Arabic/);
+  assert.doesNotMatch(await page.locator('meta[name="viewport"]').getAttribute('content'),/user-scalable\s*=\s*no|maximum-scale/);
+  assert.equal(await page.locator('.cc-root').evaluate(el=>getComputedStyle(el).touchAction),'manipulation');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert.ok(await page.locator('.cc-root').evaluate(el=>{
+   const touches=[new Touch({identifier:1,target:el}),new Touch({identifier:2,target:el})];
+   return el.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,cancelable:true,touches}))
+    && el.dispatchEvent(new TouchEvent('touchmove',{bubbles:true,cancelable:true,touches}))
+    && el.dispatchEvent(new Event('gesturestart',{bubbles:true,cancelable:true}));
+  }));
   const cdp=await context.newCDPSession(page);
-  await cdp.send('Input.synthesizePinchGesture',{x:width/2,y:380,scaleFactor:2,relativeSpeed:800,gestureSourceType:'touch'});
-  assert.equal(await page.evaluate(()=>visualViewport.scale),1);
-  await cdp.send('Input.synthesizePinchGesture',{x:width/2,y:380,scaleFactor:0.5,relativeSpeed:800,gestureSourceType:'touch'});
-  await page.touchscreen.tap(10,3);await page.touchscreen.tap(10,3);
-  assert.equal(await page.evaluate(()=>visualViewport.scale),1,'zoom-out and double-tap stay at the default scale');
   await page.goto(base+'/?lang=ar');
   await page.locator('.cc-promo-rail').waitFor();
   assert.equal(await page.locator('.cc-home-header .cc-delivery-pill').count(),1);
   assert.ok(await page.locator('.cc-home-category-grid > button').count()>1);
+  if(width===390){
+   await page.locator('.cc-delivery-pill button').tap();
+   await page.getByRole('dialog').waitFor();
+   await page.keyboard.press('Escape');
+   await page.getByRole('dialog').waitFor({state:'hidden'});
+  }
   await page.screenshot({path:path.join(out,'before-scroll-'+width+'.png')});
   await page.locator('.cc-bottom-nav [data-cc-element="shared.button.010"]').tap();
   await page.locator('.cc-catalog-sticky').waitFor();
@@ -81,9 +100,14 @@ try {
   const scrollState=await page.evaluate(()=>({y:scrollY,height:document.documentElement.scrollHeight,view:innerHeight,body:getComputedStyle(document.body).overflow,touch:getComputedStyle(document.body).touchAction}));
   console.log('Scroll check',width,scrollState);
   await page.waitForFunction(()=>scrollY>0,{},{timeout:3000});
-  await page.evaluate(()=>scrollTo(0,0));
+  await page.goto(base+'/menu?lang=ar');
+  await page.locator('.cc-catalog-sticky').waitFor();
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.evaluate(()=>scrollTo({top:650,behavior:'instant'}));
+  await page.locator('.cc-catalog-top').click();
+  await page.waitForFunction(()=>scrollY<2,{},{timeout:5000});
   await page.screenshot({path:path.join(out,'mobile-'+width+'.png'),fullPage:false});
-  await page.locator('[data-cc-element="menu.button.041"]').first().tap();await page.locator('[data-screen-label="Item"]').waitFor();
+  await page.locator('[data-cc-element="menu.button.041"]').first().click();await page.locator('[data-screen-label="Item"]').waitFor();
   assert.equal(await page.locator('.cc-item-hero').evaluate(el=>el.offsetHeight),290);
   const field=page.locator('[data-cc-element="item.textarea.048"]');await field.fill('اختبار');await field.focus();
   assert.ok(await field.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=16));assert.equal(await page.evaluate(()=>visualViewport.scale),1);
@@ -96,28 +120,37 @@ try {
    const products=page.locator('[data-cc-element="menu.button.041"]');
    await products.filter({hasText:'QA burger'}).waitFor();
    assert.equal(await page.locator('[data-category-id]').count(),2,'catalog remains one continuous menu');
-   assert.equal(await products.count(),13);
-   const illustration=products.filter({hasText:'QA burger'}).locator('img');
+   assert.equal(await products.count(),14);
+   const illustration=page.locator('.cc-product-card').filter({hasText:'QA burger'}).locator('img');
    assert.match(await illustration.getAttribute('src'),/03-burger\.svg$/);
-   await page.locator('.cc-catalog-find summary').tap();
-   await page.getByRole('searchbox').fill('MEAL 11');
-   await products.filter({hasText:'Meal 11'}).waitFor();
-   assert.equal(await products.count(),1,'search spans the live catalog');
-   await page.getByRole('button',{name:'Clear search'}).tap();
-   await products.filter({hasText:'QA burger'}).waitFor();
+   await products.filter({hasText:'QA platter'}).click();
+   const size=page.locator('.cc-size-picker');
+   assert.equal(await size.getByRole('radio',{name:/Medium/}).isChecked(),true);
+   await size.getByText('Large',{exact:true}).click();
+   assert.equal(await size.getByRole('radio',{name:/Large/}).isChecked(),true);
+   assert.equal(new URL(page.url()).pathname,'/item/qa-size-l');
+   await page.locator('[data-cc-element="item.button.059"]').click();
+   await products.filter({hasText:'QA platter'}).waitFor();
+   const guest=await page.evaluate(()=>JSON.parse(localStorage.getItem('cc.customer.cart.v1:guest')));
+   assert.equal(guest.cart[0].itemKey,'qa-size-l');
+   const burgerAdd=page.locator('.cc-product-card').filter({hasText:'QA burger'}).getByRole('button',{name:'Add QA burger'});
+   await burgerAdd.click();
+   await burgerAdd.click();
+   assert.equal(await burgerAdd.innerText(),'×2');
+   assert.equal(await page.getByRole('searchbox').count(),0,'the catalog matches the approved header');
    await context.clearCookies();
    await page.evaluate(()=>localStorage.removeItem('cc.welcome.completed'));
    await page.goto(base+'/');
    const language=page.locator('[data-screen-label="Language"]');
    await language.getByRole('radio',{name:'English'}).check();
-   await language.getByRole('button',{name:'Continue'}).click();
+   await language.getByRole('button',{name:/Continue|متابعة/}).click();
    await page.locator('[data-screen-label="Welcome"]').getByRole('button',{name:'Continue as a guest'}).click();
    await page.locator('[data-screen-label="Home"]').waitFor();
    await page.reload();
    await page.locator('[data-screen-label="Home"]').waitFor();
    assert.equal(await page.locator('html').getAttribute('dir'),'ltr');
   }
-  results.push('PASS mobile '+width+': no overflow, pinch locked, scroll, tap, focus >=16px, Arabic/English');await context.close();
+  results.push('PASS mobile '+width+': no overflow, zoom permitted, scroll, tap, focus >=16px, Arabic/English');await context.close();
  }
  const context=await browser.newContext({viewport:{width:1600,height:1050}});await fixtures(context);
  await context.addInitScript((fixtureOrigin)=>{

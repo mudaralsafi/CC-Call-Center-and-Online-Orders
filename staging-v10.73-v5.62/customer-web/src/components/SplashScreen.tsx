@@ -22,7 +22,7 @@ export function SplashScreen({ retry }: { retry?: () => void }) {
         ) : (
           <div role="status" aria-label={t['common.loadingMenu']}>
             <h1>{t['home.welcomeOne']}</h1>
-            <p>{t['home.welcomeOneHint']}</p>
+            <p>{t['home.splashSubtitle']}</p>
             {config.sections.splash?.enabled && <small>{t['splash.tagline']}</small>}
             <div className="cc-startup-dots" aria-hidden="true"><span /><span /><span /></div>
           </div>

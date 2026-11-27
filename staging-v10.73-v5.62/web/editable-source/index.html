@@ -44,7 +44,7 @@
 <section class="dashboard-command-row" aria-label="Dashboard shortcuts and totals">
 <div class="dashboard-quick-actions">
 <button class="dashboard-action dashboard-new" id="dashboardNewOrder"><span class="dashboard-icon">＋</span><span><b>New Order</b><small>Start customer order</small></span></button>
-<button class="dashboard-action dashboard-complaint" id="dashboardComplaint"><span class="dashboard-icon">!</span><span><b>Log Complaint</b><small>Customer or order complaint</small></span></button>
+<button class="dashboard-action dashboard-complaint" id="dashboardComplaint"><span class="dashboard-icon">!</span><span><b>Log Complaint</b><small>Customer or order complaint</small><strong id="dashboardOnlineComplaintCount" aria-live="polite" hidden></strong></span></button>
 </div>
 <div class="dashboard-kpis">
 <button class="dashboard-kpi waiting" id="dashboardViewAllOrders" type="button"><span>Awaiting Branch Acceptance</span><strong id="dashboardPendingCount">0</strong><small>Needs branch action</small></button>
@@ -75,6 +75,7 @@
 </section>
 <section class="page hidden" id="complaintPage">
 <div class="page-head"><div><h1>Log Customer Complaint</h1><p>Enter the customer phone number, choose the affected order or Something else, then record the complaint.</p></div><button class="secondary" id="complaintBackDashboard">← Dashboard</button></div>
+<section class="card online-complaint-inbox" id="customerOnlineComplaints" hidden><h2 id="customerOnlineComplaintHeading">Website complaints</h2><div id="customerOnlineComplaintList" aria-live="polite"></div></section>
 <div class="complaint-progress" id="complaintProgress" aria-label="Complaint progress"><span class="active"><bdi>1</bdi>. <em>Customer</em></span><span><bdi>2</bdi>. <em>Order</em></span><span><bdi>3</bdi>. <em>Details</em></span><span><bdi>4</bdi>. <em>Save</em></span></div>
 <div class="complaint-grid complaint-grid-v10 complaint-grid-v104">
 <div class="card complaint-column complaint-customer-column">
