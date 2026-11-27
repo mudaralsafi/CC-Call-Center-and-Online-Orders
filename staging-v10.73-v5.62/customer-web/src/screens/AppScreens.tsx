@@ -325,7 +325,7 @@ export function AppScreens(v: ViewModel) {
     <h1 data-cc-element="confirmation.h1.004">{T['confirm.line1']}<br />{T['confirm.line2']}</h1>
     </div>
     <div data-cc-element="confirmation.div.005" className="cc-confirmation-facts">
-    <div data-cc-element="confirmation.div.006" style={sx("flex:1;padding:13px 16px")}><div data-cc-element="confirmation.div.007" style={sx("font:700 9.5px var(--font-heading);color:var(--color-neutral-600)")}>{T['confirm.etaLabel']}</div><div data-cc-element="confirmation.div.008" style={sx("font:800 15px var(--font-heading);margin-top:3px")}>{v.areaMins} {T['common.minutes']}</div></div>
+    <div data-cc-element="confirmation.div.006" style={sx("flex:1;padding:13px 16px")}><div data-cc-element="confirmation.div.007" style={sx("font:700 9.5px var(--font-heading);color:var(--color-neutral-600)")}>{T['confirm.etaLabel']}</div><div data-cc-element="confirmation.div.008" style={sx("font:800 15px var(--font-heading);margin-top:3px")}>{v.orderEta === null ? '—' : `${v.orderEta} ${T['common.minutes']}`}</div></div>
     <div data-cc-element="confirmation.div.009" style={sx("flex:1;padding:13px 16px")}><div data-cc-element="confirmation.div.010" style={sx("font:700 9.5px var(--font-heading);color:var(--color-neutral-600)")}>{T['confirm.cashLabel']}</div><div data-cc-element="confirmation.div.011" style={sx("font:800 15px var(--font-heading);margin-top:3px")}>{v.orderTotal} {T['common.currency']}</div></div>
     </div>
     <ol className="cc-confirmation-steps">

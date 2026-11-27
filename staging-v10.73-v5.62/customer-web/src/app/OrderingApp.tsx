@@ -70,7 +70,7 @@ interface Props {
 }
 
 type Text = L10n | string;
-interface HistoryOrder { no: string; when: Text; total: number; lines: Text[]; status?: string }
+interface HistoryOrder { no: string; when: Text; total: number; lines: Text[]; status?: string; eta?: number }
 
 interface State {
   screen: Screen;
@@ -355,12 +355,19 @@ export class OrderingApp extends React.Component<Props, State> {
 
   private onPop = () => {
     const { screen, itemKey } = parsePath(window.location.pathname);
-    if (['checkout', 'confirm', 'complaint'].includes(screen) && !readCustomerSession()?.user?.id) {
+    const userId = readCustomerSession()?.user?.id;
+    if (['checkout', 'confirm', 'complaint'].includes(screen) && !userId) {
       window.history.replaceState({ screen: 'signin' }, '', pathFor('signin'));
       this.setState({ screen: 'signin', desiredAfterAuth: screen === 'confirm' ? 'orders' : screen, addressPickerOpen: false });
       return;
     }
-    this.setState({ screen, itemKey: itemKey ?? this.state.itemKey, addressPickerOpen: false });
+    const routeState = window.history.state;
+    this.setState(state => ({
+      screen, itemKey: itemKey ?? state.itemKey, addressPickerOpen: false,
+      lastOrder: screen === 'confirm'
+        ? (routeState?.scope === userId ? routeState?.order ?? null : null)
+        : state.lastOrder,
+    }));
   };
 
   private push(screen: Screen, itemKey?: string | null) {
@@ -769,9 +776,11 @@ export class OrderingApp extends React.Component<Props, State> {
       if (!body.order?.orderNo) throw new Error('Order confirmation was incomplete. Please retry.');
       if (!pending.response) await window.CustomerSubmission.confirm(scope, pending.payload.clientRequestId, body);
       const created = body.order;
+      const eta = Number(created.eta);
       const order: HistoryOrder = {
         no: String(created.orderNo), when: this.t['orders.today'],
         total: Number(created.finalTotal || 0), status: String(created.status || 'waiting'),
+        eta: Number.isFinite(eta) && eta > 0 ? eta : undefined,
         lines: (pending.draft?.cart || this.state.cart).map(l => (l.qty > 1 ? l.qty + '× ' : '') + l.name),
       };
       // Persist the empty cart before removing the confirmed recovery record.
@@ -784,6 +793,7 @@ export class OrderingApp extends React.Component<Props, State> {
       }));
       sessionStorage.removeItem('cc.customer.pending-order.v1');
       this.push('confirm');
+      window.history.replaceState({ screen: 'confirm', scope, order }, '', pathFor('confirm'));
       window.scrollTo(0, 0);
       void this.loadOrders();
     } catch (cause) {
@@ -1254,6 +1264,7 @@ export class OrderingApp extends React.Component<Props, State> {
       /* confirmation */
       orderNo: s.lastOrder ? s.lastOrder.no : '',
       orderTotal: s.lastOrder ? money(s.lastOrder.total) : '0',
+      orderEta: s.lastOrder?.eta ?? null,
       orderLines: s.lastOrder ? s.lastOrder.lines.map((l) => this.nm(l)) : [],
       orderStage: (() => {
         const status = s.lastOrder?.status?.toLowerCase() ?? '';
