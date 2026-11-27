@@ -141,6 +141,7 @@ export default {
   'complaint.receivedHint': "شكراً لأنك خبّرتنا. فريقنا راح يتواصل وياك على رقمك.",
   'complaint.reference': "رقم الشكوى",
   'complaint.backAccount': "رجوع لحسابي",
+  'checkout.stockUnavailable': '{item} غير متاح لهذا الطلب. عدّل اختياراتك في السلة.',
   'help.title': "المساعدة",
   'help.contact': "تواصل معنا",
   'help.contactHint': 'اتصال مباشر',
