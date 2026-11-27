@@ -9,8 +9,11 @@ assert.ok(i18n.includes("'Design & Content':'التصميم والمحتوى'"))
 assert.match(app,/function openStorefrontEditor\(\)\{\s*if\(currentRole\(\)!=='Admin'\)return;[\s\S]*?window\.open\(shortcut\.dataset\.customerAdminUrl,'_blank','noopener,noreferrer'\)/);
 assert.ok(!/data-customer-channel-tab="(?:home|design)"/.test(html));
 assert.ok(!/data-cc-(?:save-theme|upload-theme-asset|save-home-card|upload-home-card)/.test(admin));
-for(const tab of ['menu','modifiers','branches','delivery','providers','history','overview']){
+for(const tab of ['menu','modifiers','history','overview']){
   assert.ok(html.includes('data-customer-channel-tab="'+tab+'"'),tab+' must remain available');
+}
+for(const tab of ['branches','delivery','providers']){
+  assert.ok(html.includes('data-delivery-view="'+tab+'"'),tab+' must remain available in Delivery Settings');
 }
 // Old callers cannot revive the retired editor; operational tabs still resolve.
 const context={window:{},document:{getElementById(){return null},addEventListener(){}},localStorage:{getItem(){return 'ar'}}};

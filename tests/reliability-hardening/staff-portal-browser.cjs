@@ -32,6 +32,12 @@ async function main() {
     let homeRequests = 0;
     let onlineActive = true;
     let hasDraft = true;
+    const testArea = { id: 'qa-area', area: 'Synthetic Area', branch: 'Naseem', fee: 2000, eta: 45,
+      backupMode: 'manual', backups: [{ branch: 'Harithiya', rank: 1 }] };
+    const onlineArea = { id: 'qa-online-area', area: testArea.area, source_route_id: 'qa-route-uuid', name_en: testArea.area,
+      name_ar: 'منطقة تجريبية', primary_branch_id: 'qa-branch', delivery_fee: 2000, base_eta_minutes: 45,
+      online_enabled: true, active: true, minimum_order: 0 };
+    let boundary = { vertices: [], updatedAt: null };
     let item = { id: 'qa-online-item', sku: 'CC-1001', base_sku: 'CC-1001', base_price: 5000, price: 5000,
       price_override: null, name_en: 'Synthetic Burger', name_ar: 'بركر تجريبي',
       is_active: true, updated_at: '2026-11-27T12:00:00Z' };
@@ -57,6 +63,7 @@ async function main() {
         const draft = hasDraft ? { brand: { name: 'Draft example' } } : published;
         return route.fulfill({ json: {
           settings: { active: onlineActive },
+          areas: [onlineArea], branches: [{ id: 'qa-branch', legacy_name: 'Naseem' }],
           theme: { draft_config: draft, published_config: published, published_at: '2026-11-26T12:00:00Z',
             draft_updated_at: hasDraft ? '2026-11-27T12:00:00Z' : '2026-11-26T12:00:00Z' }
         } });
@@ -71,8 +78,21 @@ async function main() {
         } else assert.equal(url.searchParams.get('sku'), 'CC-1001');
         return route.fulfill({ json: { item } });
       }
+      if (endpoint === 'delivery-boundary') {
+        assert.equal(token, 'qa-admin');
+        if (req.method() === 'POST') {
+          const request = req.postDataJSON();
+          assert.equal(request.areaKey, testArea.id);
+          assert.equal(request.updatedAt, boundary.updatedAt);
+          assert.equal(request.vertices.length, 3);
+          boundary = { vertices: request.vertices, updatedAt: '2026-11-27T12:00:00Z' };
+        } else assert.equal(url.searchParams.get('areaKey'), testArea.id);
+        return route.fulfill({ json: boundary });
+      }
       if (endpoint === 'bootstrap') return route.fulfill({ json: { user: users[token],
-        state: { cc74_menu: [{sku:'CC-1001',name:'Synthetic Burger',category:'Burgers',price:5000}] }, versions: {} } });
+        state: { cc74_menu: [{sku:'CC-1001',name:'Synthetic Burger',category:'Burgers',price:5000}],
+          cc6_area_routes: [testArea], cc6_branch_load: { Naseem: { areaOverrides: { [testArea.id]: { closed: true } } } } },
+        versions: {} } });
       return route.fulfill({ json: { state: {}, versions: {}, rows: [], orders: [], complaints: [], jobs: [] } });
     });
     const page = await context.newPage();
@@ -127,6 +147,34 @@ async function main() {
     assert.equal(item.price_override, null);
     await page.locator('#closeMenuEditor').click();
     console.log('PASS the Admin item editor previews shared pricing and saves or clears an online override');
+
+    await page.locator('#adminNavigation summary').filter({ hasText: 'Branches & Delivery' }).click();
+    await page.locator('#adminNavigation [data-atab="areas"]').click();
+    await page.locator('[data-delivery-view="delivery"]').click();
+    const onlineDelivery = page.locator('#deliveryChannelHost');
+    await onlineDelivery.getByRole('heading', { name: 'Online Delivery Areas' }).waitFor();
+    assert.equal(await onlineDelivery.locator('[data-field="deliveryFee"]').getAttribute('readonly'), '');
+    await page.locator('[data-delivery-view="shared"]').click();
+    await page.locator('[data-area-edit="qa-area"]').click();
+    await page.locator('#openDeliveryBoundary').click();
+    const map = page.locator('#deliveryBoundaryMap.leaflet-container');
+    await map.waitFor();
+    await page.locator('#deliveryBoundaryBranches [data-closed="true"]').filter({ hasText: /Naseem/ }).waitFor();
+    await map.click({ position: { x: 200, y: 100 } });
+    await map.click({ position: { x: 305, y: 100 } });
+    await map.click({ position: { x: 250, y: 210 } });
+    assert.equal(await map.locator('.delivery-boundary-vertex').count(), 3);
+    await page.locator('#deliveryBoundaryTest').click();
+    await map.click({ position: { x: 250, y: 135 } });
+    assert.equal(await page.locator('#deliveryBoundaryStatus').textContent(), 'Inside this boundary.', errors.join('\n'));
+    await page.locator('#saveDeliveryBoundary').click();
+    await page.locator('#deliveryBoundaryStatus').filter({ hasText: 'Boundary draft saved.' }).waitFor();
+    await page.locator('#closeDeliveryBoundary').click();
+    await page.locator('#openDeliveryBoundary').click();
+    await page.waitForFunction(() => document.querySelectorAll('#deliveryBoundaryMap .delivery-boundary-vertex').length === 3);
+    await page.locator('#closeDeliveryBoundary').click();
+    await page.locator('#closeAreaDrawer').click();
+    console.log('PASS Delivery Settings shows shared values and drafts an area boundary without changing branch closures');
 
     await page.locator('#adminNavigation [data-atab="home"]').click();
     await page.locator('#adminHome').waitFor();
