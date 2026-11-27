@@ -199,7 +199,7 @@ async function loadOnlineComplaints(){
 }
 const ORDER_ACTION_COMMANDS_KEY='cc_pending_order_actions_v1';
 function orderActionFingerprint(order,action,extra={}){
- const strict=['accept','reject','dispatch','deliver','fail'].includes(action);
+ const strict=['accept','reject','dispatch','deliver','fail','retry_backup'].includes(action);
  return JSON.stringify([
   String(state.sessionUser?.id||state.sessionUser?.userId||''),String(currentRole()||''),
   String(order?.id||''),String(action||''),
@@ -230,6 +230,7 @@ function orderActionErrorMessage(body,fallback='Order action was not accepted.')
  return String(body?.message||body?.error||fallback);
 }
 async function performOrderAction(order,action,extra={}){
+ const token=liveToken;
  const fingerprint=orderActionFingerprint(order,action,extra),commandId=orderActionCommandId(fingerprint);
  const payload={
   orderId:String(order.id),action,commandId,
@@ -239,6 +240,7 @@ async function performOrderAction(order,action,extra={}){
  let response;
  try{response=await orderFetch('action',{method:'POST',body:JSON.stringify(payload)})}
  catch(error){error.actionCommandId=commandId;throw error}
+ if(token!==liveToken)throw new Error('Order action session changed');
  const{r,body}=response,canonical=body?.order||body?.currentOrder;
  if(canonical)applyAtomicOrder(canonical,body?.updatedAt);
  if(r.ok&&body?.ok===true){clearOrderActionCommand(fingerprint,commandId);return body}
@@ -894,6 +896,12 @@ function dashboardIsArabic(){return window.CCI18N?.language==='ar'||document.doc
 function dashboardText(ar,en){return dashboardIsArabic()?ar:en}
 function dashboardBranchMatch(o){return !state.dashboardBranchFilter||String(o?.branch||'')===String(state.dashboardBranchFilter)}
 function needsBranchResponseReview(o){return o.status==='waiting'&&Boolean(o.branchUnavailabilityReason||o.branchResponseTimedOutAt)}
+const backupRetryRequests=new Map();
+function canRetryBackupRouting(o){return needsBranchResponseReview(o)&&['Call Center Agent','Admin'].includes(currentRole())}
+function backupRetryLabel(pending){
+ return pending?dashboardText('جارٍ التحقق من الفروع البديلة…','Checking backups…')
+  :dashboardText('إعادة البحث عن فرع بديل','Try Backup Again');
+}
 function branchResponseAlertHtml(o){
  if(!needsBranchResponseReview(o))return'';
  const reason=o.branchUnavailabilityReason;
@@ -905,8 +913,59 @@ function branchResponseAlertHtml(o){
   'area-closed':dashboardText('أغلق الفرع منطقة التوصيل.','The branch closed the delivery area.'),
  }[reason]||dashboardText('لم يستجب الفرع.','Branch did not respond.');
  const review=dashboardText('لا يوجد بديل مناسب. يحتاج الطلب إلى متابعة.','No suitable backup. Review this order.');
- return `<div class="order-warning" data-branch-response-alert>${branchIssue} ${review}</div>`;
+ const pending=backupRetryRequests.get(String(o.id))===liveToken;
+ const retry=canRetryBackupRouting(o)
+  ?` <button class="cc-btn cc-btn-quiet" type="button" data-retry-backup-order="${escapeHtml(o.id)}"${pending?' disabled':''}>${backupRetryLabel(pending)}</button>`:'';
+ return `<div class="order-warning" data-branch-response-alert>${branchIssue} ${review}${retry}</div>`;
 }
+function updateBackupRetryButtons(orderId,pending){
+ document.querySelectorAll('[data-retry-backup-order]').forEach(button=>{
+  if(button.dataset.retryBackupOrder!==orderId)return;
+  button.disabled=pending;
+  button.textContent=backupRetryLabel(pending);
+ });
+}
+async function retryBackupRouting(orderId){
+ const order=findKnownOrder(orderId),token=liveToken;
+ if(!order||!token||!canRetryBackupRouting(order)||backupRetryRequests.get(orderId)===token)return;
+
+ backupRetryRequests.set(orderId,token);
+ updateBackupRetryButtons(orderId,true);
+ try{
+  const result=await performOrderAction(order,'retry_backup');
+  if(token!==liveToken)return;
+  if(result.code==='ORDER_REROUTED'){
+   const branch=result.rerouteOrder?.branch||result.order?.branch||'';
+   alert(dashboardText(`تم إرسال الطلب إلى الفرع البديل: ${branch}`,`Order sent to backup branch ${branch}.`));
+   return;
+  }
+  const reasons={
+   'BACKUP_CART_UNAVAILABLE':dashboardText('لا يستطيع أي فرع بديل تجهيز كل مواد الطلب وإضافاته.','The backup branches could not fulfill all items and options.'),
+   'BACKUP_PRICE_CHANGED':dashboardText('الأسعار الحالية تختلف عن السعر المؤكد للطلب.','Current prices differ from the confirmed price.'),
+   'BACKUP_MINIMUM_CHANGED':dashboardText('قيمة الطلب أقل من الحد الأدنى الحالي.','The order is below the current minimum.'),
+  };
+  alert(reasons[result.code]||dashboardText('لا يوجد فرع بديل مؤهل الآن.','No eligible backup can take the order right now.'));
+ }catch(error){
+  if(token!==liveToken)return;
+  if(error.currentOrder&&error.currentOrder.status!=='waiting'){
+   const status=displayOrderStatus(error.currentOrder);
+   alert(dashboardText(`تم تحديث حالة الطلب: ${status}`,`Order status updated: ${status}.`));
+  }else if(error.code==='BACKUP_REVIEW_CLEARED'){
+   alert(dashboardText('الطلب لا يحتاج إلى البحث عن فرع بديل الآن.','The order is no longer flagged for backup routing.'));
+  }else if(['ORDER_CONTENT_CHANGED','PENDING_BRANCH_EVENT'].includes(error.code)){
+   alert(error.message);
+  }else{
+   alert(dashboardText('تعذر التحقق من الفروع البديلة. حاول مرة أخرى.','Could not check backup branches. Please try again.'));
+  }
+ }finally{
+  if(backupRetryRequests.get(orderId)===token)backupRetryRequests.delete(orderId);
+  if(token===liveToken)updateBackupRetryButtons(orderId,false);
+ }
+}
+document.addEventListener('click',event=>{
+ const button=event.target.closest('[data-retry-backup-order]');
+ if(button&&!button.disabled)void retryBackupRouting(button.dataset.retryBackupOrder);
+});
 function activePendingOrders(){return orders().filter(o=>o.status==='waiting'&&dashboardBranchMatch(o)).sort((a,b)=>Number(needsBranchResponseReview(b))-Number(needsBranchResponseReview(a))||new Date(b.createdAt)-new Date(a.createdAt))}
 function displayOrderStatus(o){
  if(o.status==='waiting')return dashboardText('بانتظار القبول','NEW ORDER');

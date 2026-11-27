@@ -597,6 +597,100 @@ test('the server safely handles offline, closed and busy branches for orders sti
   });
 });
 
+test('an agent can retry a flagged online order safely after a backup restocks', async () => {
+  const auth = randomUUID(), customer = randomUUID(), address = randomUUID();
+  const agent = randomUUID(), moveCommand = randomUUID();
+  const admin = await q("select to_jsonb(id) from cc_users where username='audit-admin';");
+  const create = () => `public.cc_create_customer_channel_order_v1(
+    ${lit(auth)},'customer_web',${lit(randomUUID())},'delivery',${lit(address)},null,
+    ${onlineItems([salad,salad,salad,hummus])})`;
+  const id = table => `(select saved->>'id' from ${table})`;
+  const branchSeen = (branch, age) => `update cc_branch_device_heartbeats set last_seen_at=clock_timestamp()-make_interval(secs=>${age})
+    where branch=${lit(branch)};`;
+  const retry = (table, options = {}) => `public.cc_execute_order_action_v1(
+    ${lit(options.command ?? randomUUID())},${id(table)},'retry_backup','waiting',${options.version ?? 1},
+    'Synthetic routing agent',${lit(options.actor ?? agent)},${lit(options.role ?? 'Call Center Agent')},${lit(options.branch ?? null)})`;
+  const accept = (table, name, version) => `public.cc_execute_order_action_v1(${lit(randomUUID())},${id(table)},
+    'accept','waiting',${version},'Synthetic',${lit(admin)},'Branch Manager',${lit(name)})`;
+  const result = await withModifiers(`
+    insert into cc_users(id,username,full_name,role,active,salt_b64,hash_b64,iterations)
+      values(${lit(agent)},${lit('qa-staff-'+agent)},'Synthetic routing agent','Call Center Agent',true,'synthetic','synthetic',210000);
+    insert into auth.users(id) values(${lit(auth)});
+    insert into cc_customers_core(id,auth_user_id,phone,normalized_phone,first_name,last_name)
+      values(${lit(customer)},${lit(auth)},'07000000000',${lit('qa-'+customer)},'Synthetic','Retry backup');
+    insert into cc_customer_addresses_core(id,customer_id,area,street)
+      values(${lit(address)},${lit(customer)},'Mansour','Synthetic street');
+    update cc_live_state set updated_at=clock_timestamp(),
+      value=(select jsonb_agg(case when area->>'id'='ar_demo_mansour' then
+        area || '{"backupMode":"manual","eta":40,"backups":[{"branch":"Naseem","rank":1}]}'::jsonb
+        else area end order by position) from jsonb_array_elements(value) with ordinality as routes(area,position))
+    where key='cc6_area_routes';
+    update cc_channel_branches c set extra_delay_minutes=12 from cc_branches_core b
+      where c.branch_id=b.id and c.channel_code='customer_web' and b.legacy_name='Naseem';
+
+    create temp table recovery as select ${create()}->'order' as saved;
+    create temp table accepted_race as select ${create()}->'order' as saved;
+    create temp table unflagged as select ${retry('recovery')} as reply;
+    ${branchSeen('Harithiya',40)}
+    ${branchSeen('Naseem',40)}
+    select private.cc_reassign_unavailable_online_orders();
+    create temp table denied as select ${retry('recovery',{role:'Branch Manager',branch:'Harithiya'})} as reply;
+    create temp table offline as select ${retry('recovery')} as reply;
+
+    ${branchSeen('Naseem',0)}
+    update cc_live_state set value='{"Naseem":{"qa-cabbage":false}}' where key='cc6_modifier_avail';
+    create temp table no_stock as select ${retry('recovery')} as reply;
+    update cc_live_state set value='{}' where key='cc6_modifier_avail';
+    update cc_channel_menu_items set price_override=90000 where channel_code='customer_web' and sku=${lit(sku)};
+    create temp table different_price as select ${retry('recovery')} as reply;
+    update cc_channel_menu_items set price_override=null where channel_code='customer_web' and sku=${lit(sku)};
+    update cc_sales_channels set default_min_order=90000 where code='customer_web';
+    create temp table higher_minimum as select ${retry('recovery')} as reply;
+    update cc_sales_channels set default_min_order=0 where code='customer_web';
+
+    select ${accept('accepted_race','Harithiya',1)};
+    create temp table accepted_first as select ${retry('accepted_race',{role:'Admin',actor:admin})} as reply;
+    create temp table redirected as select ${retry('recovery',{command:moveCommand})} as reply;
+    create temp table repeated_request as select ${retry('recovery',{command:moveCommand})} as reply;
+    create temp table second_press as select ${retry('recovery')} as reply;
+    create temp table actor_record as select updated_by_role from cc_orders where order_id=${id('recovery')};
+    create temp table prints_before as select count(*) as jobs from cc_print_jobs where order_id=${id('recovery')};
+    create temp table old_branch as select ${accept('recovery','Harithiya',1)} as reply;
+    select ${accept('recovery','Naseem',2)};
+    create temp table replay_after_accept as select ${retry('recovery',{command:moveCommand})} as reply;
+    select jsonb_build_object(
+      'unflagged',(select reply->>'code' from unflagged),
+      'denied',(select jsonb_build_array(reply->>'code',reply ? 'order') from denied),
+      'offline',(select jsonb_build_array(reply->'ok',reply->>'code',reply#>>'{order,status}',reply#>>'{order,branch}') from offline),
+      'stock',(select reply->>'code' from no_stock),
+      'price',(select reply->>'code' from different_price),
+      'minimum',(select reply->>'code' from higher_minimum),
+      'accepted_first',(select jsonb_build_array(reply->>'code',reply#>>'{order,status}',reply#>>'{order,branch}') from accepted_first),
+      'moved',(select jsonb_build_array(reply->>'code',reply#>>'{order,branch}',reply#>'{order,eta}',
+        reply#>>'{order,rerouteHistory,-1,kind}',reply->'order' ? 'branchUnavailabilityReason') from redirected),
+      'same_checkout',(select (saved->'orderNo',saved->'items',saved->'finalTotal',saved->'discount')
+        is not distinct from (reply#>'{order,orderNo}',reply#>'{order,items}',reply#>'{order,finalTotal}',reply#>'{order,discount}')
+        from recovery,redirected),
+      'role',(select updated_by_role from actor_record),
+      'same_command',(select reply->'replayed' from repeated_request),
+      'second_press',(select reply->>'code' from second_press),
+      'old_branch',(select reply->>'code' from old_branch),
+      'after_accept',(select jsonb_build_array(reply->'replayed',reply#>>'{order,status}') from replay_after_accept),
+      'events',(select count(*) from cc_order_events where event_key=${lit('order-action:'+moveCommand)}),
+      'receipt',(select jsonb_build_array((select jobs from prints_before),count(*),min(branch))
+        from cc_print_jobs where order_id=${id('recovery')}));
+  `);
+  assert.deepEqual(result, {
+    unflagged: 'BACKUP_REVIEW_CLEARED', denied: ['ACTION_FORBIDDEN',false],
+    offline: [true,'NO_ELIGIBLE_BACKUP','waiting','Harithiya'],
+    stock: 'BACKUP_CART_UNAVAILABLE', price: 'BACKUP_PRICE_CHANGED', minimum: 'BACKUP_MINIMUM_CHANGED',
+    accepted_first: ['ACTION_NOT_ALLOWED','accepted','Harithiya'],
+    moved: ['ORDER_REROUTED','Naseem',52,'staff-backup-retry',false],
+    same_checkout: true, role: 'Call Center Agent', same_command: true, second_press: 'ORDER_CONTENT_CHANGED',
+    old_branch: 'ORDER_BRANCH_MISMATCH', after_accept: [true,'accepted'], events: 1, receipt: [0,1,'Naseem'],
+  });
+});
+
 test('the internal modifier projections are only accessible by the service role', async () => {
   const result = await withModifiers(`
     set local role service_role;

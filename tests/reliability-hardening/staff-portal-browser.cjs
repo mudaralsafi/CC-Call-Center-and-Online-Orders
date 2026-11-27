@@ -34,6 +34,14 @@ async function main() {
     let hasDraft = true;
     let timeoutSettings = { enabled: true, waitMinutes: 2, revision: 1 };
     let timeoutConflict = false;
+    const backupCommands = [];
+    const createdAt = new Date(Date.now()-180000).toISOString();
+    const waitingOnline = [
+      { id: 'qa-branch-timeout', orderNo: '99901', status: 'waiting', branch: 'Naseem', source: 'customer_web',
+        createdAt, branchResponseTimedOutAt: new Date().toISOString(), contentVersion: 1 },
+      { id: 'qa-branch-unavailable', orderNo: '99902', status: 'waiting', branch: 'Harithiya', source: 'customer_web',
+        createdAt, branchUnavailabilityReason: 'offline', contentVersion: 1 },
+    ];
     const testArea = { id: 'qa-area', area: 'Synthetic Area', branch: 'Naseem', fee: 2000, eta: 45,
       backupMode: 'manual', backups: [{ branch: 'Harithiya', rank: 1 }] };
     const onlineArea = { id: 'qa-online-area', area: testArea.area, source_route_id: 'qa-route-uuid', name_en: testArea.area,
@@ -105,15 +113,33 @@ async function main() {
         }
         return route.fulfill({ json: timeoutSettings });
       }
+      if (endpoint === 'action') {
+        assert.equal(token, 'qa-agent');
+        const command = req.postDataJSON();
+        assert.equal(command.action, 'retry_backup');
+        assert.equal(command.observedStatus, 'waiting');
+        assert.equal(command.expectedContentVersion, 1);
+        assert(command.commandId);
+        const order = waitingOnline.find(entry => entry.id === command.orderId);
+        assert(order);
+        const updatedAt = new Date().toISOString();
+        if (order.id === 'qa-branch-timeout') {
+          const { branchResponseTimedOutAt, ...rest } = order;
+          return route.fulfill({ status: 409, json: { ok: false, code: 'ACTION_NOT_ALLOWED',
+            currentOrder: { ...rest, status: 'accepted', stateUpdatedAt: updatedAt }, updatedAt } });
+        }
+        backupCommands.push(command.commandId);
+        if (backupCommands.length === 1) {
+          return route.fulfill({ json: { ok: true, code: 'BACKUP_CART_UNAVAILABLE', order, updatedAt } });
+        }
+        if (backupCommands.length === 2) return route.abort('failed');
+        const { branchUnavailabilityReason, ...rest } = order;
+        return route.fulfill({ json: { ok: true, code: 'ORDER_REROUTED',
+          order: { ...rest, branch: 'Jadriya Mall', contentVersion: 2, eta: 52, stateUpdatedAt: updatedAt }, updatedAt } });
+      }
       if (endpoint === 'bootstrap') return route.fulfill({ json: { user: users[token],
         state: { cc74_menu: [{sku:'CC-1001',name:'Synthetic Burger',category:'Burgers',price:5000}],
-          ...(token === 'qa-agent' ? { cc6_orders: [{
-            id: 'qa-branch-timeout', orderNo: '99901', status: 'waiting', branch: 'Naseem', source: 'customer_web',
-            createdAt: new Date(Date.now()-180000).toISOString(), branchResponseTimedOutAt: new Date().toISOString(),
-          },{
-            id: 'qa-branch-unavailable', orderNo: '99902', status: 'waiting', branch: 'Harithiya', source: 'customer_web',
-            createdAt: new Date(Date.now()-180000).toISOString(), branchUnavailabilityReason: 'offline',
-          }] } : {}),
+          ...(token === 'qa-agent' ? { cc6_orders: waitingOnline } : {}),
           cc6_area_routes: [testArea], cc6_branch_load: { Naseem: { areaOverrides: { [testArea.id]: { closed: true } } } } },
         versions: {} } });
       return route.fulfill({ json: { state: {}, versions: {}, rows: [], orders: [], complaints: [], jobs: [] } });
@@ -263,8 +289,30 @@ async function main() {
     await page.locator('[data-call-nav="new-order"]').waitFor();
     await page.locator('#todayLiveOrders [data-branch-response-alert]').filter({ hasText: 'Branch did not respond.' }).waitFor();
     await page.locator('#todayLiveOrders [data-branch-response-alert]').filter({ hasText: 'The branch device is offline.' }).waitFor();
+    const dashboardRetry = page.locator('#todayLiveOrders [data-retry-backup-order="qa-branch-unavailable"]');
+    const notice = page.locator('#appNoticeMessage');
+    const closeNotice = () => page.locator('#appNoticeOk').click();
+    await dashboardRetry.click();
+    await notice.filter({ hasText: 'could not fulfill all items and options' }).waitFor();
+    await closeNotice();
     await page.locator('#dashboardViewAllOrders').click();
     await page.locator('#liveOrders [data-branch-response-alert]').filter({ hasText: 'The branch device is offline.' }).waitFor();
+    const listRetry = page.locator('#liveOrders [data-retry-backup-order="qa-branch-unavailable"]');
+    await listRetry.click();
+    await notice.filter({ hasText: 'Could not check backup branches' }).waitFor();
+    await closeNotice();
+    await listRetry.click();
+    await notice.filter({ hasText: 'Order sent to backup branch Jadriya Mall.' }).waitFor();
+    await closeNotice();
+    await listRetry.waitFor({ state: 'detached' });
+    assert.notEqual(backupCommands[0], backupCommands[1]);
+    assert.equal(backupCommands[1], backupCommands[2]);
+    const staleRetry = page.locator('#liveOrders [data-retry-backup-order="qa-branch-timeout"]');
+    await staleRetry.click();
+    await notice.filter({ hasText: 'Order status updated: ACCEPTED.' }).waitFor();
+    await closeNotice();
+    await staleRetry.waitFor({ state: 'detached' });
+    console.log('PASS agents can retry a backup with stock feedback, safely resend a lost request, and see acceptance win');
     assert.equal(await page.locator('#adminApp').isVisible(), false);
     assert.equal(homeRequests, before);
     await logout();
