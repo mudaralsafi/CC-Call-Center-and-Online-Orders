@@ -611,7 +611,14 @@ async function submitSelfPasswordChange(){
  }catch(e){if($('selfPasswordMsg'))$('selfPasswordMsg').textContent='';alert('Could not change password.');}
  finally{if(btn)btn.disabled=false}
 }
-function showLoggedOut(message=''){setAdminSidebarCollapsed(true);$('adminSidebarLauncher')?.classList.add('hidden');document.body.classList.add('login-view');clearLiveSession();['callApp','branchApp','adminApp'].forEach(id=>$(id).classList.add('hidden'));$('accessHome').classList.remove('hidden');$('logoutBtn').classList.add('hidden');renderSessionChip();if($('homeLoginError'))$('homeLoginError').textContent='';setLiveChip('ready to login',false);if(message)setTimeout(()=>alert(message),0)}
+function showLoggedOut(message=''){
+ $('adminApp').classList.remove('cc-admin-portal');
+ setAdminSidebarCollapsed(true);$('adminSidebarLauncher')?.classList.add('hidden');
+ document.body.classList.add('login-view');clearLiveSession();window.CCCustomerChannelAdmin?.clearSession?.();
+ ['callApp','branchApp','adminApp'].forEach(id=>$(id).classList.add('hidden'));$('accessHome').classList.remove('hidden');
+ $('logoutBtn').classList.add('hidden');renderSessionChip();if($('homeLoginError'))$('homeLoginError').textContent='';
+ setLiveChip('ready to login',false);if(message)setTimeout(()=>alert(message),0);
+}
 function androidBridge(){return window.CityCenterAndroid||null}
 function androidDeviceBranch(){try{return androidBridge()?.getBranch?.()||''}catch{return''}}
 
@@ -675,7 +682,18 @@ function orderStats(phone){if(liveToken&&window.CCOrderReads)return window.CCOrd
 function refreshReviewBranchSelector(){const el=$('reviewBranch');if(!el)return;const prev=el.value;el.innerHTML=BRANCHES.map(b=>{const d=branchDeviceInfo(b),blocked=!d.known||d.offline,label=d.offline?'OFFLINE':d.status==='checking'?'CHECKING':d.status==='unavailable'?'STATUS UNAVAILABLE':'';return `<option value="${escapeHtml(b)}" ${blocked?'disabled':''}>${escapeHtml(b)}${label?' — '+label:''}</option>`}).join('');if(state.acceptedOrderEdit&&BRANCHES.includes(state.reviewSelectedBranch)){el.value=state.reviewSelectedBranch;el.disabled=true;return}if(BRANCHES.includes(prev)&&!branchDeviceInfo(prev).offline&&branchDeviceInfo(prev).known)el.value=prev;else{const first=BRANCHES.find(b=>{const d=branchDeviceInfo(b);return d.known&&!d.offline})||'';el.value=first}}
 function refreshBranchSelectors(){['branchScreenSelect','zoneBranch','hoursBranch','branchMgmtSelect','loginBranch','userBranch','complaintBranch'].forEach(id=>{const el=$(id);if(!el)return;const prev=el.value;el.innerHTML=BRANCHES.map(b=>`<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');el.value=BRANCHES.includes(prev)?prev:(BRANCHES[0]||'')});refreshReviewBranchSelector()}
 function initSelectors(){refreshBranchSelectors()}
-function renderAdminOverview(){}
+const adminTabPanels={home:'adminHome',branch:'adminBranch',pos:'adminPos',customer:'adminCustomerChannel',areas:'adminAreas',modifiers:'adminModifiers',audit:'adminAudit',settings:'adminSettings',users:'adminUsers'};
+const adminSidebarMedia=window.matchMedia?.('(min-width: 980px)');
+function adminTabsForRole(){
+ const role=currentRole();
+ if(role==='Admin')return Object.keys(adminTabPanels);
+ return role==='Supervisor'?['branch','audit']:[];
+}
+function openStorefrontEditor(){
+ if(currentRole()!=='Admin')return;
+ const shortcut=$('adminNavigation')?.querySelector('[data-customer-admin-url]');
+ if(shortcut)window.open(shortcut.dataset.customerAdminUrl,'_blank','noopener,noreferrer');
+}
 function setSettingsTab(tab){
  const allowed=new Set(['complaints','reasons','order-rejections','failed-deliveries','modification-rejections']);if(!allowed.has(tab))tab='complaints';state.adminSettingsTab=tab;
  document.querySelectorAll('[data-settings-tab]').forEach(b=>b.classList.toggle('active',b.dataset.settingsTab===tab));
@@ -683,15 +701,24 @@ function setSettingsTab(tab){
  if(tab==='complaints')renderComplaintTypeAdmin();else if(tab==='reasons')renderBranchOverrideReasonAdmin();else renderOutcomeReasonAdmin(tab);
 }
 function activateAdminTab(tab,customerChannelTab=''){
- const role=currentRole(),allowed=role==='Admin'?new Set(['branch','pos','customer','areas','modifiers','audit','settings','users']):new Set(['branch','audit']);
- if(!allowed.has(tab))tab=role==='Admin'?(localStorage.getItem('cc_admin_last_tab')||'branch'):'branch';if(!allowed.has(tab))tab='branch';
- state.adminTab=tab;localStorage.setItem('cc_admin_last_tab',tab);
+ const allowed=adminTabsForRole();
+ if(!allowed.length)return;
+ if(!allowed.includes(tab))tab=allowed[0];
+ state.adminTab=tab;
  if(tab!=='areas')closeAreaDrawer();
  if(tab==='customer'&&customerChannelTab)window.CCCustomerChannelAdmin?.setTab(customerChannelTab);
  const selectedCustomerTab=window.CCCustomerChannelAdmin?.getTab?.()||'overview';
- document.querySelectorAll('.admin-tabs button').forEach(b=>b.classList.toggle('active',b.dataset.atab===tab&&(tab!=='customer'||b.dataset.customerChannelTab===selectedCustomerTab)));
- const map={branch:'adminBranch',pos:'adminPos',customer:'adminCustomerChannel',areas:'adminAreas',modifiers:'adminModifiers',audit:'adminAudit',settings:'adminSettings',users:'adminUsers'};
- Object.entries(map).forEach(([key,id])=>$(id)?.classList.toggle('hidden',key!==tab));
+ document.querySelectorAll('.admin-tabs button').forEach(button=>{
+  const selected=button.dataset.atab===tab&&(tab!=='customer'||button.dataset.customerChannelTab===selectedCustomerTab);
+  button.classList.toggle('active',selected);
+  if(selected){
+   button.setAttribute('aria-current','page');
+   const group=button.closest('details');
+   if(group)group.open=true;
+  }else button.removeAttribute('aria-current');
+ });
+ Object.entries(adminTabPanels).forEach(([key,id])=>$(id)?.classList.toggle('hidden',key!==tab));
+ if(tab==='home')window.CCCustomerChannelAdmin?.renderHome?.();
  if(tab==='branch')renderBranchManagement();
  if(tab==='pos')renderAdminPos();
  if(tab==='customer')window.CCCustomerChannelAdmin?.render();
@@ -704,37 +731,43 @@ function activateAdminTab(tab,customerChannelTab=''){
 function setAdminSidebarCollapsed(collapsed){
  const app=$('adminApp'),drawer=$('adminSidebarDrawer'),toggle=$('adminSidebarToggle'),launcher=$('adminSidebarLauncher'),backdrop=$('adminSidebarBackdrop'),nav=$('adminNavigation');
  if(!app||!drawer||!toggle||!launcher||!backdrop||!nav)return;
- const isCollapsed=!!collapsed,isOpen=!isCollapsed&&!app.classList.contains('hidden');
+ const persistent=app.classList.contains('cc-admin-portal')&&adminSidebarMedia?.matches;
+ const isCollapsed=!!collapsed&&!persistent,isOpen=!isCollapsed&&!app.classList.contains('hidden');
  app.classList.toggle('cc-admin-nav-collapsed',isCollapsed);
  app.classList.toggle('cc-admin-nav-open',!isCollapsed);
  drawer.setAttribute('aria-hidden',String(isCollapsed));
  drawer.toggleAttribute('inert',isCollapsed);
  nav.setAttribute('aria-hidden',String(isCollapsed));
  nav.toggleAttribute('inert',isCollapsed);
- backdrop.classList.toggle('hidden',isCollapsed);
+ backdrop.classList.toggle('hidden',isCollapsed||persistent);
+ launcher.classList.toggle('cc-admin-desktop-hidden',Boolean(persistent));
  toggle.setAttribute('aria-expanded',String(!isCollapsed));
  launcher.setAttribute('aria-expanded',String(!isCollapsed));
  const openLabel=window.CCI18N?.t?.('Expand menu')||'Expand menu',closeLabel=window.CCI18N?.t?.('Collapse menu')||'Collapse menu';
  launcher.setAttribute('aria-label',isCollapsed?openLabel:closeLabel);launcher.title=isCollapsed?openLabel:closeLabel;
  toggle.setAttribute('aria-label',closeLabel);toggle.title=closeLabel;
- document.body.classList.toggle('cc-admin-menu-open',isOpen);
- localStorage.setItem('cc_admin_nav_collapsed',isCollapsed?'1':'0');
+ document.body.classList.toggle('cc-admin-menu-open',isOpen&&!persistent);
 }
 function configureAdminTabs(){
- const role=currentRole(),allowed=role==='Admin'?new Set(['branch','pos','customer','areas','modifiers','audit','settings','users']):new Set(['branch','audit']);
- document.querySelectorAll('.admin-tabs button').forEach(b=>b.classList.toggle('hidden',!allowed.has(b.dataset.atab)));
+ const role=currentRole(),allowed=adminTabsForRole();
+ document.querySelectorAll('.admin-tabs button').forEach(b=>b.classList.toggle('hidden',!allowed.includes(b.dataset.atab)));
  const navGroups=[...document.querySelectorAll('.cc-admin-nav-group')];navGroups.forEach(group=>group.classList.toggle('hidden',![...group.querySelectorAll('button')].some(button=>!button.classList.contains('hidden'))));
  document.querySelector('.admin-tabs')?.classList.toggle('single-group',navGroups.filter(group=>!group.classList.contains('hidden')).length===1);
- if(!allowed.has(state.adminTab))state.adminTab=role==='Admin'?(localStorage.getItem('cc_admin_last_tab')||'branch'):'branch';
  if($('manageBranchesBtn'))$('manageBranchesBtn').classList.toggle('hidden',role!=='Admin');
  activateAdminTab(state.adminTab);
 }
 function showSurface(which){
  document.body.classList.remove('login-view');
  $('accessHome').classList.add('hidden');$('callApp').classList.toggle('hidden',which!=='call');$('branchApp').classList.toggle('hidden',which!=='branch');$('adminApp').classList.toggle('hidden',which!=='admin');$('logoutBtn').classList.remove('hidden');renderSessionChip();
- $('adminSidebarLauncher')?.classList.toggle('hidden',which!=='admin');if(which!=='admin')setAdminSidebarCollapsed(true);
+ $('adminSidebarLauncher')?.classList.toggle('hidden',which!=='admin');
+ $('adminApp').classList.toggle('cc-admin-portal',which==='admin'&&currentRole()==='Admin');
+ if(which!=='admin')setAdminSidebarCollapsed(true);
  if(which==='branch'){$('branchScreenSelect').value=assignedBranch();$('branchSessionBadge').textContent=assignedBranch();renderBranchLoadBar();renderBranch();}
- if(which==='admin'){setAdminSidebarCollapsed(true);configureAdminTabs();renderAreaOptions();}
+ if(which==='admin'){
+  state.adminTab=currentRole()==='Admin'?'home':'branch';
+  document.querySelectorAll('#adminNavigation details[open]').forEach(group=>{group.open=false});
+  setAdminSidebarCollapsed(true);configureAdminTabs();renderAreaOptions();
+ }
 }
 function routeForLoggedInUser(){
  const role=currentRole();
@@ -2788,7 +2821,28 @@ if($('addModifierGroup'))$('addModifierGroup').onclick=addModifierGroupEditor;
 
 
 document.querySelectorAll('.branch-tabs button').forEach(b=>b.onclick=()=>{state.branchTab=b.dataset.btab;document.querySelectorAll('.branch-tabs button').forEach(x=>x.classList.toggle('active',x===b));renderBranch()});
-document.querySelectorAll('.admin-tabs button').forEach(b=>b.onclick=()=>{if(!b.classList.contains('hidden')){if(b.dataset.customerAdminUrl){if(currentRole()==='Admin')window.open(b.dataset.customerAdminUrl,'_blank','noopener,noreferrer');return}activateAdminTab(b.dataset.atab,b.dataset.customerChannelTab||'');setAdminSidebarCollapsed(true);$('adminSidebarLauncher')?.focus()}});
+document.querySelectorAll('.admin-tabs button').forEach(button=>{
+ button.onclick=()=>{
+  if(button.classList.contains('hidden'))return;
+  if(button.dataset.customerAdminUrl){openStorefrontEditor();return}
+  activateAdminTab(button.dataset.atab,button.dataset.customerChannelTab||'');
+  if(!($('adminApp').classList.contains('cc-admin-portal')&&adminSidebarMedia?.matches)){
+   setAdminSidebarCollapsed(true);$('adminSidebarLauncher')?.focus();
+  }
+ };
+});
+document.querySelectorAll('[data-admin-shortcut]').forEach(button=>{
+ button.onclick=()=>{
+  const tab=button.dataset.adminShortcut;
+  activateAdminTab(tab,tab==='customer'?'overview':'');
+  const heading=$(adminTabPanels[tab])?.querySelector('h1');
+  if(heading){heading.tabIndex=-1;heading.focus()}
+ };
+});
+if($('adminContinueStorefront'))$('adminContinueStorefront').onclick=openStorefrontEditor;
+adminSidebarMedia?.addEventListener?.('change',()=>{
+ if(!$('adminApp').classList.contains('hidden'))setAdminSidebarCollapsed(true);
+});
 setAdminSidebarCollapsed(true);
 if($('adminSidebarLauncher'))$('adminSidebarLauncher').onclick=()=>{setAdminSidebarCollapsed(false);requestAnimationFrame(()=>document.querySelector('#adminNavigation button.active:not(.hidden)')?.focus())};
 if($('adminSidebarToggle'))$('adminSidebarToggle').onclick=()=>{setAdminSidebarCollapsed(true);$('adminSidebarLauncher')?.focus()};

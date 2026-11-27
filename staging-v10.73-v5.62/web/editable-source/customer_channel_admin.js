@@ -3,6 +3,8 @@
   'use strict';
   const API='https://crtaidddnnybksaupidx.supabase.co/functions/v1/city-center-customer-admin-api';
   const state={data:null,loading:false,error:'',tab:'overview',menuSearch:'',modifierGroupId:''};
+  let pendingLoad=null;
+  let lastLoadedAt=0;
   const root=()=>document.getElementById('customerChannelAdminRoot');
   const language=()=>window.CCI18N?.language||(localStorage.getItem('cc_ui_language')==='en'?'en':'ar');
   const isArabic=()=>language()==='ar';
@@ -23,12 +25,44 @@
     return payload;
   }
 
-  async function load(force=false){
-    if(state.loading||(!force&&state.data))return;
-    state.loading=true;state.error='';renderShell();
-    try{state.data=await request('bootstrap');if(!state.modifierGroupId)state.modifierGroupId=state.data.modifierGroups?.find(x=>x.is_active)?.id||state.data.modifierGroups?.[0]?.id||''}
-    catch(error){state.error=error?.message||String(error)}
-    finally{state.loading=false;renderShell()}
+  function renderHomeStatus(){
+    const status=document.getElementById('adminOrderingStatus');
+    const draft=document.getElementById('adminStorefrontDraft');
+    if(!status||!draft)return;
+    const active=state.data?.settings?.active;
+    const theme=state.data?.theme;
+    const hasDraft=Boolean(theme?.draft_config&&theme.draft_updated_at
+      &&(!theme.published_at||Date.parse(theme.draft_updated_at)>Date.parse(theme.published_at))
+      &&JSON.stringify(theme.draft_config)!==JSON.stringify(theme.published_config));
+    const variant=state.error?'unknown':active===true?'open':active===false?'paused':state.loading||!state.data?'loading':'unknown';
+    const labels={
+      open:L('Online Ordering open','الطلبات أونلاين متاحة'),
+      paused:L('Online Ordering paused','الطلبات أونلاين متوقفة'),
+      loading:L('Checking Online Ordering…','جارٍ التحقق من حالة الطلبات أونلاين…'),
+      unknown:L('Online Ordering status unavailable','تعذر التحقق من حالة الطلبات أونلاين')
+    };
+    status.dataset.state=variant;
+    status.textContent=labels[variant];
+    draft.classList.toggle('hidden',!hasDraft||Boolean(state.error));
+  }
+
+  function load(force=false){
+    if(pendingLoad)return pendingLoad;
+    if(!force&&state.data)return Promise.resolve();
+    state.loading=true;state.error='';renderShell();renderHomeStatus();
+    const attempt=request('bootstrap')
+      .then(data=>{
+        if(pendingLoad!==attempt)return;
+        state.data=data;lastLoadedAt=Date.now();
+        if(!state.modifierGroupId)state.modifierGroupId=data.modifierGroups?.find(x=>x.is_active)?.id||data.modifierGroups?.[0]?.id||'';
+      })
+      .catch(error=>{if(pendingLoad===attempt)state.error=error?.message||String(error)})
+      .finally(()=>{
+        if(pendingLoad!==attempt)return;
+        pendingLoad=null;state.loading=false;renderShell();renderHomeStatus();
+      });
+    pendingLoad=attempt;
+    return attempt;
   }
 
   function localizedName(record,fallback=''){return isArabic()?(record?.name_ar||record?.name_en||fallback):(record?.name_en||record?.name_ar||fallback)}
@@ -97,7 +131,7 @@
   function content(){return state.tab==='overview'?overview():state.tab==='menu'?menu():state.tab==='modifiers'?modifiers():state.tab==='delivery'?delivery():state.tab==='branches'?branches():state.tab==='providers'?providers():history()}
 
   function renderPageHeading(){const headings={overview:[L('Settings','الإعدادات'),L('Customer Web channel rules and separation.','قواعد وإعدادات موقع الزبون المستقلة.')],branches:[L('Branches','الفروع'),L('Customer Web branch access, services and timing.','فروع وخدمات وأوقات موقع الزبون.')],delivery:[L('Delivery Areas','مناطق التوصيل'),L('Customer Web areas, fees, providers and delivery times.','مناطق ورسوم وشركات وأوقات توصيل موقع الزبون.')],menu:[L('Menu & Prices','القائمة والأسعار'),L('Customer Web products, categories and prices.','منتجات وتصنيفات وأسعار موقع الزبون.')],modifiers:[L('Modifiers','الإضافات'),L('Customer Web choices, extras and additional prices.','خيارات وإضافات وأسعار موقع الزبون.')],history:[L('History','سجل التغييرات'),L('Customer Web configuration change history.','سجل تغييرات إعدادات موقع الزبون.')],providers:[L('Providers','شركات التوصيل'),L('Customer Web delivery providers and timing buffers.','شركات التوصيل والوقت الإضافي لموقع الزبون.')]};const current=headings[state.tab]||headings.overview;const title=document.getElementById('customerChannelPageTitle'),description=document.getElementById('customerChannelPageDescription');if(title)title.textContent=current[0];if(description)description.textContent=current[1]}
-  function renderShell(){const el=root();if(!el)return;renderPageHeading();document.getElementById('customerChannelRefresh').onclick=()=>load(true);if(state.loading&&!state.data){el.innerHTML='<div class="cc-channel-loading">Loading independent Customer Web configuration…</div>';return}if(state.error&&!state.data){el.innerHTML=`<div class="cc-channel-error"><b>Could not load Customer Web settings</b><span>${esc(state.error)}</span><button class="cc-btn cc-btn-primary" data-cc-retry>Retry</button></div>`;el.querySelector('[data-cc-retry]').onclick=()=>load(true);return}if(!state.data){el.innerHTML='';return}el.innerHTML=`${summary()}<div id="ccChannelMessage" class="cc-channel-message"></div>${content()}`;bind()}
+  function renderShell(){const el=root();if(!el||document.getElementById('adminCustomerChannel')?.classList.contains('hidden'))return;renderPageHeading();document.getElementById('customerChannelRefresh').onclick=()=>load(true);if(state.loading&&!state.data){el.innerHTML='<div class="cc-channel-loading">Loading independent Customer Web configuration…</div>';return}if(state.error&&!state.data){el.innerHTML=`<div class="cc-channel-error"><b>Could not load Customer Web settings</b><span>${esc(state.error)}</span><button class="cc-btn cc-btn-primary" data-cc-retry>Retry</button></div>`;el.querySelector('[data-cc-retry]').onclick=()=>load(true);return}if(!state.data){el.innerHTML='';return}el.innerHTML=`${summary()}<div id="ccChannelMessage" class="cc-channel-message"></div>${content()}`;bind()}
   function field(row,name){return row.querySelector(`[data-field="${name}"]`)}
   function value(row,name){const el=field(row,name);return el?.type==='checkbox'?el.checked:el?.value}
   function message(textValue,error=false){const el=document.getElementById('ccChannelMessage');if(!el)return;el.textContent=textValue;el.className='cc-channel-message '+(error?'error':'success');if(textValue)setTimeout(()=>{if(el.textContent===textValue)el.textContent=''},4500)}
@@ -121,9 +155,25 @@
 
   window.CCCustomerChannelAdmin={
     render(){if(typeof currentRole==='function'&&currentRole()!=='Admin')return;load(false).then(()=>renderShell())},
+    renderHome(){
+      if(currentRole()!=='Admin')return;
+      renderHomeStatus();
+      return load(Date.now()-lastLoadedAt>30000);
+    },
+    clearSession(){
+      pendingLoad=null;lastLoadedAt=0;
+      Object.assign(state,{data:null,loading:false,error:'',tab:'overview',menuSearch:'',modifierGroupId:''});
+      root()?.replaceChildren();
+      renderHomeStatus();
+    },
     refresh(){return load(true)},
     setTab(tab){if(tab==='home'||tab==='design')tab='overview';if(!validTabs.has(tab))return;state.tab=tab;renderShell()},
     getTab(){return state.tab}
   };
-  document.addEventListener('cc:languagechange',()=>{if(state.data)renderShell()});
+  document.addEventListener('cc:languagechange',()=>{if(state.data)renderShell();renderHomeStatus()});
+  document.addEventListener('visibilitychange',()=>{
+    if(!document.hidden&&currentRole()==='Admin'&&!document.getElementById('adminHome')?.classList.contains('hidden')){
+      load(true);
+    }
+  });
 })();

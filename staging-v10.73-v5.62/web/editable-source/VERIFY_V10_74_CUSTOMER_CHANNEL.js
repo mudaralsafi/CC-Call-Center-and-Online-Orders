@@ -22,15 +22,16 @@ const channelMigration = backend(path.join('migrations', '20260902145910_custome
 const indexMigration = backend(path.join('migrations', '20260902145923_customer_web_channel_fk_indexes.sql'));
 const orderMigration = backend(path.join('migrations', '20260902145936_customer_channel_normalized_order_create.sql'));
 
-const groups = [...html.matchAll(/<section class="cc-admin-nav-group ([^"]+)"[\s\S]*?<div class="cc-admin-nav-group-list">([\s\S]*?)<\/div>\s*<\/section>/g)];
-if (groups.length !== 2) throw new Error(`Expected exactly two full admin navigation columns, found ${groups.length}`);
-
-const labels = body => [...body.matchAll(/<button[^>]*>[\s\S]*?<span>([^<]+)<\/span><\/button>/g)].map(match => match[1].replace('&amp;', '&'));
-const expectedCallCenter = ['Branches', 'Delivery Areas', 'Menu & Prices', 'Modifiers', 'History', 'Settings', 'Users'];
-const expectedCustomer = ['Branches', 'Delivery Areas', 'Menu & Prices', 'Modifiers', 'History', 'Settings', 'Providers'];
-if (JSON.stringify(labels(groups[0][2])) !== JSON.stringify(expectedCallCenter)) throw new Error('Call Center page names or order changed');
-const customerLabels = labels(groups[1][2]).filter(label => !['Customer Website Admin'].includes(label));
-if (JSON.stringify(customerLabels) !== JSON.stringify(expectedCustomer)) throw new Error('Existing Customer Web page names or relative order changed');
+const sidebar = html.match(/<nav class="admin-tabs cc-admin-nav"[^>]*>([\s\S]*?)<\/nav>/)?.[1] || '';
+const groups = [...sidebar.matchAll(/<summary>([^<]+)<\/summary>/g)].map(match=>match[1].replace('&amp;', '&'));
+const expectedGroups = ['Menu & Pricing','Branches & Delivery','Online Ordering','Staff & Order Rules','Change History'];
+if (JSON.stringify(groups)!==JSON.stringify(expectedGroups)) throw new Error('Admin settings groups changed');
+for (const route of ['home','branch','areas','pos','modifiers','audit','settings','users']) {
+  requireText(sidebar, `data-atab="${route}"`, 'Staff Portal settings route');
+}
+for (const route of ['branches','delivery','menu','modifiers','history','overview','providers']) {
+  requireText(sidebar, `data-customer-channel-tab="${route}"`, 'Online Ordering settings route');
+}
 
 for (const marker of [
   'id="adminSidebarToggle"', 'id="adminNavigation"', 'cc-admin-nav-collapsed',
@@ -39,7 +40,7 @@ for (const marker of [
 ]) requireText(`${html}\n${app}\n${css}`, marker, 'expandable customer admin navigation');
 
 for (const marker of [
-  'CALL CENTER', 'CUSTOMER WEB', 'Menu & Prices', 'Delivery Areas', 'Providers',
+  'Admin Home', 'Online Ordering', 'Menu & Pricing', 'Delivery Areas', 'Delivery providers',
   'Expand menu', 'Collapse menu',
 ]) requireText(`${html}\n${i18n}`, marker, 'aligned bilingual admin label');
 

@@ -2899,3 +2899,69 @@ html[dir="rtl"] .dashboard-kpi>strong{grid-column:2}
 .online-complaint-details { white-space: pre-wrap; overflow-wrap: anywhere; }
 .online-complaint-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .online-complaint-row img { display: block; max-inline-size: min(480px, 100%); max-block-size: 480px; object-fit: contain; margin-block-start: 8px; }
+
+/* Sidebar and home for the Admin role. */
+.cc-admin-menu-launcher.cc-admin-desktop-hidden { display: none !important; }
+#adminApp.cc-admin-portal { background: #f3f5f8 !important; }
+#adminApp.cc-admin-portal .cc-admin-shell { background: #f3f5f8 !important; }
+#adminApp.cc-admin-portal .cc-admin-sidebar { background: #10233b !important; }
+#adminApp.cc-admin-portal .cc-admin-sidebar::before { display: none !important; }
+#adminApp .cc-admin-brand-copy span { white-space: normal; line-height: 1.45; }
+#adminApp .cc-admin-nav-group summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-block-size: 42px; padding: 7px 9px; list-style: none; color: #fff; font-weight: 700; cursor: pointer;
+}
+#adminApp .cc-admin-nav-group summary::-webkit-details-marker { display: none; }
+#adminApp .cc-admin-nav-group summary::after {
+  content: ""; flex: 0 0 7px; block-size: 7px;
+  border: solid #bdcbe0; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+#adminApp .cc-admin-nav-group[open] summary::after { transform: rotate(225deg); }
+#adminApp .cc-admin-nav-group:not([open]) .cc-admin-nav-group-list { display: none !important; }
+#adminApp .cc-admin-nav-group-list button > span:last-child { white-space: normal !important; overflow-wrap: anywhere; }
+#adminApp .cc-admin-home-link { inline-size: 100%; justify-content: flex-start; }
+#adminApp.cc-admin-portal .cc-admin-nav button.active { background: #354c68 !important; box-shadow: none !important; }
+#adminApp .cc-admin-home { inline-size: min(100%, 820px); padding: clamp(12px, 3vw, 23px) 0; }
+.cc-admin-home-head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 12px; margin-block-end: 24px;
+}
+.cc-admin-home h1, .cc-admin-home h2, .cc-admin-home p { margin: 0; }
+.cc-admin-home h1 { color: #10233b; font-size: clamp(24px, 3vw, 31px); line-height: 1.3; }
+.cc-admin-home h2 { color: #18273a; font-size: 17px; line-height: 1.5; }
+.cc-admin-ordering-status {
+  display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px;
+  border-radius: 25px; background: #e7edf4; color: #43536b; font-size: 13px; font-weight: 700;
+}
+.cc-admin-ordering-status::before { content: ""; inline-size: 7px; block-size: 7px; border-radius: 50%; flex: 0 0 7px; background: currentColor; }
+.cc-admin-ordering-status[data-state="open"] { background: #e2f2e9; color: #1b6548; }
+.cc-admin-ordering-status[data-state="paused"] { background: #fce7e9; color: #9a2536; }
+.cc-admin-storefront-draft {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 13px;
+  border: 1px solid #d9e0e8; border-inline-start: 4px solid #ba193a;
+  border-radius: 10px; padding: 16px; background: #fff;
+}
+.cc-admin-storefront-draft p { color: #526173; margin-block-start: 3px; }
+.cc-admin-shortcuts { margin-block-start: 26px; }
+.cc-admin-shortcuts button {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  inline-size: 100%; padding: 13px 0; border: 0; border-block-end: 1px solid #d9e0e8;
+  border-radius: 0; background: transparent; text-align: start; color: #10233b;
+}
+.cc-admin-shortcuts small { display: block; margin-block-start: 4px; color: #526173; }
+.cc-admin-shortcuts button:hover strong { text-decoration: underline; }
+.cc-admin-shortcut-arrow { color: #526173; font-size: 23px; line-height: 1; }
+html[dir="rtl"] .cc-admin-shortcut-arrow { transform: scaleX(-1); }
+@media (min-width: 980px) {
+  #adminApp.cc-admin-portal .cc-admin-shell { display: grid !important; grid-template-columns: 258px minmax(0, 1fr) !important; align-items: stretch; }
+  html[dir] #adminApp.cc-admin-portal .cc-admin-sidebar {
+    position: static !important; transform: none !important; width: auto !important;
+    height: auto !important; max-height: none !important; box-shadow: none !important;
+  }
+  #adminApp.cc-admin-portal .cc-admin-menu-toggle,
+  #adminApp.cc-admin-portal .cc-admin-mobile-title { display: none !important; }
+  #adminApp.cc-admin-portal .cc-admin-nav { grid-template-columns: minmax(0, 1fr) !important; gap: 5px !important; }
+  #adminApp.cc-admin-portal .cc-admin-nav-group { padding: 2px !important; border: 0 !important; border-radius: 8px !important; background: transparent !important; }
+  #adminApp.cc-admin-portal .cc-admin-nav-group[open] { background: #1b314b !important; }
+  #adminApp.cc-admin-portal .cc-admin-nav-group-list { padding-inline: 8px; }
+}
