@@ -67,6 +67,21 @@
 }
 .cc-delivery-copy > span { color: var(--cc-muted-text); font-size: 10px; }
 .cc-delivery-copy > strong { font-size: 13px; font-weight: 600; }
+.cc-delivery-notice[data-visible="true"] {
+  padding: 8px 16px;
+  color: var(--cc-muted-text);
+  font-size: 13px;
+}
+.cc-delivery-notice > div { display: flex; flex-wrap: wrap; gap: 12px; }
+.cc-delivery-notice button {
+  border: 0;
+  padding: 0;
+  min-height: 44px;
+  color: var(--color-accent-700);
+  background: transparent;
+  text-decoration: underline;
+  cursor: pointer;
+}
 .cc-visually-hidden {
   position: absolute;
   width: 1px;

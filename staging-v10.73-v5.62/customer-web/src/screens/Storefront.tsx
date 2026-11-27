@@ -200,7 +200,7 @@ function deliveryPill(v: ViewModel) {
           <span data-cc-element="menu.span.016">{T['home.deliverTo']}</span>
           {v.areaMins > 0 && <span data-cc-element="menu.div.020"> · <span data-cc-element="menu.span.022">{v.areaMins}</span> <span data-cc-element="menu.span.021">{T['common.minutes']}</span></span>}
         </span>
-        <strong data-cc-element="menu.span.017">{v.areaName}</strong>
+        <strong data-cc-element="menu.span.017">{v.hasDeliveryAddress ? v.areaName : T['common.deliverTo']}</strong>
       </span>
       <span data-cc-element="menu.span.018" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="m6 9 6 6 6-6" /></svg></span>
     </button>
@@ -229,6 +229,7 @@ function home(v: ViewModel) {
   const T = v.t;
   return <>
     {storeHeader(v)}
+    <DeliveryNotice v={v} />
     {(v.showHero || v.showPoster) && <section className="cc-store-promos">
       <header className="cc-store-section-heading">
         <h2>{T['home.offers']}</h2>
@@ -265,6 +266,7 @@ function catalog(v: ViewModel) {
   return <CatalogFrame onCategory={v.onVisibleCategory} topLabel={T['nav.toTop']}>
     <div className="cc-catalog-sticky">
       {storeHeader(v)}
+      <DeliveryNotice v={v} showEstimate />
       {/* DESIGN-QUESTION: Config lists search. Approved screens 08–10 omit the control. */}
       {categoryList(v)}
     </div>
@@ -277,6 +279,20 @@ function catalog(v: ViewModel) {
     </div>}
     <footer className="cc-catalog-footer">{T['menu.currencyFooter']}</footer>
   </CatalogFrame>;
+}
+
+export function DeliveryNotice({ v, showEstimate }: { v: ViewModel; showEstimate?: boolean }) {
+  const estimate = showEstimate && v.areaMins > 0
+    ? `${v.areaName} ${v.t['checkout.etaPrefix']} ${v.areaMins} ${v.t['common.minutes']}`
+    : '';
+  const message = v.deliveryNotice || estimate;
+  return <div className="cc-delivery-notice" data-visible={Boolean(message)} data-testid="delivery-notice">
+    <span role="status">{message}</span>
+    {v.canRetryDelivery && <div>
+      <button type="button" onClick={v.retryDelivery}>{v.t['delivery.retry']}</button>
+      <button type="button" onClick={v.goArea}>{v.t['delivery.changeAddress']}</button>
+    </div>}
+  </div>;
 }
 
 export function Storefront(v: ViewModel) {

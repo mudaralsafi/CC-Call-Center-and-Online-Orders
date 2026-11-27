@@ -151,4 +151,9 @@ export default {
   'help.faqDraft': "Placeholder for review. Add the approved questions and answers here.",
   'help.legalDraft': "Placeholder for review. Add the approved terms and privacy policy here.",
   'checkout.unavailable': "Delivery is temporarily unavailable for this address. Please try again later.",
+  'delivery.unavailable': 'Delivery is temporarily unavailable in this area.',
+  'delivery.checking': 'Checking delivery availability…',
+  'delivery.checkFailed': 'Could not check delivery availability.',
+  'delivery.retry': 'Check again',
+  'delivery.changeAddress': 'Change address',
 } as const;

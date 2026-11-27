@@ -151,4 +151,9 @@ export default {
   'help.faqDraft': "نص مؤقت للمراجعة. تُضاف الأسئلة والأجوبة المعتمدة هنا.",
   'help.legalDraft': "نص مؤقت للمراجعة. تُضاف الشروط وسياسة الخصوصية المعتمدة هنا.",
   'checkout.unavailable': "التوصيل غير متاح حالياً لهذا العنوان. حاول مرة ثانية لاحقاً.",
+  'delivery.unavailable': 'التوصيل غير متاح حالياً لهذه المنطقة.',
+  'delivery.checking': 'جارٍ التحقق من توفر التوصيل…',
+  'delivery.checkFailed': 'تعذر التحقق من توفر التوصيل.',
+  'delivery.retry': 'إعادة التحقق',
+  'delivery.changeAddress': 'تغيير العنوان',
 } as const;

@@ -452,6 +452,26 @@ Deno.serve(async (req) => {
     if (action === "complaint-submit" && Number(req.headers.get("content-length")) > 3 * 1024 * 1024)
       return json({ error: "Photo exceeds 2 MB." }, 413);
     const body = await req.json().catch(() => ({}));
+    if (action === "delivery-availability") {
+      const addressId = cleanText(body?.addressId, 80);
+      if (!/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(addressId))
+        return json({ error: "Delivery address is required" }, 400);
+
+      const [customer] = await readRows(`cc_customers_core?select=id&auth_user_id=eq.${encodeURIComponent(auth.uid)}&limit=1`);
+      if (!customer) return json({ error: "Delivery address not found" }, 404);
+      const [address] = await readRows(`cc_customer_addresses_core?select=area&id=eq.${addressId}&customer_id=eq.${encodeURIComponent(customer.id)}&is_active=eq.true&limit=1`);
+      if (!address) return json({ error: "Delivery address not found" }, 404);
+
+      const { response, body: route } = await rpc("cc_route_customer_channel_order_secure", {
+        p_channel_code: CUSTOMER_CHANNEL,
+        p_area: address.area,
+      });
+      if (response.ok && route?.ok === true && Number.isInteger(route.eta) && route.eta > 0)
+        return json({ availability: { available: true, eta: route.eta } });
+      if (response.ok && route?.ok === false && ["CHANNEL_DISABLED", "AREA_NOT_CONFIGURED", "NO_BRANCH_AVAILABLE"].includes(route.error))
+        return json({ availability: { available: false } });
+      return json({ error: "Could not check delivery availability" }, 503);
+    }
     let customer = await ensureCustomer(auth, body.phone);
 
     if (action === "profile") {

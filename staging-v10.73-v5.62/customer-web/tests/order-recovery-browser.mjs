@@ -29,9 +29,14 @@ const browser=await chromium.launch(exe?{executablePath:exe,headless:true,ignore
 const sent=[],orders=new Map();let loseResponse=true;
 const complaints=[];let loseComplaintResponse=true;
 let deliveryUnavailable=false;
+let addressCheck;
+let quoteRequests=0;
 let profilePause;
 let customer={id:'qa-customer',firstName:'QA',lastName:'Customer',phone:'07701234567',canOrder:true};
-const addresses=[{id:'qa-address',area:'QA',street:'QA',details:'',city:'Baghdad',label:'QA'}];
+const addresses=[
+  {id:'qa-address',area:'QA',street:'QA',details:'',city:'Baghdad',label:'QA'},
+  {id:'qa-address-other',area:'QA2',street:'Other street',details:'',city:'Baghdad',label:'Other address'},
+];
 const bootstrap={categories:[{id:'qa-cat',name_ar:'اختبار',name_en:'Test'}],items:[{id:'qa-meal',sku:'QA-1',category_id:'qa-cat',name_ar:'وجبة اختبار',name_en:'QA meal',price:5000}],modifierGroups:[{id:'qa-group',item_id:'qa-meal',name_ar:'اختيارات',name_en:'Choices',min_select:4,max_select:4}],modifierOptions:[{id:'salad',group_id:'qa-group',name_ar:'سلطة',name_en:'Salad',price_delta:0,repeatable:true,max_quantity:4},{id:'hummus',group_id:'qa-group',name_ar:'حمص',name_en:'Hummus',price_delta:0,repeatable:true,max_quantity:1}],areas:[{id:'qa-area',area:'QA',name_ar:'اختبار',name_en:'QA',delivery_fee:1000},{id:'qa-area-other',area:'QA2',name_ar:'منطقة أخرى',name_en:'Other QA area',delivery_fee:2000}],settings:{default_min_order:0},paymentMethods:['cash'],services:['delivery']};
 const context=await browser.newContext({viewport:{width:430,height:900},deviceScaleFactor:2});
 context.setDefaultTimeout(8000);
@@ -52,12 +57,19 @@ const mockCustomer=async route=>{
   }
   else if(action==='orders')data={orders:[...orders.values()]};
   else if(action==='track')data={order:[...orders.values()][0]};
+  else if(action==='delivery-availability'){
+    const {addressId}=JSON.parse(req.postData());
+    const availability=addressCheck ? await addressCheck(addressId) : {available:!deliveryUnavailable,eta:55};
+    if(!availability)return route.abort();
+    data={availability};
+  }
   else if(action==='complaint-submit'){
     complaints.push(JSON.parse(req.postData()));
     if(loseComplaintResponse){loseComplaintResponse=false;return route.abort();}
     data={reference:'CP-42'};
   }
   else if(action==='quote'){
+    quoteRequests++;
     if(deliveryUnavailable)return route.fulfill({status:409,contentType:'application/json',body:'{"error":"No customer-web branch is available"}'});
     data={quote:{subtotal:5000,deliveryFee:1000,discount:0,finalTotal:6000,branch:'QA',eta:30}};
   }
@@ -98,6 +110,54 @@ try {
   assert.equal(saved.cart[0].notes[0], '3 × Salad، 1 × Hummus');
   assert.equal(await el('cart.div.015').evaluate(element=>getComputedStyle(element).display),'block');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true,'Filled cart fits the mobile viewport');
+  const notice=page.getByTestId('delivery-notice');
+  await page.getByText(/QA · 55 min/).waitFor();
+  assert.equal(quoteRequests,0,'Checking an address never requests an order quote');
+  await page.goto(base+'/?lang=en');
+  await el('menu.span.022').filter({hasText:'55'}).waitFor();
+  let releaseFirst, primaryStarted, primaryResponse;
+  const primaryInFlight=new Promise(resolve=>{primaryStarted=resolve;});
+  const primaryDelayed=new Promise(resolve=>{releaseFirst=resolve;});
+  addressCheck=async addressId=>{
+    if(addressId==='qa-address'){
+      primaryStarted();
+      await primaryDelayed;
+      return {available:true,eta:99};
+    }
+    return {available:false};
+  };
+  await el('menu.button.013').click();
+  await page.getByRole('dialog').locator('.cc-sheet-address-select').first().click();
+  await primaryInFlight;
+  primaryResponse=page.waitForResponse(async response=>
+    response.url().endsWith('/delivery-availability') && (await response.json()).availability?.eta===99);
+  await el('menu.button.013').click();
+  await page.getByRole('dialog').getByRole('button',{name:/Other address/}).first().click();
+  await notice.getByText('Delivery is temporarily unavailable in this area.').waitFor();
+  releaseFirst();
+  await primaryResponse;
+  await el('shared.button.004').click();
+  assert.equal(await el('cart.button.088').isDisabled(),true);
+  assert.equal(await page.getByText('99 min', {exact:true}).count(),0);
+  assert.equal(await page.getByText(/3 × Salad/).count(),1);
+  addressCheck=()=>null;
+  await notice.getByRole('button',{name:'Check again'}).click();
+  await notice.getByText('Could not check delivery availability.').waitFor();
+  assert.equal(await el('cart.button.088').isEnabled(),true,'A failed precheck still allows the authoritative quote');
+  addressCheck=()=>({available:true,eta:62});
+  await notice.getByRole('button',{name:'Check again'}).click();
+  await el('cart.span.007').filter({hasText:'62 min'}).waitFor();
+  assert.equal(quoteRequests,0);
+  await page.goto(base+'/?lang=ar');
+  addressCheck=()=>({available:false});
+  await el('menu.button.013').click();
+  await page.getByRole('dialog').locator('.cc-sheet-address-select').last().click();
+  await notice.getByText('التوصيل غير متاح حالياً لهذه المنطقة.').waitFor();
+  addressCheck=undefined;
+  await el('menu.button.013').click();
+  await page.getByRole('dialog').locator('.cc-sheet-address-select').first().click();
+  await page.goto(base+'/cart?lang=en');
+  console.log('PASS: signed-in customer sees ETA before checkout, unavailable address retains cart, stale and failed checks recover, and Arabic status is translated');
   let resumeProfile;
   profilePause=new Promise(resolve=>{resumeProfile=resolve});
   try {
@@ -207,6 +267,7 @@ try {
   await guestPage.getByRole('alert').filter({hasText:'Delivery is temporarily unavailable for this address'}).waitFor();
   assert.match(guestPage.url(),/\/cart$/);
   deliveryUnavailable=false;
+  await guestPage.getByTestId('delivery-notice').getByRole('button',{name:'Check again'}).click();
   await guestPage.locator('[data-cc-element="cart.button.088"]').click();
   await guestPage.waitForURL('**/checkout');
   const resumed=await guestPage.evaluate(()=>JSON.parse(localStorage.getItem('cc.customer.cart.v1:newly-signed-in')));
