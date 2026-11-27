@@ -211,7 +211,7 @@ export interface ViewModel {
 
   /* orders + account */
   history: HistoryRowVM[]; historyCount: string;
-  notifBg: string; notifKnob: string; notifJustify: string; toggleNotif: Handler;
+  notificationsEnabled: boolean; notifBg: string; notifKnob: string; notifJustify: string; toggleNotif: Handler;
 
   /* auth */
   email: string; password: string; onEmail: InputHandler; onPassword: InputHandler;

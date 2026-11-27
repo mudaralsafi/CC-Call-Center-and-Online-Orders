@@ -138,7 +138,7 @@ export function AppScreens(v: ViewModel) {
     
     <div data-cc-element="cart.div.002" data-cc-section="header" className="cc-cart-header">
     <button data-cc-element="cart.button.003" onClick={v.goMenu} className="cc-round-back" aria-label={T['common.back']}><svg data-cc-element="cart.svg.004" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="m12 19 7-7-7-7"></path><path d="M5 12h14"></path></svg></button>
-    <span data-cc-element="cart.span.005" style={sx("flex:1;min-width:0")}><span data-cc-element="cart.span.006" style={sx("display:block;font:700 16px var(--font-heading)")}>{T['cart.title']}</span><span data-cc-element="cart.span.007" style={sx("display:block;font-size:11.5px;color:var(--color-neutral-600);margin-top:1px")}>{v.brandName} · {v.areaName} · {v.areaMins} {T['common.minutes']}</span></span>
+    <span data-cc-element="cart.span.005" style={sx("flex:1;min-width:0")}><span data-cc-element="cart.span.006" style={sx("display:block;font:700 16px var(--font-heading)")}>{T['cart.title']}</span><span data-cc-element="cart.span.007" style={sx("display:block;font-size:11.5px;color:var(--cc-muted);margin-top:1px")}>{v.brandName} · {v.areaName} · {v.areaMins} {T['common.minutes']}</span></span>
     <img data-cc-element="cart.img.008" src={v.brandLogo} alt="" style={sx("height:28px;width:auto;max-width:96px;object-fit:contain;flex:none")} />
     </div>
     
@@ -508,7 +508,7 @@ export function AppScreens(v: ViewModel) {
     </div>
     <div data-cc-element="account.div.019" style={sx("display:flex;align-items:center;gap:12px;padding:15px 16px;border-bottom:1px solid var(--color-divider)")}>
     <span data-cc-element="account.span.020" style={sx("flex:1;font:800 13.5px var(--font-heading)")}>{T['account.notifications']}</span>
-    <button data-cc-element="account.button.021" onClick={v.toggleNotif} style={sx(`width:46px;height:26px;border:1px solid var(--color-divider);background:${v.notifBg};cursor:pointer;padding:0;display:flex;align-items:center;justify-content:${v.notifJustify}`)}><span data-cc-element="account.span.022" style={sx(`width:18px;height:18px;background:${v.notifKnob};margin:0 2px`)}></span></button>
+    <button data-cc-element="account.button.021" type="button" role="switch" aria-label={T['account.notifications']} aria-checked={v.notificationsEnabled} onClick={v.toggleNotif} style={sx(`width:46px;height:26px;border:1px solid var(--color-divider);background:${v.notifBg};cursor:pointer;padding:0;display:flex;align-items:center;justify-content:${v.notifJustify}`)}><span data-cc-element="account.span.022" style={sx(`width:18px;height:18px;background:${v.notifKnob};margin:0 2px`)}></span></button>
     </div>
     <div data-cc-element="account.div.023" style={sx("display:flex;align-items:center;gap:12px;padding:15px 16px;border-bottom:1px solid var(--color-divider)")}>
     <span data-cc-element="account.span.024" style={sx("flex:1;font:800 13.5px var(--font-heading)")}>{T['account.language']}</span>
