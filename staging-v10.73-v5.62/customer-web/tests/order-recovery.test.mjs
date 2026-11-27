@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import { loadTS } from './support/load-ts.mjs';
 const storage = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,String(v)), removeItem: k => data.delete(k) }; };
 globalThis.localStorage = storage(); globalThis.sessionStorage = storage();
-globalThis.window = { location: { pathname: '/' }, history: { pushState() {} }, scrollTo() {}, CC_CONFIG: { supabaseUrl: 'https://fixture.invalid' } };
+globalThis.window = {
+  location: { pathname: '/' },
+  history: { state: null, pushState() {}, replaceState(value) { this.state = value; } },
+  scrollTo() {},
+  CC_CONFIG: { supabaseUrl: 'https://fixture.invalid' },
+};
 const { OrderingApp } = loadTS('src/app/OrderingApp.tsx');
 const { defaultConfig } = loadTS('src/config/defaultConfig.ts');
 const { saveDraft, readDraft, emptyDraft } = loadTS('src/app/orderDraft.ts');
@@ -12,7 +17,7 @@ function session(id='qa-user') { localStorage.setItem('cc.customer.session.v1', 
 function app() {
   const a = new OrderingApp({ config: defaultConfig, locale:'en', dir:'ltr', t:{'orders.today':'Today'}, onLocale() {} });
   a.setState = (update, callback) => { const prev = a.state; a.state = {...prev, ...(typeof update === 'function' ? update(prev) : update)}; a.componentDidUpdate(a.props, prev); callback?.(); };
-  a.loadOrders = async () => {};
+  a.refreshTracking = async () => {};
   return a;
 }
 function journal() {

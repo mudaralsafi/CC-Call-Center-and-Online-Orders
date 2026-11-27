@@ -6,6 +6,7 @@ import { money, fill, formatIraqiPhone } from '../lib/format';
 import { pathFor, parsePath } from './router';
 import { categoryIllustration } from './categoryIllustration';
 import { groupCatalogProducts, type CatalogProduct } from './catalogProducts';
+import { activeOrder, orderProgress, orderStatus } from './orderStatus';
 import type { Screen } from './types.routes';
 import type {
   AddressLabelVM, AreaRowVM, CartLineVM, CategoryStripVM, Dir, GroupVM,
@@ -109,6 +110,7 @@ interface State {
   areaQuery: string;
   addr: { street: Text; landmark: Text; label: Text };
   history: HistoryOrder[];
+  trackingInterrupted: boolean;
 }
 
 type Group = ModifierGroupConfig;
@@ -117,6 +119,8 @@ export class OrderingApp extends React.Component<Props, State> {
   private submitting = false;
   private itemReturn: Screen = 'catalog';
   private itemReturnScroll = 0;
+  private trackingTimer?: number;
+  private trackingRequest: { scope: string; target: string } | null = null;
   private addressReturn: Screen = 'menu';
   private scope = readCustomerSession()?.user?.id || 'guest';
   private restored = readDraft(this.scope);
@@ -158,6 +162,7 @@ export class OrderingApp extends React.Component<Props, State> {
     areaQuery: '',
     addr: { street: '', landmark: '', label: { ar: 'البيت', en: 'Home' } },
     history: [],
+    trackingInterrupted: false,
   };
 
   /* ------------------------------------------------------------------ config views */
@@ -319,17 +324,32 @@ export class OrderingApp extends React.Component<Props, State> {
     this.onPop();
     window.addEventListener('popstate', this.onPop);
     window.addEventListener('storage', this.onStorage);
+    window.addEventListener('online', this.refreshTracking);
+    window.addEventListener('offline', this.refreshTracking);
+    document.addEventListener('visibilitychange', this.refreshTracking);
     void this.restorePending();
     if (readCustomerSession()) void this.loadAccount();
   }
   componentWillUnmount() {
     window.removeEventListener('popstate', this.onPop);
     window.removeEventListener('storage', this.onStorage);
+    window.removeEventListener('online', this.refreshTracking);
+    window.removeEventListener('offline', this.refreshTracking);
+    document.removeEventListener('visibilitychange', this.refreshTracking);
+    window.clearTimeout(this.trackingTimer);
+    this.trackingRequest = null;
   }
   componentDidUpdate(_props: Props, previous: State) {
     if (previous.cart !== this.state.cart || previous.orderNote !== this.state.orderNote || previous.promo !== this.state.promo) {
       try { saveDraft(this.scope, this.state); }
       catch { this.setState({ error: this.props.locale === 'ar' ? 'تعذر حفظ السلة على هذا الجهاز. لا تغلق الصفحة.' : 'Your cart could not be saved on this device. Keep this page open.' }); }
+    }
+    if (previous.screen !== this.state.screen || previous.signedIn !== this.state.signedIn ||
+        previous.accountLoading !== this.state.accountLoading) {
+      if (this.state.trackingInterrupted) this.setState({ trackingInterrupted: false });
+      if (!this.submitting && this.state.screen === 'confirm' && this.state.lastOrder &&
+          this.state.lastOrder.no !== this.confirmationReference()?.no) this.setState({ lastOrder: null });
+      void this.refreshTracking();
     }
   }
   private onStorage = (event: StorageEvent) => {
@@ -379,7 +399,6 @@ export class OrderingApp extends React.Component<Props, State> {
     this.setState({ screen });
     this.push(screen);
     window.scrollTo(0, 0);
-    if (screen === 'orders' && this.state.signedIn) void this.loadOrders();
   }
 
   private cartStockError(cause: unknown) {
@@ -440,7 +459,12 @@ export class OrderingApp extends React.Component<Props, State> {
         } : this.state.addr,
       });
       if (selectedAddressId) localStorage.setItem('cc.customer.address.v1', selectedAddressId);
-      void this.loadOrders();
+      if (this.state.screen !== 'orders' && this.state.screen !== 'confirm') {
+        void this.fetchOrderHistory().then(history => {
+          if (scope === this.scope && scope === readCustomerSession()?.user?.id &&
+              this.state.screen !== 'orders') this.setState({ history });
+        }).catch(() => undefined);
+      }
       return body.customer;
     } catch (cause) {
       if (scope === this.scope) {
@@ -451,18 +475,93 @@ export class OrderingApp extends React.Component<Props, State> {
     }
   };
 
-  private loadOrders = async () => {
+  private async fetchOrderHistory(): Promise<HistoryOrder[]> {
+    const { orders } = await customerRequest<{ orders: CustomerOrder[] }>('orders');
+    return (orders || []).map(order => ({
+      no: String(order.orderNo),
+      when: order.createdAt ? new Date(order.createdAt).toLocaleString(this.props.locale === 'ar' ? 'ar-IQ' : 'en-IQ', { numberingSystem: 'latn' }) : '',
+      total: Number(order.finalTotal ?? order.total ?? 0),
+      status: String(order.status || ''),
+      lines: [String(order.branch || '')].filter(Boolean),
+    }));
+  }
+
+  private confirmationReference(): { no: string; status?: string } | null {
+    const entry = window.history.state;
+    if (entry?.scope && entry.scope !== this.scope) return null;
+    if (entry?.orderTracking?.scope === this.scope && entry.orderTracking.no) return entry.orderTracking;
+    return entry?.scope === this.scope && entry.order?.no ? entry.order : null;
+  }
+
+  private trackingTarget(): string | null {
+    const { screen, signedIn, accountLoading } = this.state;
+    if (!signedIn || accountLoading || this.scope !== readCustomerSession()?.user?.id) return null;
+    if (screen === 'orders') return 'orders';
+    return screen === 'confirm' ? this.confirmationReference()?.no ?? null : null;
+  }
+
+  private refreshTracking = async () => {
+    window.clearTimeout(this.trackingTimer);
+    const target = this.trackingTarget();
+    if (!target || document.hidden) return;
+    if (!navigator.onLine) {
+      const active = target === 'orders'
+        ? this.state.history.length === 0 || this.state.history.some(order => activeOrder(orderStatus(order.status)))
+        : !this.confirmationReference()?.status || activeOrder(orderStatus(this.confirmationReference()?.status));
+      if (active) this.setState({ trackingInterrupted: true });
+      return;
+    }
+    const scope = this.scope;
+    if (this.trackingRequest?.target === target && this.trackingRequest.scope === scope) return;
+    const request = { scope, target };
+    this.trackingRequest = request;
+    const isCurrent = () => this.trackingRequest === request && scope === this.scope && target === this.trackingTarget();
+    let poll = true;
+    let delay = 15_000;
     try {
-      const body = await customerRequest<{ orders: CustomerOrder[] }>('orders');
-      const history: HistoryOrder[] = (body.orders || []).map((order) => ({
-        no: String(order.orderNo),
-        when: order.createdAt ? new Date(order.createdAt).toLocaleString(this.props.locale === 'ar' ? 'ar-IQ' : 'en-IQ', { numberingSystem: 'latn' }) : '',
-        total: Number(order.finalTotal ?? order.total ?? 0),
-        status: String(order.status || ''),
-        lines: [String(order.status || ''), String(order.branch || '')].filter(Boolean),
-      }));
-      this.setState({ history });
-    } catch (cause) { this.fail(cause); }
+      if (target === 'orders') {
+        const history = await this.fetchOrderHistory();
+        if (isCurrent()) this.setState({ history, trackingInterrupted: false });
+        poll = history.some(order => activeOrder(orderStatus(order.status)));
+      } else {
+        const { order } = await customerRequest<{ order: CustomerOrder }>('track', { orderNo: target });
+        if (String(order?.orderNo) !== target) throw new Error('Tracking response did not match the order');
+        poll = activeOrder(orderStatus(order.status));
+        if (isCurrent()) {
+          window.history.replaceState({
+            ...window.history.state, orderTracking: { scope, no: target, status: order.status },
+          }, '');
+          this.setState(state => {
+            const previous = state.lastOrder?.no === target ? state.lastOrder : null;
+            return {
+              trackingInterrupted: false,
+              lastOrder: {
+                ...previous,
+                no: target,
+                when: previous?.when ?? this.t['orders.today'],
+                total: Number(order.finalTotal ?? order.total ?? previous?.total ?? 0),
+                status: String(order.status || ''),
+                lines: previous?.lines ?? (order.items ?? []).flatMap(item => {
+                  const label = item.name || item.name_snapshot || item.sku;
+                  const quantity = Number(item.qty ?? item.quantity);
+                  return label ? [(quantity > 1 ? quantity + '× ' : '') + label] : [];
+                }),
+              },
+            };
+          });
+        }
+      }
+    } catch (cause) {
+      if (isCurrent()) this.setState({ trackingInterrupted: true });
+      poll = !(cause instanceof CustomerRequestError && [401, 403].includes(cause.status));
+      delay = 30_000;
+    } finally {
+      const current = isCurrent();
+      if (this.trackingRequest === request) this.trackingRequest = null;
+      if (current && poll && !document.hidden && navigator.onLine) {
+        this.trackingTimer = window.setTimeout(this.refreshTracking, delay);
+      }
+    }
   };
 
   private rebuildOrderLine(raw: NonNullable<CustomerOrder['items']>[number]): CartLine | null {
@@ -803,7 +902,10 @@ export class OrderingApp extends React.Component<Props, State> {
       this.push('confirm');
       window.history.replaceState({ screen: 'confirm', scope, order }, '', pathFor('confirm'));
       window.scrollTo(0, 0);
-      void this.loadOrders();
+      window.history.replaceState({
+        ...window.history.state, orderTracking: { scope, no: order.no, status: order.status },
+      }, '');
+      void this.refreshTracking();
     } catch (cause) {
       // Only definite validation rejection permits a new request. Network
       // failures, 5xx and idempotency conflicts retain the original envelope.
@@ -902,7 +1004,7 @@ export class OrderingApp extends React.Component<Props, State> {
     }
     await signOutCustomer();
     this.scope = 'guest';
-    this.setState({ ...emptyDraft(), quote: null, pendingOrder: null, signedIn: false, accountLoading: false, profile: null, addresses: [], selectedAddressId: null, history: [], screen: 'signin' });
+    this.setState({ ...emptyDraft(), quote: null, pendingOrder: null, signedIn: false, accountLoading: false, profile: null, addresses: [], selectedAddressId: null, history: [], lastOrder: null, screen: 'signin' });
     this.push('signin');
   };
 
@@ -911,6 +1013,10 @@ export class OrderingApp extends React.Component<Props, State> {
   buildViewModel(): ViewModel {
     const s = this.state;
     const t = this.t;
+    const confirmationReference = s.screen === 'confirm' ? this.confirmationReference() : null;
+    const confirmationNo = confirmationReference?.no ?? null;
+    const confirmation = s.lastOrder?.no === confirmationNo ? s.lastOrder : null;
+    const confirmationStatus = orderStatus(confirmationReference?.status ?? confirmation?.status);
     const A = this.area;
     const addressAreaIdx = s.addressAreaIdx ?? s.areaIdx;
     const cashOnly = !this.flag('cardPayment', false);
@@ -1274,16 +1380,14 @@ export class OrderingApp extends React.Component<Props, State> {
       placeOrder: this.placeOrder,
 
       /* confirmation */
-      orderNo: s.lastOrder ? s.lastOrder.no : '',
+      orderNo: confirmationNo || '',
       orderTotal: s.lastOrder ? money(s.lastOrder.total) : '0',
       orderEta: s.lastOrder?.eta ?? null,
       orderLines: s.lastOrder ? s.lastOrder.lines.map((l) => this.nm(l)) : [],
-      orderStage: (() => {
-        const status = s.lastOrder?.status?.toLowerCase() ?? '';
-        if (/dispatched|on_the_way|out_for_delivery|delivered|خرج للتوصيل|تم التوصيل/.test(status)) return 2;
-        if (/accepted|preparing|confirmed|قيد التحضير|تم القبول/.test(status)) return 1;
-        return 0;
-      })(),
+      orderStage: orderProgress.findIndex(status => status === confirmationStatus),
+      orderStatusLabel: t['tracking.' + confirmationStatus],
+      orderNeedsSupport: confirmationStatus === 'failed' || confirmationStatus === 'cancelled',
+      trackingInterrupted: s.trackingInterrupted,
 
       /* address */
       addrBack: this.backFromAddress,
@@ -1312,11 +1416,15 @@ export class OrderingApp extends React.Component<Props, State> {
       }),
 
       /* orders + account */
-      history: s.history.map((o): HistoryRowVM => ({
-        no: o.no, when: this.nm(o.when), total: money(o.total),
-        summary: o.lines.map((l) => this.nm(l)).join(' · '),
-        reorder: () => { void this.reorder(o.no); },
-      })),
+      history: s.history.map((o): HistoryRowVM => {
+        const status = orderStatus(o.status);
+        return {
+          no: o.no, when: this.nm(o.when), total: money(o.total),
+          summary: o.lines.map((l) => this.nm(l)).join(' · '),
+          status: t['tracking.' + status], needsSupport: status === 'failed' || status === 'cancelled',
+          reorder: () => { void this.reorder(o.no); },
+        };
+      }),
       historyCount: fill(t['orders.count'], { n: s.history.length }),
       notificationsEnabled: s.notif,
       notifBg: s.notif ? red : 'transparent',

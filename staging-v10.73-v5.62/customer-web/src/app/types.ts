@@ -98,7 +98,10 @@ export interface SavedAddressVM {
 /** Area rows on the address screen carry a fee/time meta line; the picker rows do not. */
 export interface AreaRowVM { n: string; w: number; bg: string; dotBc: string; dotBg: string; pick: Handler; meta?: string }
 export interface AddressLabelVM { n: string; w: number; bc: string; bg: string; fg: string; pick: Handler }
-export interface HistoryRowVM { no: string; when: string; total: string; summary: string; reorder: Handler }
+export interface HistoryRowVM {
+  no: string; when: string; total: string; summary: string;
+  status: string; needsSupport: boolean; reorder: Handler;
+}
 export interface OtpBoxVM { ch: string; bc: string; bg: string }
 export interface KeypadKeyVM { label: string; bg: string; fg: string; press: Handler }
 
@@ -210,6 +213,7 @@ export interface ViewModel {
   labels: AddressLabelVM[];
 
   /* orders + account */
+  orderStatusLabel: string; orderNeedsSupport: boolean; trackingInterrupted: boolean;
   history: HistoryRowVM[]; historyCount: string;
   notificationsEnabled: boolean; notifBg: string; notifKnob: string; notifJustify: string; toggleNotif: Handler;
 

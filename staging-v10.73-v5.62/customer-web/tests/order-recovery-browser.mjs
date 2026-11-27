@@ -27,6 +27,7 @@ const base='http://127.0.0.1:'+server.address().port;
 const exe=process.env.CC_BROWSER_EXE||(process.platform==='win32'?'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe':undefined);
 const browser=await chromium.launch(exe?{executablePath:exe,headless:true,ignoreDefaultArgs:['--headless=old'],args:['--headless=new']}:{headless:true});
 const sent=[],orders=new Map();let loseResponse=true;
+let trackingRequests=0, trackingOffline=false;
 const complaints=[];let loseComplaintResponse=true;
 let unavailableOnQuote='', unavailableOnSubmit='';
 let deliveryUnavailable=false;
@@ -41,6 +42,11 @@ const mockCustomer=async route=>{
   if(url.hostname==='127.0.0.1')return route.continue();
   if(url.hostname!=='crtaidddnnybksaupidx.supabase.co')return route.abort();
   const action=url.pathname.split('/').pop();let data={};
+  if(action==='track'){
+    trackingRequests++;
+    if(trackingOffline)return route.abort();
+    assert.ok(JSON.parse(req.postData()).orderNo,'Tracking reads one identified order');
+  }
   if(action==='city-center-customer-public-api')data=bootstrap;
   else if(action==='token')data={access_token:'fixture-only',expires_at:Date.now()/1000+3600,user:{id:'newly-signed-in'}};
   else if(action==='profile'){
@@ -80,6 +86,7 @@ await context.addInitScript(()=>{
   localStorage.setItem('cc.customer.session.v1',JSON.stringify({access_token:'fixture-only',expires_at:Date.now()/1000+3600,user:{id:'qa-user'}}));
 });
 const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+await page.clock.install();
 const el=id=>page.locator('[data-cc-element="'+id+'"]');
 const reviewScreens=process.env.CC_COMPLAINT_REVIEW_DIR;
 async function capture(name,target=page){
@@ -127,6 +134,59 @@ try {
   assert.equal(orders.size,1);assert.equal(sent.length,2);assert.deepEqual(sent[0],sent[1]);
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('cc.customer.cart.v1:qa-user')).cart.length),0);
   console.log('PASS: cart/options/notes survive refresh; lost response retries one identical order after refresh');
+  const tracked=[...orders.values()][0];
+  const currentStatus=page.getByTestId('confirmed-order-status');
+  await page.evaluate(orderNo=>{
+    const entry=history.state;
+    if(entry?.orderTracking?.no!==orderNo)throw new Error('Tracking must remember the order created by checkout');
+    if(entry.scope && entry.scope!==entry.orderTracking.scope) {
+      history.replaceState({...entry,scope:entry.orderTracking.scope},'');
+    }
+  },String(tracked.orderNo));
+  const trackingStarted=page.waitForResponse(response=>response.url().endsWith('/track'));
+  await page.reload();
+  await currentStatus.filter({hasText:'Waiting for branch acceptance'}).waitFor({state:'attached'});
+  await (await trackingStarted).finished();
+  tracked.status='accepted';
+  await page.clock.fastForward(16_000);
+  await currentStatus.filter({hasText:'Preparing your order'}).waitFor({state:'attached'});
+  trackingOffline=true;
+  await page.clock.fastForward(16_000);
+  await page.getByText('Could not refresh the order status. Showing the last available update.').waitFor();
+  assert.equal(await currentStatus.textContent(),'Preparing your order');
+  trackingOffline=false;
+  tracked.status='dispatched';
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await currentStatus.filter({hasText:'Out for delivery'}).waitFor({state:'attached'});
+  tracked.status='delivered';
+  await page.clock.fastForward(16_000);
+  await currentStatus.filter({hasText:'Delivered'}).waitFor({state:'attached'});
+  assert.equal(await page.locator('.cc-confirmation-steps [aria-current="step"]').textContent(),'✓Delivered');
+  const stopped=trackingRequests;
+  await page.clock.fastForward(45_000);
+  assert.equal(trackingRequests,stopped,'Polling stops after delivery');
+  trackingOffline=true;
+  await page.reload();
+  await currentStatus.filter({hasText:'Delivered'}).waitFor({state:'attached'});
+  await page.getByText('Could not refresh the order status. Showing the last available update.').waitFor();
+  trackingOffline=false;
+  tracked.status='accepted';
+  await el('confirmation.button.020').click();
+  await el('orders.div.009').getByRole('status').filter({hasText:'Preparing your order'}).waitFor();
+  tracked.status='cancelled';
+  await page.clock.fastForward(16_000);
+  await el('orders.div.009').getByRole('status').filter({hasText:'Order cancelled'}).waitFor();
+  await page.getByRole('button',{name:'Contact support',exact:true}).waitFor();
+  tracked.status='failed';
+  await page.goBack();
+  await currentStatus.filter({hasText:'Delivery unsuccessful'}).waitFor({state:'attached'});
+  assert.equal(await page.locator('.cc-confirmation-steps').count(),0);
+  await page.getByRole('button',{name:'Contact support',exact:true}).click();
+  await page.waitForURL('**/account/complaints');
+  await page.goto(base+'/orders?lang=ar');
+  await el('orders.div.009').getByRole('status').filter({hasText:'تعذّر التوصيل'}).waitFor();
+  tracked.status='waiting';
+  console.log('PASS: tracking advances on both screens, recovers from a dropped connection, stops after delivery and offers support for terminal failures');
   // IndexedDB transaction prevents simultaneous tabs choosing different submissions.
   const second=await context.newPage();await second.goto(base);
   const attempts=await Promise.all([page,second].map((p,i)=>p.evaluate(i=>window.CustomerSubmission.begin('multi-tab',{clientRequestId:'tab-'+i,items:[i]},{cart:[],orderNote:'',promo:''}),i)));
