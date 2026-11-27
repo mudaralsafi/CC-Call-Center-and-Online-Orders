@@ -1,6 +1,7 @@
--- Keep existing storefront IDs as aliases for the reusable shared catalog.
-alter table public.cc_channel_modifier_groups add column shared_group_id uuid references public.cc_modifier_groups_shared(id) on delete set null;
-alter table public.cc_channel_modifier_options add column shared_option_id uuid references public.cc_modifier_options_shared(id) on delete set null;
+-- Keep existing storefront IDs as aliases. Remove aliases when the underlying shared
+-- modifier is deleted so it cannot come back as an independent storefront choice.
+alter table public.cc_channel_modifier_groups add column shared_group_id uuid references public.cc_modifier_groups_shared(id) on delete cascade;
+alter table public.cc_channel_modifier_options add column shared_option_id uuid references public.cc_modifier_options_shared(id) on delete cascade;
 
 update public.cc_channel_modifier_groups online
 set shared_group_id = shared.id

@@ -126,11 +126,17 @@ test('Call Center and Online Ordering both persist exact modifier portions on br
     create temp table online_order as select ${online}->'order' as saved;
     ${accept('phone_order')}
     ${accept('online_order')}
+    delete from cc_modifier_options_shared where id=${lit(salad)};
+    ${expectRejection(`private.cc_quote_customer_channel_items('customer_web',${branch},
+      ${lit([{ sku, qty: 1, optionIds: [saladAlias] }])})`, 'no longer available for this item')}
+    delete from cc_modifier_groups_shared where id=${lit(group)};
     select jsonb_build_object(
+      'deleted_group_visible',exists(select 1 from cc_effective_channel_modifier_groups where id=${lit(groupAlias)}),
       'phone',(select receipt_snapshot#>'{items,0,modifiers}' from cc_print_jobs,phone_order where order_id=saved->>'id'),
       'online',(select receipt_snapshot#>'{items,0,modifiers}' from cc_print_jobs,online_order where order_id=saved->>'id'));
   `);
   const portions = modifiers => modifiers.map(({ optionId, ...modifier }) => modifier);
+  assert.equal(result.deleted_group_visible, false);
   assert.deepEqual(portions(result.phone), repeated);
   assert.deepEqual(portions(result.online), repeated);
 });
