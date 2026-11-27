@@ -8,3 +8,7 @@ gradlew text eol=lf
 *.mjs text eol=lf
 *.kts text eol=lf
 *.yml text eol=lf
+
+# Keep the approved design handoff and its imported token stylesheet byte-for-byte.
+design-handoff/customer-web/** -text !eol
+staging-v10.73-v5.62/customer-web/src/styles/handoff-tokens.css -text !eol
