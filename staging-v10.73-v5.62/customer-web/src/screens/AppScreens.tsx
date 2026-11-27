@@ -1,5 +1,6 @@
 import React from 'react';
 import { sx } from '../lib/sx';
+import { formatIraqiPhone } from '../lib/format';
 import { ImageArea } from '../components/ImageArea';
 import { Storefront } from './Storefront';
 import type { ViewModel } from '../app/types';
@@ -256,7 +257,7 @@ export function AppScreens(v: ViewModel) {
     </div>
     <div data-cc-element="checkout.div.012" data-cc-section="checkout.address" style={sx("padding:14px 16px;border-bottom:1px solid var(--color-divider)")}>
     <div data-cc-element="checkout.div.013" style={sx("display:flex;align-items:center;justify-content:space-between;margin-bottom:8px")}><h6 data-cc-element="checkout.h6.014" style={sx("margin:0;font-size:11px;color:var(--color-neutral-600)")}>{T['checkout.addressLabel']}</h6><button data-cc-element="checkout.button.015" onClick={v.goAddress} style={sx("background:none;border:0;padding:0;cursor:pointer;font:700 11px var(--font-heading);color:var(--color-accent-700)")}>{T['common.edit']}</button></div>
-    <div data-cc-element="checkout.div.016" style={sx("font-size:13px;font-weight:600;line-height:1.7")}>{v.addrStreet}<br /><span data-cc-element="checkout.span.017" style={sx("font-weight:400;color:var(--color-neutral-700);font-size:12px")}>{v.addrLandmark} · {v.addrPhone}</span></div>
+    <div data-cc-element="checkout.div.016" style={sx("font-size:13px;font-weight:600;line-height:1.7")}>{v.addrStreet}<br /><span data-cc-element="checkout.span.017" style={sx("font-weight:400;color:var(--color-neutral-700);font-size:12px")}>{v.addrLandmark} · <bdi dir="ltr">{formatIraqiPhone(v.addrPhone)}</bdi></span></div>
     </div>
     <div data-cc-element="checkout.div.018" data-cc-section="checkout.time" style={sx("padding:14px 16px;border-bottom:1px solid var(--color-divider)")}>
     <h6 data-cc-element="checkout.h6.019" style={sx("margin:0 0 9px;font-size:11px;color:var(--color-neutral-600)")}>{T['checkout.timeLabel']}</h6>
@@ -310,7 +311,7 @@ export function AppScreens(v: ViewModel) {
     </div>
     <div data-cc-element="confirmation.div.012" style={sx("padding:15px 16px;border-bottom:1px solid var(--color-divider)")}>
     <h6 data-cc-element="confirmation.h6.013" style={sx("margin:0 0 8px;font-size:11px;color:var(--color-neutral-600)")}>{T['common.deliverTo']}</h6>
-    <div data-cc-element="confirmation.div.014" style={sx("font-size:13px;font-weight:600;line-height:1.7")}>{v.addrStreet}<br /><span data-cc-element="confirmation.span.015" style={sx("font-weight:400;color:var(--color-neutral-700);font-size:12px")}>{v.areaName} · {v.addrPhone}</span></div>
+    <div data-cc-element="confirmation.div.014" style={sx("font-size:13px;font-weight:600;line-height:1.7")}>{v.addrStreet}<br /><span data-cc-element="confirmation.span.015" style={sx("font-weight:400;color:var(--color-neutral-700);font-size:12px")}>{v.areaName} · <bdi dir="ltr">{formatIraqiPhone(v.addrPhone)}</bdi></span></div>
     </div>
     <div data-cc-element="confirmation.div.016" style={sx("padding:15px 16px 6px")}><h6 data-cc-element="confirmation.h6.017" style={sx("margin:0;font-size:11px;color:var(--color-neutral-600)")}>{T['confirm.itemsLabel']}</h6></div>
     {(v.orderLines || []).map((ol, $index) => (<React.Fragment key={$index}>
@@ -448,7 +449,7 @@ export function AppScreens(v: ViewModel) {
     <div data-cc-element="account.div.002" className="cc-account-heading"><h1 data-cc-element="account.h3.003">{T['nav.account']}</h1></div>
     <section className={`cc-account-profile${v.isSignedIn ? '' : ' cc-account-guest'}`}>
       <span className="cc-account-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg></span>
-      <span className="cc-account-identity"><strong>{v.isSignedIn ? v.profileName || T['nav.account'] : T['auth.signIn']}</strong><small data-cc-element="account.p.004">{v.isSignedIn ? v.addrPhone : T['account.guestHint']}</small></span>
+      <span className="cc-account-identity"><strong>{v.isSignedIn ? v.profileName || T['nav.account'] : T['auth.signIn']}</strong><small data-cc-element="account.p.004">{v.isSignedIn ? <bdi dir="ltr">{formatIraqiPhone(v.addrPhone)}</bdi> : T['account.guestHint']}</small></span>
       {!v.isSignedIn && <button type="button" onClick={v.goSignin}>{T['auth.signIn']}</button>}
     </section>
     <button data-cc-element="account.button.005" onClick={v.goAddress} style={sx("display:flex;align-items:center;gap:12px;text-align:start;background:none;border:0;border-bottom:1px solid var(--color-divider);padding:15px 16px;cursor:pointer")}>

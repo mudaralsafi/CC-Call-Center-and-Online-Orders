@@ -99,7 +99,7 @@ export function customizeTree(node: React.ReactNode, config: CCConfig, locale: L
   const style = { ...themedStyle(node.props.style, node.type, config), ...cleanElementStyle(setting?.style) };
   if (['input', 'textarea', 'select'].includes(node.type)) (style as any)['--cc-field-size'] = typeof style.fontSize === 'number' ? style.fontSize + 'px' : style.fontSize;
   if (node.props.className === 'cc-root') {
-    style.maxWidth = config.theme.frame.maxWidth;
+    style.maxWidth = config.theme.frame.maxWidth === defaultConfig.theme.frame.maxWidth ? 'var(--cc-app-max)' : config.theme.frame.maxWidth;
     if (!config.theme.frame.showSideRules) style.borderInlineWidth = 0;
   }
   const image = setting?.image;

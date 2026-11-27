@@ -55,10 +55,20 @@ async function fixtures(context){
  });
 }
 try {
- for(const width of [375,390,430]){
-  const context=await browser.newContext({viewport:{width,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2});await fixtures(context);
+ for(const width of [360,390,430,480]){
+  const context=await browser.newContext({viewport:{width,height:900},isMobile:true,hasTouch:true,deviceScaleFactor:2});await fixtures(context);
   const page=await context.newPage();await page.goto(base+'/?lang=ar');await page.locator('[data-screen-label="Home"]').waitFor();
   assert.equal(await page.locator('html').getAttribute('dir'),'rtl');
+  const foundation=await page.locator('.cc-root').evaluate(el=>{
+   const style=getComputedStyle(el);
+   return {width:el.getBoundingClientRect().width,bg:style.backgroundColor,body:style.fontFamily,
+    heading:getComputedStyle(el.querySelector('h2')).fontFamily,accent:style.getPropertyValue('--cc-accent').trim()};
+  });
+  assert.equal(foundation.width,Math.min(width,430));
+  assert.equal(foundation.bg,'rgb(245, 244, 243)');
+  assert.equal(foundation.accent,'#d42a10');
+  assert.match(foundation.body,/IBM Plex Sans Arabic/);
+  assert.match(foundation.heading,/Noto Kufi Arabic/);
   assert.ok((await page.locator('meta[name="viewport"]').getAttribute('content')).includes('user-scalable=no'));
   assert.equal(await page.locator('.cc-root').evaluate(el=>getComputedStyle(el).touchAction),'pan-x pan-y');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
