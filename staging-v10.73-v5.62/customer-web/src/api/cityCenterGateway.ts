@@ -169,6 +169,7 @@ function modifierType(group: JsonObject, options: JsonObject[]): ModifierGroupCo
   if (String(group.selection_type).toLowerCase() === 'single' || Number(group.max_select) === 1) return 'one';
   const names = [group.name_ar, group.name_en, ...options.map((option) => option.name_ar)].join(' ').toLowerCase();
   if (options.length > 0 && options.every((option) => Number(option.price_delta || 0) === 0)
+    && options.every((option) => option.repeatable !== true)
     && /(بدون|remove|without|no )/.test(names)) return 'remove';
   if (Number(group.min_select || 0) > 0 && Number(group.max_select || 0) > 1) return 'quota';
   return 'many';
@@ -215,10 +216,15 @@ function mapBackendContent(base: CCConfig, payload: JsonObject): CCConfig {
       name: l10n(row),
       type: modifierType(row, rawOptions),
       required: Boolean(row.required) || Number(row.min_select || 0) > 0,
+      min: Number(row.min_select || 0),
       max: Number(row.max_select || 0) || null,
       enabled: true,
       options: rawOptions.map((option) => ({
         key: String(option.id), name: l10n(option), price: Number(option.price_delta || 0), enabled: true,
+        repeatable: option.repeatable === true,
+        maxQuantity: option.repeatable === true
+          ? Math.max(1, Math.min(99, Number(option.max_quantity) || 1))
+          : option.repeatable === false ? 1 : undefined,
       })),
     };
   });

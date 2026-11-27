@@ -276,8 +276,20 @@ final class OrderModel {
         String fingerprint(){StringBuilder b=new StringBuilder(sku+":"+qty+":"+note+":"+unitPrice);for(Modifier m:modifiers)b.append(':').append(m.name).append('x').append(m.quantity);return b.toString();}
     }
     static final class Modifier {
-        final String name; final long price; final int quantity;
-        Modifier(JSONObject x){name=str(x,"name");price=Math.round(x.optDouble("price",0));quantity=Math.max(1,x.optInt("quantity",x.optInt("qty",1)));}
-        String displayName(){return quantity>1?quantity+" × "+name:name;}
+        final String name;
+        final long price;
+        final int quantity;
+        final boolean repeatable;
+
+        Modifier(JSONObject x) {
+            name = str(x, "name");
+            price = Math.round(x.optDouble("price", 0));
+            quantity = Math.max(1, x.optInt("quantity", x.optInt("qty", 1)));
+            repeatable = x.optBoolean("repeatable", false);
+        }
+
+        String quantityLabel(String localizedName) {
+            return repeatable || quantity > 1 ? quantity + " × " + localizedName : localizedName;
+        }
     }
 }

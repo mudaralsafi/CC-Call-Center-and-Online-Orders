@@ -16,7 +16,6 @@ function localize(value){const text=String(value??'');return lang()==='ar'&&wind
 function esc(v){try{return typeof escapeHtml==='function'?escapeHtml(String(v??'')):String(v??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c]))}catch(_){return String(v??'')}}
 function cash(v){try{return typeof money==='function'?money(Number(v||0)):Number(v||0).toLocaleString('en-US')+(lang()==='ar'?' د.ع':' IQD')}catch(_){return String(v||0)}}
 function modifierQty(m){const q=Number(m?.quantity??m?.qty??1);return Number.isInteger(q)&&q>0?q:1}
-function modifierLabel(m){const name=String(m?.name||'').trim(),quantity=modifierQty(m);return quantity>1?`${quantity} × ${name}`:name}
 function statusOf(o){const s=String(o?.status||'').toLowerCase();if(s==='preparing'||s==='ready')return'accepted';if(s==='failed_delivery')return'failed';return s}
 function isLive(o){return['waiting','accepted','dispatched'].includes(statusOf(o))}
 function isWaiting(o){return statusOf(o)==='waiting'}
@@ -120,7 +119,7 @@ function showStatusPage(kind){
 }
 
 function infoRow(label,value){return `<div class="order-detail-row"><span>${esc(label)}</span><b>${value||'—'}</b></div>`}
-function itemHtml(i){const mods=Array.isArray(i.modifiers)?i.modifiers:[];return `<div class="order-detail-item"><div class="order-detail-item-top"><b>${esc(i.qty||1)} × ${esc(i.name||direct('Item','مادة'))}</b><b>${cash((Number(i.unitPrice||i.basePrice||0))*Number(i.qty||1))}</b></div>${mods.length?`<div class="order-detail-mods">${mods.map(m=>`<span>${esc(modifierLabel(m))}${Number(m.price||0)>0?' +'+cash(Number(m.price)*modifierQty(m)):''}</span>`).join('')}</div>`:''}${i.note?`<div class="order-detail-note"><b>${direct('Note:','ملاحظة:')}</b> ${esc(i.note)}</div>`:''}</div>`}
+function itemHtml(i){const mods=Array.isArray(i.modifiers)?i.modifiers:[];return `<div class="order-detail-item"><div class="order-detail-item-top"><b>${esc(i.qty||1)} × ${esc(i.name||direct('Item','مادة'))}</b><b>${cash((Number(i.unitPrice||i.basePrice||0))*Number(i.qty||1))}</b></div>${mods.length?`<div class="order-detail-mods">${mods.map(m=>`<span>${esc(modifierDisplayLabel(m))}${Number(m.price||0)>0?' +'+cash(Number(m.price)*modifierQty(m)):''}</span>`).join('')}</div>`:''}${i.note?`<div class="order-detail-note"><b>${direct('Note:','ملاحظة:')}</b> ${esc(i.note)}</div>`:''}</div>`}
 function openDetails(id){
  const o=byId(id);if(!o)return;
  const modal=document.getElementById('orderDetailsModal'),body=document.getElementById('orderDetailsBody'),actions=document.getElementById('orderDetailsActions');if(!modal||!body)return;

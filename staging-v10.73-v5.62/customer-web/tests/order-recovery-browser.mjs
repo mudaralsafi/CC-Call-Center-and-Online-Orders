@@ -32,7 +32,7 @@ let deliveryUnavailable=false;
 let profilePause;
 let customer={id:'qa-customer',firstName:'QA',lastName:'Customer',phone:'07701234567',canOrder:true};
 const addresses=[{id:'qa-address',area:'QA',street:'QA',details:'',city:'Baghdad',label:'QA'}];
-const bootstrap={categories:[{id:'qa-cat',name_ar:'اختبار',name_en:'Test'}],items:[{id:'qa-meal',sku:'QA-1',category_id:'qa-cat',name_ar:'وجبة اختبار',name_en:'QA meal',price:5000}],modifierGroups:[{id:'qa-group',item_id:'qa-meal',name_ar:'اختيارات',name_en:'Choices',min_select:4,max_select:4}],modifierOptions:[{id:'salad',group_id:'qa-group',name_ar:'سلطة',name_en:'Salad',price_delta:0},{id:'hummus',group_id:'qa-group',name_ar:'حمص',name_en:'Hummus',price_delta:0}],areas:[{id:'qa-area',area:'QA',name_ar:'اختبار',name_en:'QA',delivery_fee:1000},{id:'qa-area-other',area:'QA2',name_ar:'منطقة أخرى',name_en:'Other QA area',delivery_fee:2000}],settings:{default_min_order:0},paymentMethods:['cash'],services:['delivery']};
+const bootstrap={categories:[{id:'qa-cat',name_ar:'اختبار',name_en:'Test'}],items:[{id:'qa-meal',sku:'QA-1',category_id:'qa-cat',name_ar:'وجبة اختبار',name_en:'QA meal',price:5000}],modifierGroups:[{id:'qa-group',item_id:'qa-meal',name_ar:'اختيارات',name_en:'Choices',min_select:4,max_select:4}],modifierOptions:[{id:'salad',group_id:'qa-group',name_ar:'سلطة',name_en:'Salad',price_delta:0,repeatable:true,max_quantity:4},{id:'hummus',group_id:'qa-group',name_ar:'حمص',name_en:'Hummus',price_delta:0,repeatable:true,max_quantity:1}],areas:[{id:'qa-area',area:'QA',name_ar:'اختبار',name_en:'QA',delivery_fee:1000},{id:'qa-area-other',area:'QA2',name_ar:'منطقة أخرى',name_en:'Other QA area',delivery_fee:2000}],settings:{default_min_order:0},paymentMethods:['cash'],services:['delivery']};
 const context=await browser.newContext({viewport:{width:430,height:900},deviceScaleFactor:2});
 context.setDefaultTimeout(8000);
 const mockCustomer=async route=>{
@@ -87,12 +87,15 @@ async function capture(name,target=page){
 }
 try {
   await page.goto(base+'/menu?lang=en');await el('menu.button.041').click();
-  for(let i=0;i<3;i++)await el('item.button.043').nth(0).click();
-  await el('item.button.043').nth(1).click();await el('item.textarea.048').fill('No salt');
+  await el('item.button.043').nth(1).click();
+  await el('item.button.043').nth(1).click(); // Its single portion still counts as one choice.
+  for(let i=0;i<4;i++)await el('item.button.043').nth(0).click(); // The fourth attempt exceeds the group cap.
+  await el('item.textarea.048').fill('No salt');
   await el('item.button.059').click();
   await el('shared.button.004').click();
   const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('cc.customer.cart.v1:qa-user')));
   assert.deepEqual(saved.cart[0].optionIds,['salad','salad','salad','hummus']);assert.equal(saved.cart[0].note,'No salt');
+  assert.equal(saved.cart[0].notes[0], '3 × Salad، 1 × Hummus');
   assert.equal(await el('cart.div.015').evaluate(element=>getComputedStyle(element).display),'block');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true,'Filled cart fits the mobile viewport');
   let resumeProfile;

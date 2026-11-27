@@ -6,6 +6,20 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public final class OrderProjectionTest {
+    @Test public void repeatableModifiersShowExactPortionsAndLegacyOptionsStillRender() throws Exception {
+        OrderModel.Modifier salad = new OrderModel.Modifier(new JSONObject()
+            .put("name", "سلطة لهانة").put("price", 250).put("quantity", 3).put("repeatable", true));
+        OrderModel.Modifier hummus = new OrderModel.Modifier(new JSONObject()
+            .put("name", "حمص").put("quantity", 1).put("repeatable", true));
+        OrderModel.Modifier legacy = new OrderModel.Modifier(new JSONObject().put("name", "حمص"));
+        OrderModel.Modifier legacyRepeated = new OrderModel.Modifier(new JSONObject().put("name", "حمص").put("qty", 2));
+        assertEquals("3 × سلطة لهانة", salad.quantityLabel(salad.name));
+        assertEquals(750, salad.quantity * salad.price);
+        assertEquals("1 × حمص", hummus.quantityLabel(hummus.name));
+        assertEquals("حمص", legacy.quantityLabel(legacy.name));
+        assertEquals("2 × حمص", legacyRepeated.quantityLabel(legacyRepeated.name));
+    }
+
     private JSONObject order(String id,int version,String status,String at,String note) throws Exception {
         return new JSONObject().put("id",id).put("contentVersion",version).put("status",status).put("stateUpdatedAt",at).put("generalNotes",note);
     }

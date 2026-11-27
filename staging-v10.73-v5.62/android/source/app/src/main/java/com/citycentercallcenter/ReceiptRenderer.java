@@ -216,7 +216,7 @@ final class ReceiptRenderer {
         int contentW = PAPER_W - BITMAP_MARGIN * 2;
         int h = 10 + headerH;
         for (OrderModel.Modifier m : item.modifiers) {
-            String mt = (m.quantity > 1 ? m.quantity + " × " : "") + modifierText(m.name);
+            String mt = m.quantityLabel(modifierText(m.name));
             if (m.price > 0) mt += "  (" + moneyNumber(m.price * m.quantity) + ")";
             StaticLayout l = rtlLayout(mt, modifierPaint, contentW);
             modifierLayouts.add(l);

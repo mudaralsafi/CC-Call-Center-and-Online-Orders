@@ -55,6 +55,37 @@ test('the shared item editor accepts inherited and zero online prices only for a
  assert.equal((await (await post(version,null)).json()).item.price,5500);
  assert.equal(patches,2);
 });
+test('online admin reads all modifier options and sends shared edits to the shared editor', async () => {
+  const options = Array.from({ length: 1102 }, (_, id) => ({ id }));
+  const groupId = '7d68e5fb-e157-49db-84fa-6a59d732ca5a';
+  const h = edge('city-center-customer-admin-api', async raw => {
+    const url = new URL(raw), table = url.pathname.split('/').at(-1);
+    if (table === 'cc_sessions') return Response.json([{ user_id: 'qa-user', token_hash: 'synthetic', expires_at: '2099-01-01' }]);
+    if (table === 'cc_users') return Response.json([{ id: 'qa-user', role: 'Admin', active: true, username: 'qa', full_name: 'QA Admin' }]);
+    if (url.searchParams.get('select') === 'uses_shared_rules') return Response.json([{ uses_shared_rules: true }]);
+    if (table === 'cc_effective_channel_modifier_options') {
+      const offset = Number(url.searchParams.get('offset')), limit = Number(url.searchParams.get('limit'));
+      return Response.json(options.slice(offset, offset + limit));
+    }
+    assert.ok(!table.startsWith('cc_channel_modifier'), 'Editing shared rules must never write a second copy');
+    return Response.json([]);
+  });
+  const headers = { Authorization: 'Bearer synthetic' };
+  const bootstrap = await h.handler(new Request('https://synthetic.invalid/bootstrap', { headers }));
+  const payload = await bootstrap.json();
+  assert.equal(bootstrap.status, 200);
+  assert.deepEqual(payload.modifierOptions, options);
+  for (const [action, body] of [
+    ['modifier-group', { id: groupId }],
+    ['modifier-option', { groupId }],
+  ]) {
+    const response = await h.handler(new Request('https://synthetic.invalid/' + action, {
+      method: 'POST', headers, body: JSON.stringify(body),
+    }));
+    assert.equal(response.status, 409);
+    assert.match((await response.json()).error, /shared Modifiers/);
+  }
+});
 test('visible late commit is returned even with timestamp before cursor',async()=>{
  let fingerprint='before',snapshots=0;
  const h=edge('city-center-live-api',async url=>{
@@ -132,15 +163,19 @@ test('50 order clocks read the history once, not 50 times',()=>{
  vm.runInContext(extract(web,'updateOrderTimers')+';updateOrderTimers()',h);assert.equal(reads,1);
  h.document.hidden=true;vm.runInContext('updateOrderTimers()',h);assert.equal(reads,1);
 });
-const customer=read('customer-web/public/app.js');
-test('customer refresh outage keeps the session; concurrent refreshes share one request',async()=>{
+const legacyCustomerPath='customer-web/public/app.js';
+const legacyCustomerAvailable=fs.existsSync(path.join(root,legacyCustomerPath));
+const legacyCustomerOnly={skip:legacyCustomerAvailable?false:'Legacy storefront was replaced. The current storefront has its own order-recovery suite.'};
+test('legacy customer refresh outage keeps the session; concurrent refreshes share one request',legacyCustomerOnly,async()=>{
+ const customer=read(legacyCustomerPath);
  let requests=0;const original={user:{id:'customer'},refresh_token:'synthetic'};
  const h=vm.createContext({state:{session:original},C:{supabaseUrl:'https://synthetic.invalid'},AbortController,setTimeout,clearTimeout,fetch:async()=>{requests++;return Response.json({error:'offline'},{status:503})},store:{del(){throw new Error('Must retain session')}}});
  vm.runInContext('let sessionRefreshFlight=null;'+extract(customer,'refreshSession'),h);
  const results=await Promise.allSettled([vm.runInContext('refreshSession()',h),vm.runInContext('refreshSession()',h)]);
  assert.equal(requests,1);assert(results.every(r=>r.status==='rejected'));assert.equal(h.state.session,original);
 });
-test('late refresh does not restore the previous customer after logout',async()=>{
+test('legacy late refresh does not restore the previous customer after logout',legacyCustomerOnly,async()=>{
+ const customer=read(legacyCustomerPath);
  let release;const h=vm.createContext({state:{session:{user:{id:'a'},refresh_token:'synthetic'}},C:{supabaseUrl:'https://synthetic.invalid'},AbortController,setTimeout,clearTimeout,fetch:()=>new Promise(r=>release=r)});
  vm.runInContext('let sessionRefreshFlight=null;'+extract(customer,'refreshSession'),h);
  const pending=vm.runInContext('refreshSession()',h);h.state.session=null;
@@ -153,7 +188,8 @@ test('patched spreadsheet library retains Arabic modifier import/export values',
  const restored=XLSX.read(XLSX.write(workbook,{type:'buffer',bookType:'xlsx'}),{type:'buffer'});
  assert.deepEqual(XLSX.utils.sheet_to_json(restored.Sheets.Modifiers),rows);
 });
-test('customer lost response, changed cart and page reload replay exactly one frozen identity',async()=>{
+test('legacy customer lost response, changed cart and page reload replay exactly one frozen identity',legacyCustomerOnly,async()=>{
+ const customer=read(legacyCustomerPath);
  let saved,requestCount=0;const keys=new Set(),calls=[];
  function client(){
   const h=vm.createContext({crypto:webcrypto,JSON,C:{customerApi:'https://synthetic.invalid'},state:{session:{user:{id:'customer-a'}},cart:[{sku:'A'}],lang:'en'},

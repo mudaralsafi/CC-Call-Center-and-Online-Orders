@@ -123,6 +123,7 @@
     raw[VERSION_KEY]=SCHEMA_VERSION;
     const snap=await modifierApi('PUT',{groups:groups(raw),assignments:assignments(raw)});
     snapshotToRaw(snap);backendLoaded=true;
+    window.CCCustomerChannelAdmin?.invalidateCatalog?.();
     if(action&&typeof audit==='function')audit(action,detail);
     if(typeof renderPos==='function')renderPos();
     if(typeof renderAdminPos==='function')renderAdminPos();
