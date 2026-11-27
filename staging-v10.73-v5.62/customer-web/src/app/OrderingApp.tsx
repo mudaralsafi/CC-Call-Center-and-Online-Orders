@@ -89,6 +89,7 @@ interface State {
   busy: boolean;
   error: string;
   signedIn: boolean;
+  accountLoading: boolean;
   profile: CustomerProfile | null;
   profileEditName: string | null;
   addresses: CustomerAddress[];
@@ -137,6 +138,7 @@ export class OrderingApp extends React.Component<Props, State> {
     busy: false,
     error: '',
     signedIn: Boolean(readCustomerSession()),
+    accountLoading: Boolean(readCustomerSession()),
     profile: null,
     profileEditName: null,
     addresses: [],
@@ -370,8 +372,10 @@ export class OrderingApp extends React.Component<Props, State> {
   };
 
   private loadAccount = async () => {
+    const scope = this.scope;
     try {
       const body = await customerRequest<{ customer: CustomerProfile; addresses: CustomerAddress[] }>('profile');
+      if (scope !== this.scope) return null;
       const addresses = Array.isArray(body.addresses) ? body.addresses : [];
       let selectedAddressId = this.state.selectedAddressId;
       if (!selectedAddressId || !addresses.some((address) => address.id === selectedAddressId)) {
@@ -381,6 +385,7 @@ export class OrderingApp extends React.Component<Props, State> {
       const areaIdx = chosen ? this.areaIndexForAddress(chosen) : this.state.areaIdx;
       this.setState({
         signedIn: true,
+        accountLoading: false,
         profile: body.customer,
         addresses,
         selectedAddressId,
@@ -392,10 +397,13 @@ export class OrderingApp extends React.Component<Props, State> {
         } : this.state.addr,
       });
       if (selectedAddressId) localStorage.setItem('cc.customer.address.v1', selectedAddressId);
-      await this.loadOrders();
+      void this.loadOrders();
       return body.customer;
     } catch (cause) {
-      this.fail(cause);
+      if (scope === this.scope) {
+        this.setState({ accountLoading: false });
+        this.fail(cause);
+      }
       return null;
     }
   };
@@ -683,7 +691,7 @@ export class OrderingApp extends React.Component<Props, State> {
 
   private reviewCheckout = async () => {
     if (this.state.pendingOrder) { await this.placeOrder(); return; }
-    if (!this.state.cart.length || this.state.busy || this.belowMin) return;
+    if (!this.state.cart.length || this.state.busy || this.state.accountLoading || this.belowMin) return;
     if (!this.state.signedIn) {
       this.setState({ desiredAfterAuth: 'checkout', screen: 'signin', authError: '' });
       this.push('signin');
@@ -850,7 +858,7 @@ export class OrderingApp extends React.Component<Props, State> {
     }
     await signOutCustomer();
     this.scope = 'guest';
-    this.setState({ ...emptyDraft(), quote: null, pendingOrder: null, signedIn: false, profile: null, addresses: [], selectedAddressId: null, history: [], screen: 'signin' });
+    this.setState({ ...emptyDraft(), quote: null, pendingOrder: null, signedIn: false, accountLoading: false, profile: null, addresses: [], selectedAddressId: null, history: [], screen: 'signin' });
     this.push('signin');
   };
 
@@ -1204,8 +1212,9 @@ export class OrderingApp extends React.Component<Props, State> {
       feeFg: this.fee === 0 ? 'var(--color-accent-700)' : 'inherit',
       showFreeHint: this.freeOver > 0 && this.subtotal < this.freeOver && this.subtotal > 0,
       freeHint: fill(t['cart.freeHint'], { amount: money(Math.max(0, this.freeOver - this.subtotal)) }),
-      checkoutLabel: this.belowMin ? fill(t['cart.minOrder'], { amount: money(this.minOrder) }) : t['checkout.title'],
-      checkoutDisabled: this.belowMin || s.busy,
+      checkoutLabel: s.busy || s.accountLoading ? t['cart.checking']
+        : this.belowMin ? fill(t['cart.minOrder'], { amount: money(this.minOrder) }) : t['checkout.title'],
+      checkoutDisabled: this.belowMin || s.busy || s.accountLoading,
 
       /* checkout */
       isLater: s.timeMode === 'later',

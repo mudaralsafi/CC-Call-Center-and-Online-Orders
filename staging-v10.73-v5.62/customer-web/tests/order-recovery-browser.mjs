@@ -29,6 +29,7 @@ const browser=await chromium.launch(exe?{executablePath:exe,headless:true,ignore
 const sent=[],orders=new Map();let loseResponse=true;
 const complaints=[];let loseComplaintResponse=true;
 let deliveryUnavailable=false;
+let profilePause;
 let customer={id:'qa-customer',firstName:'QA',lastName:'Customer',phone:'07701234567',canOrder:true};
 const addresses=[{id:'qa-address',area:'QA',street:'QA',details:'',city:'Baghdad',label:'QA'}];
 const bootstrap={categories:[{id:'qa-cat',name_ar:'اختبار',name_en:'Test'}],items:[{id:'qa-meal',sku:'QA-1',category_id:'qa-cat',name_ar:'وجبة اختبار',name_en:'QA meal',price:5000}],modifierGroups:[{id:'qa-group',item_id:'qa-meal',name_ar:'اختيارات',name_en:'Choices',min_select:4,max_select:4}],modifierOptions:[{id:'salad',group_id:'qa-group',name_ar:'سلطة',name_en:'Salad',price_delta:0},{id:'hummus',group_id:'qa-group',name_ar:'حمص',name_en:'Hummus',price_delta:0}],areas:[{id:'qa-area',area:'QA',name_ar:'اختبار',name_en:'QA',delivery_fee:1000},{id:'qa-area-other',area:'QA2',name_ar:'منطقة أخرى',name_en:'Other QA area',delivery_fee:2000}],settings:{default_min_order:0},paymentMethods:['cash'],services:['delivery']};
@@ -41,7 +42,10 @@ const mockCustomer=async route=>{
   const action=url.pathname.split('/').pop();let data={};
   if(action==='city-center-customer-public-api')data=bootstrap;
   else if(action==='token')data={access_token:'fixture-only',expires_at:Date.now()/1000+3600,user:{id:'newly-signed-in'}};
-  else if(action==='profile')data={customer,addresses};
+  else if(action==='profile'){
+    await profilePause;
+    data={customer,addresses};
+  }
   else if(action==='profile-update'){
     const {firstName,lastName}=JSON.parse(req.postData());
     customer={...customer,firstName,lastName};data={customer};
@@ -91,7 +95,15 @@ try {
   assert.deepEqual(saved.cart[0].optionIds,['salad','salad','salad','hummus']);assert.equal(saved.cart[0].note,'No salt');
   assert.equal(await el('cart.div.015').evaluate(element=>getComputedStyle(element).display),'block');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true,'Filled cart fits the mobile viewport');
-  await page.reload();await el('cart.button.088').waitFor();
+  let resumeProfile;
+  profilePause=new Promise(resolve=>{resumeProfile=resolve});
+  try {
+    await page.reload();await el('cart.button.088').waitFor();
+    assert.equal(await el('cart.button.088').isDisabled(),true,'Checkout waits for the saved address after refresh');
+  } finally {
+    resumeProfile();
+    profilePause=undefined;
+  }
   assert.match(await page.locator('body').innerText(),/Salad/);
   await el('cart.button.088').click();await el('checkout.button.058').click();
   await page.getByTestId('pending-order').getByRole('button').waitFor({state:'visible'});

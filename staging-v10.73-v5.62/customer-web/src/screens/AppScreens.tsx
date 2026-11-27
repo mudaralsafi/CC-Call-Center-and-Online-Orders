@@ -256,7 +256,7 @@ export function AppScreens(v: ViewModel) {
     <span data-cc-element="cart.span.086" style={sx("font:700 8.5px var(--font-heading);color:var(--color-neutral-600)")}>{T['cart.paymentLabel']}</span>
     <span data-cc-element="cart.span.087" style={sx("font:800 11.5px var(--font-heading);margin-top:2px")}>{T['cart.cashShort']}</span>
     </div>
-    <button data-cc-element="cart.button.088" disabled={v.checkoutDisabled} onClick={v.goCheckout} className="cc-handoff-primary" style={sx("flex:1;min-width:0")}>{v.busy ? T['cart.checking'] : v.checkoutLabel}{!v.checkoutDisabled && <span data-cc-element="cart.span.089">· {v.total} {T['common.currency']}</span>}</button>
+    <button data-cc-element="cart.button.088" disabled={v.checkoutDisabled} onClick={v.goCheckout} className="cc-handoff-primary" style={sx("flex:1;min-width:0")}>{v.checkoutLabel}{!v.checkoutDisabled && <span data-cc-element="cart.span.089">· {v.total} {T['common.currency']}</span>}</button>
     </div>
     </>) : null}
     
