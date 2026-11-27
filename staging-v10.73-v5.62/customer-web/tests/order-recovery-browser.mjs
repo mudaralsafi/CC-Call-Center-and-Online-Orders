@@ -118,7 +118,6 @@ try {
   await el('cart.button.088').click();await el('checkout.button.058').click();
   await page.getByTestId('pending-order').getByRole('button').waitFor({state:'visible'});
   await page.waitForFunction(()=>!document.querySelector('[data-testid="pending-order"] button').disabled);
-  const trackingStarted=page.waitForResponse(response=>response.url().endsWith('/track'));
   await page.reload();await page.getByTestId('pending-order').getByRole('button').click();
   await page.waitForURL('**/order-confirmed');
   assert.equal(orders.size,1);assert.equal(sent.length,2);assert.deepEqual(sent[0],sent[1]);
@@ -126,6 +125,15 @@ try {
   console.log('PASS: cart/options/notes survive refresh; lost response retries one identical order after refresh');
   const tracked=[...orders.values()][0];
   const currentStatus=page.getByTestId('confirmed-order-status');
+  await page.evaluate(orderNo=>{
+    const entry=history.state;
+    if(entry?.orderTracking?.no!==orderNo)throw new Error('Tracking must remember the order created by checkout');
+    if(entry.scope && entry.scope!==entry.orderTracking.scope) {
+      history.replaceState({...entry,scope:entry.orderTracking.scope},'');
+    }
+  },String(tracked.orderNo));
+  const trackingStarted=page.waitForResponse(response=>response.url().endsWith('/track'));
+  await page.reload();
   await currentStatus.filter({hasText:'Waiting for branch acceptance'}).waitFor({state:'attached'});
   await (await trackingStarted).finished();
   tracked.status='accepted';
