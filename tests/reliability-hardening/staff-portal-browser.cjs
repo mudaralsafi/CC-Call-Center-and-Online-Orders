@@ -32,6 +32,8 @@ async function main() {
     let homeRequests = 0;
     let onlineActive = true;
     let hasDraft = true;
+    let timeoutSettings = { enabled: true, waitMinutes: 2, revision: 1 };
+    let timeoutConflict = false;
     const testArea = { id: 'qa-area', area: 'Synthetic Area', branch: 'Naseem', fee: 2000, eta: 45,
       backupMode: 'manual', backups: [{ branch: 'Harithiya', rank: 1 }] };
     const onlineArea = { id: 'qa-online-area', area: testArea.area, source_route_id: 'qa-route-uuid', name_en: testArea.area,
@@ -89,8 +91,26 @@ async function main() {
         } else assert.equal(url.searchParams.get('areaKey'), testArea.id);
         return route.fulfill({ json: boundary });
       }
+      if (endpoint === 'branch-response-timeout') {
+        assert.equal(token, 'qa-admin');
+        if (req.method() === 'POST') {
+          const settings = req.postDataJSON();
+          assert.equal(settings.revision, timeoutSettings.revision);
+          if (timeoutConflict) {
+            timeoutSettings = { enabled: true, waitMinutes: 5, revision: 3 };
+            return route.fulfill({ status: 409, json: { error: 'Settings changed' } });
+          }
+          assert.deepEqual(settings, { enabled: false, waitMinutes: 4, revision: 1 });
+          timeoutSettings = { ...settings, revision: settings.revision + 1 };
+        }
+        return route.fulfill({ json: timeoutSettings });
+      }
       if (endpoint === 'bootstrap') return route.fulfill({ json: { user: users[token],
         state: { cc74_menu: [{sku:'CC-1001',name:'Synthetic Burger',category:'Burgers',price:5000}],
+          ...(token === 'qa-agent' ? { cc6_orders: [{
+            id: 'qa-branch-timeout', orderNo: '99901', status: 'waiting', branch: 'Naseem', source: 'customer_web',
+            createdAt: new Date(Date.now()-180000).toISOString(), branchResponseTimedOutAt: new Date().toISOString(),
+          }] } : {}),
           cc6_area_routes: [testArea], cc6_branch_load: { Naseem: { areaOverrides: { [testArea.id]: { closed: true } } } } },
         versions: {} } });
       return route.fulfill({ json: { state: {}, versions: {}, rows: [], orders: [], complaints: [], jobs: [] } });
@@ -176,6 +196,34 @@ async function main() {
     await page.locator('#closeAreaDrawer').click();
     console.log('PASS Delivery Settings shows shared values and drafts an area boundary without changing branch closures');
 
+    const timeoutTab = page.locator('[data-delivery-view="response-timeout"]');
+    const timeoutPanel = page.locator('#branchResponseTimeoutPanel');
+    const timeoutEnabled = page.locator('#branchResponseTimeoutEnabled');
+    const timeoutMinutes = page.locator('#branchResponseTimeoutMinutes');
+    await timeoutTab.click();
+    await timeoutEnabled.waitFor();
+    await page.waitForFunction(() => document.getElementById('branchResponseTimeoutMinutes').value === '2');
+    assert(await timeoutEnabled.isChecked());
+    await timeoutEnabled.uncheck();
+    await timeoutMinutes.fill('4');
+    await timeoutPanel.getByRole('button', { name: 'Save Settings' }).click();
+    await timeoutPanel.getByRole('status').filter({ hasText: 'Settings saved.' }).waitFor();
+    await page.locator('[data-delivery-view="shared"]').click();
+    await timeoutTab.click();
+    await page.waitForFunction(() => !document.getElementById('branchResponseTimeoutEnabled').matches(':disabled'));
+    assert.equal(await timeoutMinutes.inputValue(), '4');
+    assert.equal(await timeoutEnabled.isChecked(), false);
+    timeoutConflict = true;
+    await timeoutMinutes.fill('6');
+    await timeoutPanel.getByRole('button', { name: 'Save Settings' }).click();
+    await timeoutPanel.getByRole('button', { name: 'Reload Settings' }).click();
+    await page.waitForFunction(() => document.getElementById('branchResponseTimeoutMinutes').value === '5');
+    assert(await timeoutEnabled.isChecked());
+    await page.evaluate(() => CCI18N.setLanguage('ar'));
+    await timeoutPanel.getByRole('heading', { name: 'مهلة استجابة الفرع' }).waitFor();
+    await page.evaluate(() => CCI18N.setLanguage('en'));
+    console.log('PASS Admin changes the duration, disables automatic reassignment, reloads stale settings, and sees Arabic labels');
+
     await page.locator('#adminNavigation [data-atab="home"]').click();
     await page.locator('#adminHome').waitFor();
 
@@ -210,12 +258,27 @@ async function main() {
     await login('agent');
     await page.locator('#callApp').waitFor();
     await page.locator('[data-call-nav="new-order"]').waitFor();
+    await page.locator('#todayLiveOrders [data-branch-response-alert]').filter({ hasText: 'Branch did not respond.' }).waitFor();
+    await page.locator('#dashboardViewAllOrders').click();
+    await page.locator('#liveOrders [data-branch-response-alert]').waitFor();
     assert.equal(await page.locator('#adminApp').isVisible(), false);
     assert.equal(homeRequests, before);
     await logout();
     before = homeRequests;
     await login('supervisor');
-    await page.locator('#adminBranch').waitFor();
+    try {
+      await page.locator('#adminBranch').waitFor();
+    } catch (error) {
+      const loginState = await page.evaluate(() => ({
+        role: currentRole(),
+        view: state.page,
+        adminTab: state.adminTab,
+        access: !document.getElementById('accessHome').classList.contains('hidden'),
+        notice: !document.getElementById('appNoticeModal').classList.contains('hidden')
+          ? document.getElementById('appNoticeMessage')?.textContent : '',
+      }));
+      throw new Error(`Supervisor login did not open branch management: ${JSON.stringify(loginState)}. Page errors: ${errors.join('; ')}`, { cause: error });
+    }
     assert.equal(await page.locator('#adminHome').isVisible(), false);
     assert.equal(homeRequests, before);
     assert.deepEqual(errors, []);

@@ -146,6 +146,43 @@ test('only an Admin can load or save a boundary draft and save uses the current 
   assert.deepEqual(await (await put()).json(), { vertices, updatedAt });
   assert.equal(writes, 1);
 });
+test('the timeout API requires an Admin, validates settings, and detects stale saves', async () => {
+  let role = 'Call Center Agent';
+  let settings = { enabled: true, waitMinutes: 2, revision: 1 };
+  const calls = [];
+  const h = edge('city-center-customer-admin-api', async (url, options = {}) => {
+    const endpoint = new URL(url).pathname.split('/').at(-1);
+    if (endpoint === 'cc_sessions') return Response.json([{ user_id: 'qa-admin', token_hash: 'synthetic', expires_at: '2099-01-01' }]);
+    if (endpoint === 'cc_users') return Response.json([{ id: 'qa-admin', role, active: true, full_name: 'QA', username: 'qa' }]);
+    assert.equal(endpoint, 'cc_branch_response_timeout_settings_v1');
+    const args = JSON.parse(options.body);
+    calls.push(args);
+    if (options.method === 'POST' && args.p_enabled !== undefined) {
+      if (args.p_expected_revision !== settings.revision) return Response.json({ code: '40001' }, { status: 400 });
+      settings = { enabled: args.p_enabled, waitMinutes: args.p_wait_minutes, revision: settings.revision + 1 };
+    }
+    return Response.json(settings);
+  });
+  const send = body => h.handler(new Request('https://synthetic.invalid/branch-response-timeout', {
+    method: body === undefined ? 'GET' : 'POST', headers: { Authorization: 'Bearer synthetic' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }));
+  const change = { enabled: false, waitMinutes: 4, revision: 1, actor: 'untrusted' };
+  assert.equal((await send()).status, 403);
+  assert.equal((await send(change)).status, 403);
+  assert.equal(calls.length, 0);
+  role = 'Admin';
+  assert.deepEqual(await (await send()).json(), { enabled: true, waitMinutes: 2, revision: 1 });
+  assert.equal((await send({ ...change, waitMinutes: 61 })).status, 400);
+  assert.deepEqual(await (await send(change)).json(), { enabled: false, waitMinutes: 4, revision: 2 });
+  assert.equal((await send({ ...change, waitMinutes: 5 })).status, 409);
+  assert.deepEqual(calls, [
+    {},
+    { p_enabled: false, p_wait_minutes: 4, p_expected_revision: 1, p_actor: 'qa-admin' },
+    { p_enabled: false, p_wait_minutes: 5, p_expected_revision: 1, p_actor: 'qa-admin' },
+  ]);
+});
+
 test('visible late commit is returned even with timestamp before cursor',async()=>{
  let fingerprint='before',snapshots=0;
  const h=edge('city-center-live-api',async url=>{

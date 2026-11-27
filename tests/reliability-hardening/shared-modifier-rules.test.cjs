@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
+const { setTimeout: delay } = require('node:timers/promises');
 const { q, lit, call } = require('./postgres.cjs');
 
 const sku = 'CC-1001';
@@ -308,6 +309,174 @@ test('a branch rejection safely moves an unaccepted online order and preserves t
     higher_current_price: 'cancelled', stock_selected: 'Jadriya Mall',
     no_backup: ['cancelled', 'item-unavailable', 'Naseem', 'Jadriya Mall'],
   });
+});
+
+test('a branch response timeout uses the saved settings, reroutes once, and flags orders without a backup', async () => {
+  const auth = randomUUID(), customer = randomUUID(), address = randomUUID();
+  const actor = await q("select to_jsonb(id) from cc_users where username='audit-admin';");
+  const create = () => `public.cc_create_customer_channel_order_v1(
+    ${lit(auth)},'customer_web',${lit(randomUUID())},'delivery',${lit(address)},null,
+    ${onlineItems([salad, salad, salad, hummus])})`;
+  const settings = (enabled, minutes, revision, by = actor) =>
+    `public.cc_branch_response_timeout_settings_v1(${lit(enabled)},${minutes},${revision},${lit(by)})`;
+  const id = table => `(select saved->>'id' from ${table})`;
+  const makeDue = table => `update cc_orders set branch_response_due_at=clock_timestamp()-interval '1 second' where order_id=${id(table)};`;
+  const accept = (table, name, version) => `public.cc_execute_order_action_v1(
+    ${lit(randomUUID())},${id(table)},'accept','waiting',${version},'Synthetic',${lit(actor)},'Branch Manager',${lit(name)})`;
+  const result = await withModifiers(`
+    update private.cc_branch_response_policy set timer_generation=timer_generation+100;
+    insert into auth.users(id) values(${lit(auth)});
+    insert into cc_customers_core(id,auth_user_id,phone,normalized_phone,first_name,last_name)
+      values(${lit(customer)},${lit(auth)},'07000000000',${lit('qa-'+customer)},'Synthetic','Response timeout');
+    insert into cc_customer_addresses_core(id,customer_id,area,street)
+      values(${lit(address)},${lit(customer)},'Mansour','Synthetic street');
+    update cc_live_state set updated_at=clock_timestamp(),
+      value=(select jsonb_agg(case when area->>'id'='ar_demo_mansour' then
+        area || '{"backupMode":"manual","eta":40,"backups":[{"branch":"Naseem","rank":1},{"branch":"Jadriya Mall","rank":2}]}'::jsonb
+        else area end order by position) from jsonb_array_elements(value) with ordinality as routes(area,position))
+    where key='cc6_area_routes';
+    update cc_channel_branches c set extra_delay_minutes=12
+      from cc_branches_core b where c.branch_id=b.id and c.channel_code='customer_web' and b.legacy_name='Naseem';
+
+    create temp table original_policy as select public.cc_branch_response_timeout_settings_v1() as config;
+    create temp table original as select ${create()}->'order' as saved;
+    create temp table original_due as select branch_response_due_at as deadline
+      from cc_orders where order_id=${id('original')};
+    select ${settings(true, 4, 1)};
+    create temp table longer as select ${create()}->'order' as saved;
+    create temp table deadlines as select
+      (select branch_response_due_at=original_due.deadline from cc_orders,original_due where order_id=${id('original')}) as kept,
+      (select round(extract(epoch from branch_response_due_at-created_at)) from cc_orders where order_id=${id('longer')}) as seconds;
+    create temp table scheduled as select ${create()}->'order' as saved;
+    -- Model a future assignment directly while scheduled checkout is disabled.
+    update cc_orders set snapshot=snapshot || jsonb_build_object(
+      'deliveryWhen','later','scheduledAt',clock_timestamp()+interval '2 hours'
+    ) where order_id=${id('scheduled')};
+    do $expected$ begin
+      perform ${settings(false, 4, 1)};
+      raise exception 'Expected a stale settings conflict';
+    exception when serialization_failure then null; end $expected$;
+    do $expected$ begin
+      perform ${settings(true, 0, 2)};
+      raise exception 'Expected invalid settings to be rejected';
+    exception when invalid_parameter_value then null; end $expected$;
+    do $expected$ begin
+      perform ${settings(false, 4, 2, randomUUID())};
+      raise exception 'Expected an Admin account to be required';
+    exception when insufficient_privilege then null; end $expected$;
+    ${makeDue('original')}
+    select ${settings(false, 4, 2)};
+    create temp table disabled as select private.cc_retry_unanswered_online_orders() as processed;
+    create temp table while_disabled as select ${create()}->'order' as saved;
+    select ${settings(true, 2, 3)};
+    create temp table old_timers as select private.cc_retry_unanswered_online_orders() as processed;
+    create temp table moved as select ${create()}->'order' as saved;
+    create temp table escalation as select ${create()}->'order' as saved;
+
+    ${makeDue('moved')}
+    create temp table first_batch as select private.cc_retry_unanswered_online_orders() as processed;
+    create temp table after_move as select snapshot, branch, branch_response_due_at,
+      (select count(*) from cc_print_jobs where order_id=${id('moved')}) as jobs
+      from cc_orders where order_id=${id('moved')};
+    create temp table stale_accept as select ${accept('moved','Harithiya',1)} as result;
+    do $expected$ begin
+      update cc_orders set branch='Harithiya' where order_id=${id('moved')};
+      raise exception 'Expected the original branch to stay excluded';
+    exception when raise_exception then
+      if sqlerrm <> 'An online order cannot return to a branch whose response timed out' then raise; end if;
+    end $expected$;
+    select ${accept('moved','Naseem',2)};
+
+    update cc_channel_menu_items set price_override=90000 where channel_code='customer_web' and sku=${lit(sku)};
+    ${makeDue('escalation')}
+    select private.cc_retry_unanswered_online_orders();
+    create temp table escalated as select public.cc_order_projection_one_v1(${id('escalation')}) as saved;
+    create temp table another_batch as select private.cc_retry_unanswered_online_orders() as processed;
+    select ${accept('escalation','Harithiya',1)};
+    select jsonb_build_object(
+      'original', (select config from original_policy),
+      'expected_wait', (select jsonb_build_array(kept,seconds) from deadlines),
+      'config_writes', (select count(*) from cc_channel_admin_audit where resource_type='branch_response_timeout'),
+      'eligibility', (select bool_and(branch_response_due_at is null) from cc_orders
+        where order_id in (${id('scheduled')},${id('while_disabled')},${id('moved')},${id('escalation')})),
+      'stopped', (select disabled.processed=0 and old_timers.processed=0 from disabled,old_timers),
+      'moved', (select jsonb_build_array(after_move.branch, after_move.snapshot->>'status', after_move.snapshot->'eta',
+        after_move.snapshot#>>'{rerouteHistory,-1,kind}', after_move.branch_response_due_at>clock_timestamp(), jobs)
+        from after_move),
+      'confirmed_checkout', (select (after_move.snapshot->'items',after_move.snapshot->'finalTotal',after_move.snapshot->'discount')
+        is not distinct from (moved.saved->'items',moved.saved->'finalTotal',moved.saved->'discount')
+        from after_move,moved),
+      'moved_once', (select first_batch.processed=1 and another_batch.processed=0 from first_batch,another_batch),
+      'stale_accept', (select result->>'code' from stale_accept),
+      'escalated', (select jsonb_build_array(saved->>'status',saved->>'branch',saved ? 'branchResponseTimedOutAt') from escalated),
+      'escalation_cleared', (select status='accepted' and not (snapshot ? 'branchResponseTimedOutAt')
+        from cc_orders where order_id=${id('escalation')}),
+      'receipts', (select jsonb_build_array(count(*),min(branch)) from cc_print_jobs where order_id=${id('moved')}),
+      'timeout_events', (select count(*) from cc_order_events where event_type='branch_response_timeout'
+        and order_id in (${id('moved')},${id('escalation')})),
+      'permissions', jsonb_build_array(
+        has_function_privilege('service_role','public.cc_branch_response_timeout_settings_v1(boolean,integer,integer,uuid)','execute'),
+        has_function_privilege('authenticated','public.cc_branch_response_timeout_settings_v1(boolean,integer,integer,uuid)','execute'),
+        has_function_privilege('service_role','private.cc_retry_unanswered_online_orders()','execute')));
+  `);
+  assert.deepEqual(result, {
+    original: { enabled: true, waitMinutes: 2, revision: 1 },
+    expected_wait: [true, 240], config_writes: 3, eligibility: true, stopped: true,
+    moved: ['Naseem','waiting',52,'branch-response-timeout',true,0], confirmed_checkout: true,
+    moved_once: true, stale_accept: 'ORDER_BRANCH_MISMATCH',
+    escalated: ['waiting','Harithiya',true], escalation_cleared: true, receipts: [1,'Naseem'],
+    timeout_events: 2, permissions: [true,false,false],
+  });
+});
+
+test('the timeout worker skips a due order while the accepting branch holds its lock', async () => {
+  const auth = randomUUID(), customer = randomUUID(), address = randomUUID();
+  const actor = await q("select to_jsonb(id) from cc_users where username='audit-admin';");
+  const order = await q(`
+    begin;
+    insert into auth.users(id) values(${lit(auth)});
+    insert into cc_customers_core(id,auth_user_id,phone,normalized_phone,first_name,last_name)
+      values(${lit(customer)},${lit(auth)},'07000000000',${lit('qa-'+customer)},'Synthetic','Concurrent acceptance');
+    insert into cc_customer_addresses_core(id,customer_id,area,street)
+      values(${lit(address)},${lit(customer)},'Mansour','Synthetic street');
+    create temp table placed as select public.cc_create_customer_channel_order_v1(
+      ${lit(auth)},'customer_web',${lit(randomUUID())},'delivery',${lit(address)},null,
+      '[{"sku":"CC-1001","qty":1}]') -> 'order' as order_value;
+    update cc_orders set branch_response_due_at=clock_timestamp()-interval '1 second'
+      where order_id=(select order_value->>'id' from placed);
+    commit;
+    select order_value from placed;
+  `);
+  const session = 'qa-accept-before-timeout-' + randomUUID().slice(0, 8);
+  const acceptance = q(`
+    set application_name=${lit(session)};
+    begin;
+    select public.cc_execute_order_action_v1(
+      ${lit(randomUUID())},${lit(order.id)},'accept','waiting',1,'Synthetic',${lit(actor)},'Branch Manager',${lit(order.branch)});
+    select pg_sleep(3);
+    commit;
+  `);
+  try {
+    let holdingLock = false;
+    for (let attempts = 0; attempts < 35 && !holdingLock; attempts++) {
+      holdingLock = await q(`
+        select to_jsonb(exists(select 1 from pg_stat_activity
+          where application_name=${lit(session)} and wait_event='PgSleep'));
+      `);
+      if (!holdingLock) await delay(30);
+    }
+    assert(holdingLock, 'Acceptance must hold the order lock while the worker runs');
+    assert.equal(await q('select to_jsonb(private.cc_retry_unanswered_online_orders());'), 0);
+  } finally {
+    await acceptance;
+  }
+  const result = await q(`
+    select jsonb_build_object('status',status,'branch',branch,'timer',branch_response_due_at,
+      'events',(select count(*) from cc_order_events where order_id=${lit(order.id)} and event_type='branch_response_timeout'),
+      'receipts',(select count(*) from cc_print_jobs where order_id=${lit(order.id)}))
+    from cc_orders where order_id=${lit(order.id)};
+  `);
+  assert.deepEqual(result, { status: 'accepted', branch: order.branch, timer: null, events: 0, receipts: 1 });
 });
 
 test('the internal modifier projections are only accessible by the service role', async () => {

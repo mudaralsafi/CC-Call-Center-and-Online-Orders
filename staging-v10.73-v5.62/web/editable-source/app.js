@@ -721,7 +721,7 @@ function setSettingsTab(tab){
 function activateAdminTab(tab,customerChannelTab=''){
  const allowed=adminTabsForRole();
  if(!allowed.length)return;
- const deliveryView=['delivery','branches','providers'].includes(customerChannelTab)?customerChannelTab:'shared';
+ const deliveryView=['delivery','branches','providers','response-timeout'].includes(customerChannelTab)?customerChannelTab:'shared';
  if(tab==='customer'&&deliveryView!=='shared')tab='areas';
  if(!allowed.includes(tab))tab=allowed[0];
  state.adminTab=tab;
@@ -749,17 +749,21 @@ function activateAdminTab(tab,customerChannelTab=''){
  if(tab==='users')loadUsers();
 }
 function setDeliverySettingsView(view){
- const shared=view==='shared';
+ const shared=view==='shared',responseTimeout=view==='response-timeout';
+ const timeoutPanel=$('branchResponseTimeoutPanel');
+ const loadTimeout=responseTimeout&&timeoutPanel?.classList.contains('hidden');
  $('deliverySharedPanel')?.classList.toggle('hidden',!shared);
  $('deliverySharedActions')?.classList.toggle('hidden',!shared);
- $('deliveryChannelHost')?.classList.toggle('hidden',shared);
+ $('deliveryChannelHost')?.classList.toggle('hidden',shared||responseTimeout);
+ timeoutPanel?.classList.toggle('hidden',!responseTimeout);
  document.querySelectorAll('[data-delivery-view]').forEach(button=>{
   const selected=button.dataset.deliveryView===view;
   button.classList.toggle('active',selected);
   button.setAttribute('aria-pressed',String(selected));
  });
- if(!shared){
-  closeAreaDrawer();
+ if(!shared)closeAreaDrawer();
+ if(responseTimeout){if(loadTimeout)window.CCCustomerChannelAdmin?.loadBranchResponseTimeout()}
+ else if(!shared){
   window.CCCustomerChannelAdmin?.setTab(view);
   window.CCCustomerChannelAdmin?.render();
  }
@@ -784,13 +788,13 @@ function setAdminSidebarCollapsed(collapsed){
  toggle.setAttribute('aria-label',closeLabel);toggle.title=closeLabel;
  document.body.classList.toggle('cc-admin-menu-open',isOpen&&!persistent);
 }
-function configureAdminTabs(){
+function configureAdminTabs(deliveryView=''){
  const role=currentRole(),allowed=adminTabsForRole();
  document.querySelectorAll('.admin-tabs button').forEach(b=>b.classList.toggle('hidden',!allowed.includes(b.dataset.atab)));
  const navGroups=[...document.querySelectorAll('.cc-admin-nav-group')];navGroups.forEach(group=>group.classList.toggle('hidden',![...group.querySelectorAll('button')].some(button=>!button.classList.contains('hidden'))));
  document.querySelector('.admin-tabs')?.classList.toggle('single-group',navGroups.filter(group=>!group.classList.contains('hidden')).length===1);
  if($('manageBranchesBtn'))$('manageBranchesBtn').classList.toggle('hidden',role!=='Admin');
- activateAdminTab(state.adminTab);
+ activateAdminTab(state.adminTab,deliveryView);
 }
 function showSurface(which){
  document.body.classList.remove('login-view');
@@ -889,7 +893,11 @@ function showPage(p){
 function dashboardIsArabic(){return window.CCI18N?.language==='ar'||document.documentElement.lang==='ar'||document.documentElement.dir==='rtl'}
 function dashboardText(ar,en){return dashboardIsArabic()?ar:en}
 function dashboardBranchMatch(o){return !state.dashboardBranchFilter||String(o?.branch||'')===String(state.dashboardBranchFilter)}
-function activePendingOrders(){return orders().filter(o=>o.status==='waiting'&&dashboardBranchMatch(o)).sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt))}
+function needsBranchResponseReview(o){return o.status==='waiting'&&Boolean(o.branchResponseTimedOutAt)}
+function branchResponseAlertHtml(o){
+ return needsBranchResponseReview(o)?`<div class="order-warning" data-branch-response-alert>${dashboardText('لم يستجب الفرع ولا يوجد بديل مناسب. يحتاج الطلب إلى متابعة.','Branch did not respond. No suitable backup. Review this order.')}</div>`:'';
+}
+function activePendingOrders(){return orders().filter(o=>o.status==='waiting'&&dashboardBranchMatch(o)).sort((a,b)=>Number(needsBranchResponseReview(b))-Number(needsBranchResponseReview(a))||new Date(b.createdAt)-new Date(a.createdAt))}
 function displayOrderStatus(o){
  if(o.status==='waiting')return dashboardText('بانتظار القبول','NEW ORDER');
  if(o.status==='accepted')return dashboardText('مقبول','ACCEPTED');
@@ -1774,14 +1782,14 @@ async function autoRerouteWaitingOrders(){
  if(currentRole()==='Branch Manager'||autoRerouteInFlight||!liveToken)return false;
  const candidates=[];
  for(const source of orders()){
-  if(source.status!=='waiting'||!source.zoneId)continue;
+  if(source.status!=='waiting'||!source.zoneId||needsBranchResponseReview(source))continue;
   if(source.deliveryWhen==='later'&&!orderDueNow(source))continue;
   const dt=source.deliveryWhen==='later'&&source.scheduledAt?new Date(source.scheduledAt):new Date(),currentSettings=branchLoadSettings()[source.branch],currentClosed=!isBranchOpenAt(source.branch,dt),currentManualBusy=!!currentSettings.manualBusy,currentOffline=branchDeviceInfo(source.branch).offline;
   if(!currentClosed&&!currentManualBusy&&!currentOffline)continue;
   const z=zones().find(x=>x.id===source.zoneId);if(!z)continue;
-  const rejectedBranches=Array.isArray(source.rerouteHistory)
-    ?source.rerouteHistory.filter(attempt=>attempt?.kind==='branch-rejection').map(attempt=>attempt.from):[];
-  const route=routeForZone(z,source.deliveryWhen,source.scheduledAt,Date.now(),source.address,rejectedBranches);if(!route.branch||route.branch===source.branch)continue;
+  const excludedBranches=Array.isArray(source.rerouteHistory)
+    ?source.rerouteHistory.filter(attempt=>['branch-rejection','branch-response-timeout'].includes(attempt?.kind)).map(attempt=>attempt.from):[];
+  const route=routeForZone(z,source.deliveryWhen,source.scheduledAt,Date.now(),source.address,excludedBranches);if(!route.branch||route.branch===source.branch)continue;
   const before=JSON.parse(JSON.stringify(source)),next=JSON.parse(JSON.stringify(source)),old=source.branch,why=currentOffline?'Branch Device Offline':currentClosed?'closed':'marked busy',at=new Date().toISOString();
   next.branch=route.branch;next.autoBranch=route.branch;next.branchReceivedAt=at;next.etaBase=Math.max(0,Number(z.eta||45));next.branchDelayMinutes=Math.max(0,Number(route.delayMinutes||0));next.eta=Math.max(0,Number(route.eta||z.eta||45));next.rerouteReason=`${old} ${why} → shifted to ${route.branch}`;next.rerouteHistory=Array.isArray(next.rerouteHistory)?next.rerouteHistory:[];next.rerouteHistory.push({from:old,to:route.branch,at,reason:next.rerouteReason});next.statusHistory=Array.isArray(next.statusHistory)?next.statusHistory:[];next.statusHistory.push({status:`automatically rerouted ${old} → ${route.branch}: ${why}`,at,by:'System'});
   const revision=buildRevisionRecord('automatic-reroute',before,next,at),idempotencyKey=revision.eventId||revision.id;
@@ -2911,7 +2919,11 @@ function rerenderForLanguageChange(){
  renderSessionChip();renderLiveChip();
  if(!$('callApp')?.classList.contains('hidden'))showPage(state.page||'dashboard');
  if(!$('branchApp')?.classList.contains('hidden'))renderBranch();
- if(!$('adminApp')?.classList.contains('hidden')){configureAdminTabs();setAdminSidebarCollapsed($('adminApp').classList.contains('cc-admin-nav-collapsed'))}
+ if(!$('adminApp')?.classList.contains('hidden')){
+  const deliveryView=document.querySelector('[data-delivery-view][aria-pressed="true"]')?.dataset.deliveryView;
+  configureAdminTabs(state.adminTab==='areas'?deliveryView:undefined);
+  setAdminSidebarCollapsed($('adminApp').classList.contains('cc-admin-nav-collapsed'));
+ }
  if(!$('deviceOverviewModal')?.classList.contains('hidden'))openDeviceOverview();
  if(!$('branchDashboardModal')?.classList.contains('hidden')){const branch=$('showBranchDashboardOrders')?.dataset.branch;if(branch)openBranchDashboardDetails(branch)}
 }
