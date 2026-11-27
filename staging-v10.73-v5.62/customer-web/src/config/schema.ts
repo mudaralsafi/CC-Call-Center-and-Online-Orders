@@ -65,13 +65,14 @@ export interface CategoryConfig {
   image?: string;
 }
 
-export interface ModifierOptionConfig { key: string; name: L10n; price: number; enabled: boolean }
+export interface ModifierOptionConfig { key: string; name: L10n; price: number; enabled: boolean; repeatable?: boolean; maxQuantity?: number }
 
 export interface ModifierGroupConfig {
   key: string; name: L10n;
   /** one = single required choice · many = paid add-ons with steppers · quota = pick N, repeats allowed */
   type: 'one' | 'many' | 'quota' | 'remove';
   required: boolean;
+  min?: number;
   max: number | null;
   enabled: boolean;
   options: ModifierOptionConfig[];

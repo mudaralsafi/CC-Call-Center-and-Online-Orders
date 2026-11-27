@@ -215,6 +215,15 @@ export class OrderingApp extends React.Component<Props, State> {
     return total;
   }
 
+  private modifierLimit(group: Group, option: Group['options'][number]) {
+    if (group.type === 'one' || group.type === 'remove') return 1;
+    return option.maxQuantity ?? (group.type === 'quota' ? group.max ?? this.ADDON_MAX : this.ADDON_MAX);
+  }
+
+  private groupMinimum(group: Group) {
+    return group.min ?? (group.type === 'quota' ? group.max ?? 0 : Number(group.required));
+  }
+
   private unitPrice(item: ItemConfig | null, sel: ModifierSelection) {
     if (!item) return 0;
     let price = item.price;
@@ -223,7 +232,7 @@ export class OrderingApp extends React.Component<Props, State> {
       if (g.type === 'one') {
         const chosen = asIndex(v);
         if (chosen != null && g.options[chosen]) price += g.options[chosen].price;
-      } else if (g.type === 'many') {
+      } else if (g.type === 'many' || g.type === 'quota') {
         const counts = asCounts(v);
         for (const k of Object.keys(counts)) {
           const i = Number(k);
@@ -239,6 +248,10 @@ export class OrderingApp extends React.Component<Props, State> {
   /** One human line per chosen modifier — this is what the kitchen ticket shows. */
   private summarize(item: ItemConfig | null, sel: ModifierSelection, notes: string) {
     const out: string[] = [];
+    const portionLabel = (option: Group['options'][number], count: number) => {
+      const name = this.nm(option.name);
+      return count > 1 || option.repeatable ? `${count} × ${name}` : name;
+    };
     for (const g of this.groupsFor(item)) {
       const v = sel[g.key];
       if (g.type === 'one') {
@@ -249,7 +262,7 @@ export class OrderingApp extends React.Component<Props, State> {
         for (const k of Object.keys(counts)) {
           const i = Number(k);
           const n = counts[i] || 0;
-          if (n > 0) out.push('+ ' + this.nm(g.options[i].name) + (n > 1 ? ' ×' + n : ''));
+          if (n > 0) out.push('+ ' + portionLabel(g.options[i], n));
         }
       } else if (g.type === 'remove') {
         for (const i of asList(v)) out.push(fill(this.t['group.without'], { name: this.nm(g.options[i].name) }));
@@ -259,7 +272,7 @@ export class OrderingApp extends React.Component<Props, State> {
         for (const k of Object.keys(counts)) {
           const i = Number(k);
           const n = counts[i] || 0;
-          if (n > 0) parts.push(this.nm(g.options[i].name) + (n > 1 ? ' ×' + n : ''));
+          if (n > 0) parts.push(portionLabel(g.options[i], n));
         }
         if (parts.length) out.push(parts.join('، '));
       }
@@ -292,10 +305,10 @@ export class OrderingApp extends React.Component<Props, State> {
   private missing(item: ItemConfig | null, sel: ModifierSelection) {
     let n = 0;
     for (const g of this.groupsFor(item)) {
-      if (!g.required) continue;
       const v = sel[g.key];
-      if (g.type === 'one' && asIndex(v) == null) n++;
-      if (g.type === 'quota' && this.quotaCount(v) !== g.max) n++;
+      const count = g.type === 'one' ? Number(asIndex(v) != null)
+        : g.type === 'remove' ? asList(v).length : this.quotaCount(v);
+      if (count < this.groupMinimum(g) || (g.max != null && count > g.max)) n++;
     }
     return n;
   }
@@ -373,6 +386,16 @@ export class OrderingApp extends React.Component<Props, State> {
         ? 'تغيّر إجمالي الطلب. راجع المبلغ الجديد قبل الإرسال.'
         : 'The order total changed. Review the new total before sending.';
     }
+    if (cause instanceof CustomerRequestError && /^A selected modifier is unavailable at branch/i.test(error)) {
+      const name = error.split(':').slice(1).join(':').trim();
+      error = this.props.locale === 'ar'
+        ? `أحد الخيارات غير متاح في فرع التوصيل${name ? ' (' + name + ')' : ''}. عدّل اختياراتك في السلة.`
+        : `A choice is sold out at the delivery branch${name ? ' (' + name + ')' : ''}. Change it in your cart.`;
+    } else if (cause instanceof CustomerRequestError && /^(invalid choices for|Too many portions of modifier|A selected modifier is no longer available)/i.test(error)) {
+      error = this.props.locale === 'ar'
+        ? 'راجع الإضافات وحدود الاختيار في السلة قبل المتابعة.'
+        : 'Review the selected options and their limits in your cart before continuing.';
+    }
     this.setState({ error, busy: false });
   };
 
@@ -445,7 +468,7 @@ export class OrderingApp extends React.Component<Props, State> {
       for (const [index, choice] of group.options.entries()) {
         const count = counts.get(choice.key);
         if (!count) continue;
-        if (count > this.ADDON_MAX || ((group.type === 'one' || group.type === 'remove') && count !== 1)) return null;
+        if (count > this.modifierLimit(group, choice)) return null;
         selected[index] = count;
         counts.delete(choice.key);
       }
@@ -530,37 +553,30 @@ export class OrderingApp extends React.Component<Props, State> {
 
   /* -------------------------------------------------------------- selection ops */
 
-  private pickOne(gid: string, i: number) {
-    this.setState((s) => ({ sel: { ...s.sel, [gid]: i } }));
+  private pickOne(group: Group, i: number) {
+    this.setState((s) => ({
+      sel: { ...s.sel, [group.key]: this.groupMinimum(group) === 0 && asIndex(s.sel[group.key]) === i ? undefined : i },
+    }));
   }
-  private toggleMany(gid: string, i: number) {
+  private toggleMany(group: Group, i: number) {
     this.setState((s) => {
-      const cur = asList(s.sel[gid]).slice();
+      const cur = asList(s.sel[group.key]).slice();
       const at = cur.indexOf(i);
-      if (at > -1) cur.splice(at, 1); else cur.push(i);
-      return { sel: { ...s.sel, [gid]: cur } };
+      if (at > -1) cur.splice(at, 1);
+      else if (group.max != null && cur.length >= group.max) return null;
+      else cur.push(i);
+      return { sel: { ...s.sel, [group.key]: cur } };
     });
   }
-  private bumpAddon(gid: string, i: number, d: number) {
+  private bumpOption(group: Group, i: number, d: number) {
     this.setState((s): Pick<State, 'sel'> | null => {
-      const cur: ModifierCounts = { ...asCounts(s.sel[gid]) };
-      const next = (cur[i] || 0) + d;
-      if (next < 0 || next > this.ADDON_MAX) return null;
-      cur[i] = next;
-      if (cur[i] <= 0) delete cur[i];
-      return { sel: { ...s.sel, [gid]: cur } };
-    });
-  }
-  private bumpQuota(gid: string, i: number, d: number, max: number) {
-    this.setState((s): Pick<State, 'sel'> | null => {
-      const cur: ModifierCounts = { ...asCounts(s.sel[gid]) };
-      const total = this.quotaCount(cur);
-      const now = cur[i] || 0;
-      if (d > 0 && total >= max) return null;
-      if (d < 0 && now <= 0) return null;
-      cur[i] = now + d;
-      if (cur[i] <= 0) delete cur[i];
-      return { sel: { ...s.sel, [gid]: cur } };
+      const current = asCounts(s.sel[group.key]);
+      const next = (current[i] || 0) + d;
+      if (next < 0 || (d > 0 && (next > this.modifierLimit(group, group.options[i])
+        || (group.max != null && this.quotaCount(current) + d > group.max)))) return null;
+      const counts = { ...current };
+      if (next === 0) delete counts[i]; else counts[i] = next;
+      return { sel: { ...s.sel, [group.key]: counts } };
     });
   }
 
@@ -944,7 +960,7 @@ export class OrderingApp extends React.Component<Props, State> {
         return {
           ...common,
           hint: t['group.hintOne'],
-          badge: t['group.required'],
+          badge: this.groupMinimum(g) > 0 ? t['group.required'] : t['group.optional'],
           badgeBg: red, badgeFg: '#fff', badgeBc: red,
           opts: g.options.map((o, i): OptionVM => ({
             n: this.nm(o.name),
@@ -952,7 +968,7 @@ export class OrderingApp extends React.Component<Props, State> {
             deco: 'none', w: chosen === i ? 800 : 500, fg: ink, priceFg: grey,
             dotRadius: '50%', boxBg: 'transparent', tick: 0,
             dotBc: chosen === i ? red : 'var(--color-neutral-500)', dotBg: red, dotOp: chosen === i ? 1 : 0,
-            pick: () => this.pickOne(g.key, i),
+            pick: () => this.pickOne(g, i),
           })),
         };
       }
@@ -970,7 +986,7 @@ export class OrderingApp extends React.Component<Props, State> {
               fg: on ? ink : 'var(--color-text)', priceFg: grey, dotRadius: '0',
               dotBc: on ? ink : 'var(--color-neutral-500)', boxBg: on ? ink : 'transparent',
               dotBg: 'transparent', dotOp: 0, tick: on ? 1 : 0,
-              pick: () => this.toggleMany(g.key, i),
+              pick: () => this.toggleMany(g, i),
             };
           }),
         };
@@ -984,7 +1000,7 @@ export class OrderingApp extends React.Component<Props, State> {
           badgeBg: 'transparent', badgeFg: grey, badgeBc: div,
           opts: g.options.map((o, i): OptionVM => {
             const n = counts[i] || 0;
-            const full = n >= this.ADDON_MAX;
+            const full = n >= this.modifierLimit(g, o) || (g.max != null && this.quotaCount(v) >= g.max);
             return {
               n: this.nm(o.name), count: n, w: n ? 800 : 500, fg: n ? ink : 'var(--color-text)',
               plus: o.price
@@ -995,19 +1011,21 @@ export class OrderingApp extends React.Component<Props, State> {
               priceFg: n ? 'var(--color-accent-700)' : grey,
               bc: n ? ink : div, decOp: n ? 1 : 0.3, incOp: full ? 0.3 : 1,
               incBg: n ? ink : 'transparent', incFg: n ? '#f3f2f2' : ink,
-              inc: () => this.bumpAddon(g.key, i, 1), dec: () => this.bumpAddon(g.key, i, -1),
+              inc: () => this.bumpOption(g, i, 1), dec: () => this.bumpOption(g, i, -1),
             };
           }),
         };
       }
       const counts = asCounts(v);
       const max = Number(g.max || 0);
+      const min = this.groupMinimum(g);
       const c = this.quotaCount(v);
-      const left = max - c;
+      const left = min - c;
       const full = c >= max;
       return {
         ...common,
-        hint: t['group.hintQuota'],
+        hint: min === max ? t['group.hintQuota'] : this.props.locale === 'ar'
+          ? `اختر من ${min} إلى ${max}` : `Choose ${min} to ${max}`,
         badge: t['group.required'],
         badgeBg: red, badgeFg: '#fff', badgeBc: red,
         quotaLabel: fill(t['group.quotaLabel'], { n: c, max }),
@@ -1017,10 +1035,10 @@ export class OrderingApp extends React.Component<Props, State> {
           const n = counts[i] || 0;
           return {
             n: this.nm(o.name), count: n, w: n ? 800 : 500, fg: n ? ink : 'var(--color-text)',
-            plus: '', priceFg: grey, bc: n ? ink : div,
-            decOp: n ? 1 : 0.3, incOp: full ? 0.3 : 1,
+            plus: o.price ? '+ ' + money(o.price) + ' ' + t['common.currency'] : '', priceFg: grey, bc: n ? ink : div,
+            decOp: n ? 1 : 0.3, incOp: full || n >= this.modifierLimit(g, o) ? 0.3 : 1,
             incBg: n ? ink : 'transparent', incFg: n ? '#f3f2f2' : ink,
-            inc: () => this.bumpQuota(g.key, i, 1, max), dec: () => this.bumpQuota(g.key, i, -1, max),
+            inc: () => this.bumpOption(g, i, 1), dec: () => this.bumpOption(g, i, -1),
           };
         }),
       };

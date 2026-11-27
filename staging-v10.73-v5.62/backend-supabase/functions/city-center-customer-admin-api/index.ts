@@ -67,6 +67,17 @@ async function readRows(path: string) {
   return Array.isArray(body) ? body : [];
 }
 
+async function readModifierCatalog(path: string) {
+  const rows = [];
+  const pageSize = 500;
+  for (let offset = 0;;) {
+    const page = await readRows(`${path}&limit=${pageSize}&offset=${offset}`);
+    rows.push(...page);
+    if (page.length < pageSize) return rows;
+    offset += page.length;
+  }
+}
+
 async function sessionFromRequest(req: Request) {
   const authorization = req.headers.get("Authorization") || "";
   const token = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
@@ -96,6 +107,14 @@ function bool(value: unknown, fallback = false) {
 function optionalUuid(value: unknown) {
   const result = text(value, 80);
   return result || null;
+}
+
+async function sharedOnlineModifier(kind: "groups" | "options", id: string | null) {
+  if (!id) return false;
+  const rows = await readRows(
+    `cc_effective_channel_modifier_${kind}?select=uses_shared_rules&channel_code=eq.${CHANNEL}&id=eq.${encodeURIComponent(id)}&limit=1`,
+  );
+  return rows[0]?.uses_shared_rules === true;
 }
 
 async function writeRow(table: string, record: Record<string, unknown>, conflict: string) {
@@ -261,8 +280,8 @@ async function adminBootstrap() {
     readRows(`cc_channel_delivery_providers?select=*&channel_code=eq.${CHANNEL}&order=name_en.asc`),
     readRows(`cc_channel_menu_categories?select=*&channel_code=eq.${CHANNEL}&order=sort_order.asc,name_en.asc`),
     readRows(`cc_effective_channel_menu_items?select=*&channel_code=eq.${CHANNEL}&order=sort_order.asc,name_en.asc`),
-    readRows(`cc_channel_modifier_groups?select=*&channel_code=eq.${CHANNEL}&order=sort_order.asc,name_en.asc`),
-    readRows(`cc_channel_modifier_options?select=*&channel_code=eq.${CHANNEL}&order=sort_order.asc,name_en.asc`),
+    readModifierCatalog(`cc_effective_channel_modifier_groups?select=id,item_id,sort_order,name_en,name_ar,selection_type,required,min_select,max_select,is_active,uses_shared_rules&channel_code=eq.${CHANNEL}&order=sort_order.asc,name_en.asc,id.asc`),
+    readModifierCatalog(`cc_effective_channel_modifier_options?select=id,group_id,sort_order,name_en,name_ar,price_delta,is_active,max_quantity&channel_code=eq.${CHANNEL}&order=sort_order.asc,name_en.asc,id.asc`),
     readRows(`cc_channel_branches?select=*&channel_code=eq.${CHANNEL}&order=sort_order.asc`),
     readRows("cc_branches_core?select=id,legacy_name,code,name_en,name_ar,active,accepting_orders&order=name_en.asc"),
     readRows(`cc_channel_branch_hours?select=*&channel_code=eq.${CHANNEL}&order=branch_id.asc,day_of_week.asc`),
@@ -613,6 +632,9 @@ Deno.serve(async (req) => {
 
     if (action === "modifier-group") {
       const id = optionalUuid(body.id) || crypto.randomUUID();
+      if (body.id && await sharedOnlineModifier("groups", id)) {
+        return json(req, { error: "Manage this group in shared Modifiers." }, 409);
+      }
       const before = (await readRows(`cc_channel_modifier_groups?select=*&channel_code=eq.${CHANNEL}&id=eq.${id}&limit=1`))[0] || null;
       const min = Math.max(0, Math.round(number(body.minSelect, 0)));
       const max = Math.max(min, Math.round(number(body.maxSelect, 99)));
@@ -639,6 +661,10 @@ Deno.serve(async (req) => {
 
     if (action === "modifier-option") {
       const id = optionalUuid(body.id) || crypto.randomUUID();
+      const groupId = optionalUuid(body.groupId);
+      if ((body.id && await sharedOnlineModifier("options", id)) || await sharedOnlineModifier("groups", groupId)) {
+        return json(req, { error: "Manage this option in shared Modifiers." }, 409);
+      }
       const before = (await readRows(`cc_channel_modifier_options?select=*&channel_code=eq.${CHANNEL}&id=eq.${id}&limit=1`))[0] || null;
       const nameEn = text(body.nameEn, 160);
       const nameAr = text(body.nameAr, 160);
@@ -647,7 +673,7 @@ Deno.serve(async (req) => {
         channel_code: CHANNEL,
         id,
         source_option_id: before?.source_option_id || null,
-        group_id: optionalUuid(body.groupId),
+        group_id: groupId,
         sort_order: Math.round(number(body.sortOrder, before?.sort_order || 0)),
         name_en: nameEn,
         name_ar: nameAr,
@@ -766,6 +792,10 @@ Deno.serve(async (req) => {
       };
       const resource = resources[type];
       if (!resource || !id) return json(req, { error: "Valid resource is required" }, 400);
+      if ((type === "modifier_group" && await sharedOnlineModifier("groups", id))
+          || (type === "modifier_option" && await sharedOnlineModifier("options", id))) {
+        return json(req, { error: "Manage this group or option in shared Modifiers." }, 409);
+      }
       const before = (await readRows(`${resource.table}?select=*&channel_code=eq.${CHANNEL}&${resource.id}=eq.${id}&limit=1`))[0] || null;
       if (!before) return json(req, { error: "Resource not found" }, 404);
       const rows = await patchRows(

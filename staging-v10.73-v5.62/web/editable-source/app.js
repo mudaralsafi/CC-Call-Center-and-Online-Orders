@@ -632,7 +632,7 @@ function itemMods(item){
 }
 function persistMenu(){
  const pending=save('cc74_menu',MENU);
- pending.then(ok=>{if(ok&&currentRole()==='Admin')window.CCCustomerChannelAdmin?.invalidateMenuPrices?.()});
+ pending.then(ok=>{if(ok&&currentRole()==='Admin')window.CCCustomerChannelAdmin?.invalidateCatalog?.()});
  return pending;
 }
 
@@ -1373,7 +1373,7 @@ function requiredModifierGroups(i){return itemMods(i).filter(g=>Number(g.minSele
 function modifierOptionId(option){return String(option?.id||option?.optionId||'').trim()}
 function modifierOptionAvailable(option,branch){const id=modifierOptionId(option);return !id||modifierAvailability()[branch]?.[id]!==false}
 function modifierQuantity(modifier){const q=Number(modifier?.quantity??modifier?.qty??1);return Number.isInteger(q)&&q>0?q:1}
-function modifierDisplayLabel(modifier){const name=String(modifier?.name||'').trim(),quantity=modifierQuantity(modifier);return quantity>1?`${quantity} × ${name}`:name}
+function modifierDisplayLabel(modifier){const name=String(modifier?.name||'').trim(),quantity=modifierQuantity(modifier);return quantity>1||modifier?.repeatable===true?`${quantity} × ${name}`:name}
 function modifierLineAmount(modifier){return Number(modifier?.price||0)*modifierQuantity(modifier)}
 function normalizedCartNote(note){return String(note||'').trim().replace(/\s+/g,' ').toLowerCase()}
 function cartLineSignature(line){const mods=(line?.modifiers||[]).map(m=>`${String(m.optionId||'').trim()}|${String(m.name||'').trim().toLowerCase()}|${Number(m.price||0)}|${modifierQuantity(m)}`).sort();return JSON.stringify([String(line?.sku||''),mods,normalizedCartNote(line?.note)])}
@@ -1414,7 +1414,7 @@ function updateModifierGroupState(group){
 function bindModifierSelectionRules(){
  $('modifierArea').querySelectorAll('.mod-group').forEach(group=>{group.querySelectorAll('input').forEach(input=>input.addEventListener('change',()=>{updateModifierGroupState(group);lineTotal()}));group.querySelectorAll('[data-mod-inc],[data-mod-dec]').forEach(button=>button.addEventListener('click',()=>{const option=button.closest('.mod-option'),current=Math.max(0,Number(option.dataset.quantity)||0),delta=button.hasAttribute('data-mod-inc')?1:-1,optionMax=Math.max(1,Number(option.dataset.maxQuantity)||1),groupMax=Math.max(0,Number(group.dataset.maxSelect)||0),groupCount=Math.max(0,Number(group.dataset.selectedCount)||0),next=Math.max(0,Math.min(optionMax,current+delta));if(delta>0&&groupMax>0&&groupCount>=groupMax)return;option.dataset.quantity=String(next);updateModifierGroupState(group);lineTotal()}));updateModifierGroupState(group)});
 }
-function chosenMods(){return[...$('modifierArea').querySelectorAll('.mod-option')].flatMap(option=>{const quantity=option.dataset.repeatable==='1'?Math.max(0,Number(option.dataset.quantity)||0):(option.querySelector('input')?.checked?1:0);return quantity>0?[{optionId:option.dataset.optionId||'',name:option.dataset.name,price:+option.dataset.price,quantity}]:[]})}
+function chosenMods(){return[...$('modifierArea').querySelectorAll('.mod-option')].flatMap(option=>{const repeatable=option.dataset.repeatable==='1',quantity=repeatable?Math.max(0,Number(option.dataset.quantity)||0):(option.querySelector('input')?.checked?1:0);return quantity>0?[{optionId:option.dataset.optionId||'',name:option.dataset.name,price:+option.dataset.price,quantity,repeatable}]:[]})}
 function lineTotal(){if(!state.modalItem)return;const q=Math.max(1,+$('modalQty').value||1),u=state.modalItem.price+chosenMods().reduce((s,m)=>s+modifierLineAmount(m),0);$('lineTotal').textContent=money(q*u)}
 function addItem(){
  const i=state.modalItem,mode=state.modalMode||'add',groups=mode==='required-add'?requiredModifierGroups(i):itemMods(i);
