@@ -1,5 +1,14 @@
 // Runtime + editorial strings the view model produces (counters, badges, home copy).
 export default {
+  'nav.home': 'الرئيسية',
+  'home.browseMenu': 'تصفّح القائمة',
+  'home.featuredDish': 'من القائمة',
+  'home.chooseCategory': 'شنو تحب اليوم؟',
+  'common.loadingMenu': 'جاري تحميل القائمة…',
+  'common.menuLoadError': 'تعذّر تحميل القائمة',
+  'common.menuLoadHint': 'تحقق من الاتصال وحاول مرة أخرى.',
+  'common.retryMenu': 'إعادة المحاولة',
+  'common.clearSearch': 'مسح البحث',
   "group.hintOne": "اختر خيار واحد",
   "group.hintRemove": "اختر أي مكوّن تحب نشيله",
   "group.hintMany": "زد أي كمية تحبها",

@@ -61,8 +61,14 @@ export function themedStyle(original: React.CSSProperties = {}, tag: string, con
 }
 
 const registry = new Map(elementRegistry.map((entry) => [entry.key, entry]));
-function flatten(nodes: React.ReactNode): React.ReactNode[] {
-  return React.Children.toArray(nodes).flatMap((child) => React.isValidElement<any>(child) && child.type === React.Fragment ? flatten(child.props.children) : [child]);
+function flatten(nodes: React.ReactNode, parentKey = ''): React.ReactNode[] {
+  return React.Children.toArray(nodes).flatMap((child) => {
+    if (!React.isValidElement(child)) return [child];
+    const key = JSON.stringify([parentKey, child.key]);
+    return child.type === React.Fragment
+      ? flatten((child.props as { children?: React.ReactNode }).children, key)
+      : [React.cloneElement(child, { key })];
+  });
 }
 
 export function customizeTree(node: React.ReactNode, config: CCConfig, locale: Locale): React.ReactNode {

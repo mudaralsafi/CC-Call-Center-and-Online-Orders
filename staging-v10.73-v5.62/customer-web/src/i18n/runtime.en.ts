@@ -1,5 +1,14 @@
 // English mirror of runtime.ar.ts.
 export default {
+  'nav.home': 'Home',
+  'home.browseMenu': 'Browse the menu',
+  'home.featuredDish': 'From the menu',
+  'home.chooseCategory': 'What are you in the mood for?',
+  'common.loadingMenu': 'Loading the menu…',
+  'common.menuLoadError': 'The menu could not be loaded',
+  'common.menuLoadHint': 'Check your connection and try again.',
+  'common.retryMenu': 'Try again',
+  'common.clearSearch': 'Clear search',
   "group.hintOne": "Pick one option",
   "group.hintRemove": "Pick anything you want left out",
   "group.hintMany": "Add any quantity you like",

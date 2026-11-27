@@ -51,7 +51,6 @@ function applyTheme(config: CCConfig) {
 function CustomerSite() {
   const { config, ready, error, reload } = useConfig();
   const [locale, setLocale] = useState<Locale>(() => initialLocale(config));
-  const [splashDone, setSplashDone] = useState(false);
   const explicitLocale = useRef(Boolean(new URLSearchParams(window.location.search).get('lang') || localStorage.getItem(LOCALE_KEY)));
 
   useEffect(() => lockCustomerViewport(), []);
@@ -68,26 +67,10 @@ function CustomerSite() {
   const chooseLocale = (next: Locale) => { explicitLocale.current = true; setLocale(next); };
   const i18n = { locale, t, setLocale: chooseLocale };
 
-  const splash = config.sections.splash;
-  const showSplash = !!splash?.enabled && !splashDone;
-
-  if (!ready) return null;
-  if (error) return (
-    <main dir={localeDir(locale)} style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#f3f2f2', padding: 24 }}>
-      <section style={{ maxWidth: 430, border: '2px solid #201e1d', background: '#fff', padding: 24 }}>
-        <img src="assets/logo-tight.png" alt="City Center" style={{ width: 120 }} />
-        <h2>{locale === 'ar' ? 'تعذّر تحميل القائمة' : 'The menu could not be loaded'}</h2>
-        <p>{locale === 'ar' ? 'تحقق من الاتصال وحاول مرة أخرى.' : 'Check your connection and try again.'}</p>
-        <button onClick={reload} style={{ border: 0, background: '#ec3013', color: '#fff', padding: '13px 18px', fontWeight: 800 }}>
-          {locale === 'ar' ? 'إعادة المحاولة' : 'Try again'}
-        </button>
-      </section>
-    </main>
-  );
   return (
     <I18nProvider value={i18n}>
-      {showSplash
-        ? <SplashScreen onDone={() => setSplashDone(true)} />
+      {!ready || error
+        ? <SplashScreen retry={error ? reload : undefined} />
         : <OrderingApp config={config} locale={locale} dir={localeDir(locale)} t={t} onLocale={chooseLocale} />}
     </I18nProvider>
   );

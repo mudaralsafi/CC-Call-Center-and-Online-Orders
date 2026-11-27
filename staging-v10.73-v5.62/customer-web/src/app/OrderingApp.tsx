@@ -4,9 +4,10 @@ import { AppScreens } from '../screens/AppScreens';
 import { customizeTree } from '../config/appearance';
 import { money, fill } from '../lib/format';
 import { pathFor, parsePath } from './router';
+import { categoryIllustration } from './categoryIllustration';
 import type { Screen } from './types.routes';
 import type {
-  AddressLabelVM, AreaRowVM, CartLineVM, CategoryStripVM, CategoryTileVM, Dir, GroupVM,
+  AddressLabelVM, AreaRowVM, CartLineVM, CategoryStripVM, Dir, GroupVM,
   HistoryRowVM, KeypadKeyVM, Locale, MenuItemVM, ModifierCounts, ModifierSelection,
   ModifierValue, OptionVM, OtpBoxVM, QuotaBarVM, SavedAddressVM, UpsellItemVM, UpsellTabVM,
   ViewModel,
@@ -694,10 +695,25 @@ export class OrderingApp extends React.Component<Props, State> {
     const cashOnly = !this.flag('cardPayment', false);
     const q = s.q.trim();
     const items = this.ITEMS;
+    const categories = this.CATS;
+    const isLanding = s.screen === 'menu';
+    const activeCategory = categories[s.cat] || categories[0];
+    const featuredKey = this.cfg.sections['home.featured']?.itemKey;
+    const configuredFeature = items.find((it) => it.key === featuredKey);
+    const featured = configuredFeature || items.find((it) => it.image && this.cfg.assets[it.image]?.src) || items[0];
+    const iconFor = (category?: typeof activeCategory) => categoryIllustration(
+      category ? `${category.name.en} ${category.name.ar}` : '',
+    );
+    const toMenuItem = (it: ItemConfig): MenuItemVM => ({
+      key: it.key, n: this.nm(it.name), d: this.nm(it.description), price: money(it.price),
+      image: it.image || `item.${it.key}`,
+      icon: iconFor(categories.find((category) => category.key === it.category)),
+      tag: it.tag ? this.nm(it.tag) : '', open: () => this.openItem(it.key),
+    });
 
     const src = q
-      ? items.filter((it) => this.nm(it.name).indexOf(q) > -1 || this.nm(it.description).indexOf(q) > -1)
-      : items.filter((it) => this.catIndexOf(it) === s.cat);
+      ? items.filter((it) => [this.nm(it.name), this.nm(it.description)].some((value) => value.toLowerCase().includes(q.toLowerCase())))
+      : items.filter((it) => it.category === activeCategory?.key);
 
     const item = this.itemByKey(s.itemKey);
     const miss = item ? this.missing(item, s.sel) : 0;
@@ -804,30 +820,48 @@ export class OrderingApp extends React.Component<Props, State> {
 
     const cartQty = s.cart.reduce((t2, l) => t2 + l.qty, 0);
     const tabOn = (k: string) =>
-      s.screen === k
-      || (k === 'menu' && (s.screen === 'cats' || s.screen === 'item'))
+      (!isLanding && s.screen === k)
+      || (k === 'menu' && (s.screen === 'catalog' || s.screen === 'cats' || s.screen === 'item'))
       || (k === 'cart' && (s.screen === 'checkout' || s.screen === 'confirm'));
 
     const savedOn = this.flag('savedAddresses', true) && s.addresses.length > 0;
     const upsellTabs = this.cfg.upsellTabs;
     const upsellCategory = upsellTabs[s.upsellTab]?.category;
+    const categoryTiles = categories.map((c, i): CategoryStripVM => ({
+      key: c.key, short: this.nm(c.short) || this.nm(c.name), full: this.nm(c.name),
+      image: c.image || `category.${c.key}`, icon: iconFor(c), current: c === activeCategory,
+      pick: () => {
+        this.setState({ cat: i, q: '', screen: 'catalog' }, () => {
+          if (s.screen === 'catalog') document.getElementById('cc-menu-results')?.scrollIntoView({ block: 'start' });
+        });
+        if (s.screen !== 'catalog') {
+          this.push('catalog');
+          window.scrollTo(0, 0);
+        }
+      },
+    }));
 
     return {
       t,
       dir: this.props.dir,
       lang: this.props.locale,
 
-      isMenu: s.screen === 'menu', isItem: s.screen === 'item', isCart: s.screen === 'cart',
+      isMenu: isLanding || s.screen === 'catalog', isItem: s.screen === 'item', isCart: s.screen === 'cart',
       isCheckout: s.screen === 'checkout', isConfirm: s.screen === 'confirm', isAddress: s.screen === 'address',
       isOrders: s.screen === 'orders', isAccount: s.screen === 'account', isSignin: s.screen === 'signin',
       isOtp: s.screen === 'password', isCats: s.screen === 'cats', isArea: s.screen === 'area',
 
       /* home */
-      showPoster: sectionVisible(this.cfg, 'home.poster') && this.flag('poster', true) && !q,
-      showHero: sectionVisible(this.cfg, 'home.featured') && this.flag('featuredBanner', true) && !q,
+      isLanding, menuCurrent: s.screen === 'catalog' || s.screen === 'cats' || s.screen === 'item',
+      goHome: () => { this.setState({ q: '' }); this.go('menu'); },
+      showPoster: isLanding && sectionVisible(this.cfg, 'home.poster') && this.flag('poster', true) && !q,
+      showHero: isLanding && !!featured && sectionVisible(this.cfg, 'home.featured') && this.flag('featuredBanner', true) && !q,
+      featureImage: featured?.image || '',
+      featureIcon: iconFor(categories.find((c) => c.key === featured?.category)),
       showSearch: sectionVisible(this.cfg, 'home.search') && this.flag('search', true),
       posterKicker: t['copy.posterKicker'], posterLine1: t['copy.posterLine1'], posterLine2: t['copy.posterLine2'],
-      featuredKicker: t['copy.featuredKicker'], featuredTitle: t['copy.featuredTitle'],
+      featuredKicker: configuredFeature ? t['copy.featuredKicker'] : t['home.featuredDish'],
+      featuredTitle: featured ? `${this.nm(featured.name)} · ${money(featured.price)} ${t['common.currency']}` : '',
       brandName: this.nm(this.cfg.brand.name),
       brandLogo: this.cfg.assets['brand.logo'] ? (this.cfg.assets['brand.logo'].enabled === false ? '' : this.cfg.assets['brand.logo'].src) : this.cfg.brand.logo || 'assets/logo-tight.png',
 
@@ -840,29 +874,8 @@ export class OrderingApp extends React.Component<Props, State> {
       onQuery: (e: React.ChangeEvent<HTMLInputElement>) => this.setState({ q: e.target.value }),
       clearQuery: () => this.setState({ q: '' }),
 
-      catName: this.nm(this.CATS[s.cat]?.name),
-      cats: ((): CategoryStripVM[] => {
-        const N = 4;
-        const n = this.CATS.length;
-        const start = Math.min(Math.max(s.cat - 1, 0), Math.max(n - N, 0));
-        return this.CATS.slice(start, start + N).map((c, j) => {
-          const i = start + j;
-          return {
-            short: this.nm(c.short), w: s.cat === i ? 800 : 600,
-            bg: s.cat === i ? ink : 'transparent',
-            fg: s.cat === i ? 'var(--color-bg)' : 'var(--color-neutral-700)',
-            pick: () => this.setState({ cat: i }),
-          };
-        });
-      })(),
-      catTiles: this.CATS.map((c, i): CategoryTileVM => ({
-        full: this.nm(c.name),
-        image: c.image || `category.${c.key}`,
-        span: i === this.CATS.length - 1 && this.CATS.length % 2 === 1 ? 'span 2' : 'auto',
-        h: i === this.CATS.length - 1 && this.CATS.length % 2 === 1 ? '104px' : '128px',
-        plateBg: s.cat === i ? red : ink, plateFg: s.cat === i ? '#fff' : 'var(--color-bg)',
-        pick: () => { this.setState({ cat: i, screen: 'menu' }); this.push('menu'); window.scrollTo(0, 0); },
-      })),
+      catName: this.nm(activeCategory?.name),
+      cats: categoryTiles,
       goCats: () => this.go('cats'),
       goArea: () => { this.setState({ screen: 'area', areaQuery: '' }); this.push('area'); window.scrollTo(0, 0); },
 
@@ -906,19 +919,14 @@ export class OrderingApp extends React.Component<Props, State> {
       })(),
       outsideZone: t['copy.outsideZone'],
 
-      listTitle: q ? t['menu.searchResults'] : this.nm(this.CATS[s.cat]?.name),
+      listTitle: q ? t['menu.searchResults'] : this.nm(activeCategory?.name) || t['nav.menu'],
       listCount: fill(t['menu.itemCount'], { n: src.length }),
-      items: src.map((it): MenuItemVM => ({
-        n: this.nm(it.name), d: this.nm(it.description), price: money(it.price),
-        image: it.image || `item.${it.key}`,
-        tag: it.tag ? this.nm(it.tag) : '', open: () => this.openItem(it.key),
-      })),
+      items: (isLanding && !q ? src.slice(0, 8) : src).map(toMenuItem),
       noResultsVisible: src.length === 0,
       noResultsTitle: t['copy.noResults'],
       openFeature: () => {
-        const key = this.cfg.sections['home.featured']?.itemKey;
-        const target = (key && items.find((i) => i.key === key)) || items.find((i) => !!i.tag);
-        if (target) this.openItem(target.key);
+        if (featured) this.openItem(featured.key);
+        else this.go('catalog');
       },
 
       /* item */
@@ -927,6 +935,7 @@ export class OrderingApp extends React.Component<Props, State> {
       itemDesc: item ? this.nm(item.description) : '',
       itemBase: item ? money(item.price) : '0',
       itemImage: item?.image || (item ? `item.${item.key}` : 'productPlaceholder'),
+      itemIcon: iconFor(categories.find((category) => category.key === item?.category)),
       groups,
       qty: s.qty, notes: s.notes,
       itemNotesTitle: t['copy.itemNotesTitle'], itemNotesHint: t['copy.itemNotesHint'],
@@ -946,7 +955,7 @@ export class OrderingApp extends React.Component<Props, State> {
       /* cart */
       cartCount: fill(cartQty === 1 ? t['cart.itemsOne'] : t['cart.itemsMany'], { n: cartQty }),
       cartSubtotal: money(this.subtotal),
-      showCartBar: sectionVisible(this.cfg, 'cartBar') && cartQty > 0 && s.screen === 'menu',
+      showCartBar: sectionVisible(this.cfg, 'cartBar') && cartQty > 0 && (isLanding || s.screen === 'catalog'),
       hasCart: cartQty > 0, cartQty,
       cartEmpty: s.cart.length === 0, cartFull: s.cart.length > 0,
       emptyCartTitle: t['copy.emptyCartTitle'], emptyCartBody: t['copy.emptyCartBody'],
@@ -1069,16 +1078,16 @@ export class OrderingApp extends React.Component<Props, State> {
 
       /* shell */
       showNav: sectionVisible(this.cfg, 'bottomNav') && s.screen !== 'signin' && s.screen !== 'password' && s.screen !== 'item',
-      tabMenuFg: tabOn('menu') ? ink : 'var(--color-neutral-600)', tabMenuW: tabOn('menu') ? 800 : 600,
+      tabMenuW: tabOn('menu') ? 800 : 600,
       tabMenuBar: tabOn('menu') ? red : 'transparent', tabMenuSw: tabOn('menu') ? 2.4 : 1.9,
-      tabCartFg: tabOn('cart') ? ink : 'var(--color-neutral-600)', tabCartW: tabOn('cart') ? 800 : 600,
+      tabCartW: tabOn('cart') ? 800 : 600,
       tabCartBar: tabOn('cart') ? red : 'transparent', tabCartSw: tabOn('cart') ? 2.4 : 1.9,
-      tabOrdersFg: tabOn('orders') ? ink : 'var(--color-neutral-600)', tabOrdersW: tabOn('orders') ? 800 : 600,
+      tabOrdersW: tabOn('orders') ? 800 : 600,
       tabOrdersBar: tabOn('orders') ? red : 'transparent', tabOrdersSw: tabOn('orders') ? 2.4 : 1.9,
-      tabAccountFg: tabOn('account') ? ink : 'var(--color-neutral-600)', tabAccountW: tabOn('account') ? 800 : 600,
+      tabAccountW: tabOn('account') ? 800 : 600,
       tabAccountBar: tabOn('account') ? red : 'transparent', tabAccountSw: tabOn('account') ? 2.4 : 1.9,
 
-      goMenu: () => this.go('menu'), goCart: () => this.go('cart'), goCheckout: this.reviewCheckout,
+      goMenu: () => { this.setState({ q: '' }); this.go('catalog'); }, goCart: () => this.go('cart'), goCheckout: this.reviewCheckout,
       goOrders: () => this.go('orders'), goAccount: () => this.go('account'), goAddress: () => this.go('address'),
       goSignin: this.accountAction,
     };
