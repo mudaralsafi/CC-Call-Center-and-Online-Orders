@@ -24,7 +24,11 @@ export type InputHandler = (e: ChangeEvent<HTMLInputElement>) => void;
 export type TextAreaHandler = (e: ChangeEvent<HTMLTextAreaElement>) => void;
 
 export interface CategoryStripVM { key: string; short: string; full: string; image: string; icon: string; pick: Handler }
-export interface MenuItemVM { key: string; n: string; d: string; image: string; icon: string; price: string; tag: string; open: Handler }
+export interface MenuItemVM {
+  key: string; n: string; d: string; image: string; icon: string; price: string; tag: string;
+  prices: { label: string; price: string }[];
+  cartQuantity: number; open: Handler; add: Handler;
+}
 export interface MenuSectionVM { key: string; name: string; count: string; items: MenuItemVM[] }
 
 /**
@@ -87,7 +91,10 @@ export interface CartLineVM {
 
 export interface UpsellTabVM { label: string; w: number; bc: string; bg: string; fg: string; pick: Handler }
 export interface UpsellItemVM { n: string; image: string; price: string; add: Handler }
-export interface SavedAddressVM { label: string; street: string; area: string; bg: string; dotBc: string; dotBg: string; pick: Handler }
+export interface SavedAddressVM {
+  id: string; label: string; street: string; area: string; details: string; delivery: string;
+  selected: boolean; bg: string; dotBc: string; dotBg: string; pick: Handler; edit: Handler;
+}
 /** Area rows on the address screen carry a fee/time meta line; the picker rows do not. */
 export interface AreaRowVM { n: string; w: number; bg: string; dotBc: string; dotBg: string; pick: Handler; meta?: string }
 export interface AddressLabelVM { n: string; w: number; bc: string; bg: string; fg: string; pick: Handler }
@@ -112,17 +119,14 @@ export interface ViewModel {
   isCats: boolean; isArea: boolean;
 
   /* home */
-  showPoster: boolean; showHero: boolean; showSearch: boolean;
+  showPoster: boolean; showHero: boolean;
   posterKicker: string; posterLine1: string; posterLine2: string;
   featuredKicker: string;
   brandName: string; brandLogo: string;
 
   areaName: string; areaMins: number; areaFee: string;
   addrStreet: string; addrLandmark: string; addrPhone: string; addrLabel: string;
-
-  query: string; hasQuery: boolean; noQuery: boolean;
-  searchPlaceholder: string;
-  onQuery: InputHandler; clearQuery: Handler;
+  addressAreaName: string;
 
   catName: string;
   isLanding: boolean;
@@ -144,13 +148,14 @@ export interface ViewModel {
 
   hasSaved: boolean;
   savedList: SavedAddressVM[];
+  addressPickerOpen: boolean;
+  closeAddressPicker: Handler;
+  addAddress: Handler;
 
   areaPanelTitle: string; areaQuery: string; hasAreaQuery: boolean;
   onAreaQuery: InputHandler; clearAreaQuery: Handler;
   areaList: AreaRowVM[]; noAreaResults: boolean; outsideZone: string;
 
-  listTitle: string; listCount: string;
-  items: MenuItemVM[];
   noResultsVisible: boolean; noResultsTitle: string;
   openFeature: Handler;
 
@@ -158,6 +163,7 @@ export interface ViewModel {
   itemCat: string; itemName: string; itemDesc: string; itemBase: string; itemImage: string;
   itemIcon: string;
   itemBack: Handler;
+  itemSizes: { key: string; label: string; price: string; selected: boolean; pick: Handler }[];
   groups: GroupVM[];
   qty: number; notes: string;
   itemNotesTitle: string; itemNotesHint: string; itemNoteMax: number; notesCount: string;
@@ -165,7 +171,7 @@ export interface ViewModel {
   qtyUp: Handler; qtyDown: Handler;
   trashOp: number; minusOp: number;
   itemTotal: string;
-  addLabel: string; addBg: string; addFg: string; addPriceOp: number; addToCart: Handler;
+  addLabel: string; addBg: string; addFg: string; addDisabled: boolean; addToCart: Handler;
 
   /* cart */
   cartCount: string; cartSubtotal: string;
@@ -186,7 +192,7 @@ export interface ViewModel {
 
   total: string; feeLabel: string; feeFg: string;
   showFreeHint: boolean; freeHint: string;
-  checkoutLabel: string; checkoutBg: string; checkoutFg: string; checkoutPriceOp: number;
+  checkoutLabel: string; checkoutDisabled: boolean;
 
   /* checkout */
   isLater: boolean;
@@ -195,21 +201,24 @@ export interface ViewModel {
   placeOrder: Handler;
 
   /* confirmation */
-  orderNo: string; orderTotal: string; orderLines: string[];
+  orderNo: string; orderTotal: string; orderLines: string[]; orderStage: number;
 
   /* address */
-  addrBack: Handler; saveAddress: Handler;
+  addrBack: Handler; saveAddress: Handler; addressSaveLabel: string; canSaveAddress: boolean;
   areas: AreaRowVM[];
-  onStreet: InputHandler; onLandmark: InputHandler; onPhone: InputHandler;
+  onStreet: InputHandler; onLandmark: InputHandler;
   labels: AddressLabelVM[];
 
   /* orders + account */
   history: HistoryRowVM[]; historyCount: string;
-  notifBg: string; notifKnob: string; notifJustify: string; toggleNotif: Handler;
+  notificationsEnabled: boolean; notifBg: string; notifKnob: string; notifJustify: string; toggleNotif: Handler;
 
   /* auth */
   email: string; password: string; onEmail: InputHandler; onPassword: InputHandler;
   authError: string; accountActionLabel: string; isSignedIn: boolean; profileName: string;
+  profileEdit: boolean; profileEditName: string; profileEmail: string;
+  accountLanguage: boolean;
+  openProfile: Handler; closeProfile: Handler; onProfileName: InputHandler; saveProfile: Handler; canSaveProfile: boolean;
   otpSendBg: string; otpSendFg: string; sendOtp: Handler;
   otpBoxes: OtpBoxVM[]; keys: KeypadKeyVM[];
   verifyBg: string; verifyFg: string; verifyOtp: Handler;

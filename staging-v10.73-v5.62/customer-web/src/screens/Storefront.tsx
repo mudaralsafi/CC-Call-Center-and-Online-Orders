@@ -5,16 +5,41 @@ import { sx } from '../lib/sx';
 
 function PromoRail({ children, label }: { children: React.ReactNode; label: string }) {
   const [active, setActive] = useState(0);
+  const index = useRef(0);
+  const pauseUntil = useRef(0);
+  const rail = useRef<HTMLDivElement>(null);
   const slides = React.Children.toArray(children);
+  const pause = () => { pauseUntil.current = Date.now() + 7000; };
+  useEffect(() => {
+    if (slides.length < 2) return;
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    const timer = window.setInterval(() => {
+      const element = rail.current;
+      if (!element || reducedMotion.matches || document.hidden || Date.now() < pauseUntil.current) return;
+      const first = element.firstElementChild;
+      if (!first || element.contains(document.activeElement)) return;
+      const direction = getComputedStyle(element).direction === 'rtl' ? -1 : 1;
+      element.scrollTo({ left: direction * ((index.current + 1) % slides.length) * (first.clientWidth + 10), behavior: 'smooth' });
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [slides.length]);
   return (
     <>
       <div
         className={`cc-promo-rail cc-x${slides.length > 1 ? ' has-more' : ''}`}
         role="region"
         aria-label={label}
+        ref={rail}
+        onPointerDown={pause}
+        onWheel={pause}
         onScroll={(event) => {
-          const first = event.currentTarget.firstElementChild;
-          if (first) setActive(Math.min(slides.length - 1, Math.round(Math.abs(event.currentTarget.scrollLeft) / (first.clientWidth + 10))));
+          const element = event.currentTarget;
+          const first = element.firstElementChild;
+          if (!first) return;
+          const offset = Math.abs(element.scrollLeft);
+          const atEnd = offset > 0 && offset >= element.scrollWidth - element.clientWidth - 1;
+          index.current = atEnd ? slides.length - 1 : Math.min(slides.length - 1, Math.round(offset / (first.clientWidth + 10)));
+          setActive(index.current);
         }}
       >
         {children}
@@ -45,7 +70,7 @@ function CatalogFrame({ children, onCategory, topLabel }: { children: React.Reac
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
-        setShowTop(window.scrollY > 520);
+        setShowTop(window.scrollY > 500);
         const headerBottom = header.getBoundingClientRect().bottom;
         const sections = Array.from(frame.querySelectorAll<HTMLElement>('[data-category-id]'));
         const atEnd = window.scrollY > 0 && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 3;
@@ -64,7 +89,11 @@ function CatalogFrame({ children, onCategory, topLabel }: { children: React.Reac
 
   return <div className="cc-full-catalog" ref={root}>
     {children}
-    {showTop && <button className="cc-catalog-top" type="button" onClick={() => window.scrollTo(0, 0)} aria-label={topLabel}>↑</button>}
+    {showTop && <button className="cc-catalog-top" type="button" onClick={() => window.scrollTo({
+      top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    })} aria-label={topLabel}>
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
+    </button>}
   </div>;
 }
 
@@ -72,22 +101,48 @@ function brandLogo(v: ViewModel) {
   return <img data-cc-element="menu.img.003" src={v.brandLogo} alt={v.t['brand.logoAlt']} className="cc-store-logo" />;
 }
 
-function productCard(item: MenuItemVM, currency: string) {
-  return <article key={item.key} className="cc-store-product">
-    <button data-cc-element="menu.button.041" data-cc-section="home.itemList" type="button" onClick={item.open} className="cc-product-card">
+function Description({ children, expandable, more, less }: {
+  children: React.ReactNode; expandable: boolean; more: string; less: string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  return <>
+    <span className={`cc-product-description${expanded ? ' is-expanded' : ''}`}>{children}</span>
+    {expandable && <button type="button" className="cc-description-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      {expanded ? less : more}
+    </button>}
+  </>;
+}
+
+function productCard(v: ViewModel, item: MenuItemVM, horizontal: boolean) {
+  const T = v.t;
+  const currency = T['common.currency'];
+  const price = horizontal && item.prices.length ? item.prices[0].price : item.price;
+  return <article key={item.key} data-cc-section="home.itemList" className="cc-store-product cc-product-card">
       <span data-cc-element="menu.span.042" className="cc-product-copy">
         {item.tag && <span data-cc-element="menu.span.048" className="cc-product-tag">{item.tag}</span>}
-        <span data-cc-element="menu.span.043" className="cc-product-name">{item.n}</span>
-        {item.d && <span data-cc-element="menu.span.044" className="cc-product-description">{item.d}</span>}
+        <button data-cc-element="menu.button.041" type="button" onClick={item.open} className="cc-product-open">
+          <span data-cc-element="menu.span.043" className="cc-product-name">{item.n}</span>
+        </button>
+        {!horizontal && item.d && <Description expandable={item.d.length > 60} more={T['menu.descriptionMore']} less={T['menu.descriptionLess']}>
+          <span data-cc-element="menu.span.044">{item.d}</span>
+        </Description>}
         <span data-cc-element="menu.span.045" className="cc-product-amount">
-          <span data-cc-element="menu.span.046" className="cc-product-price">{item.price} <span data-cc-element="menu.span.047">{currency}</span></span>
+          {!horizontal && item.prices.length ? item.prices.map((size) => (
+            <span key={size.label} className="cc-product-price"><small>{size.label}</small> {size.price} {currency}</span>
+          )) : <span data-cc-element="menu.span.046" className="cc-product-price">
+            {horizontal && item.prices.length ? T['menu.priceFrom'] + ' ' : ''}{price} <span data-cc-element="menu.span.047">{currency}</span>
+          </span>}
         </span>
       </span>
       <span data-cc-element="menu.span.049" className="cc-product-art">
-        <span className="cc-product-photo"><ImageArea slot={item.image} fallback={item.icon} lazy /></span>
-        <span className="cc-product-plus" aria-hidden="true">+</span>
+        <button type="button" className="cc-product-photo" onClick={item.open} aria-label={T['menu.productDetails'] + ' ' + item.n}>
+          <ImageArea slot={item.image} fallback={item.icon} lazy />
+        </button>
+        <button type="button" className="cc-product-plus" onClick={item.add} data-in-cart={item.cartQuantity > 0}
+          aria-label={T['menu.addProduct'] + ' ' + item.n}>
+          <span className="cc-product-plus-icon" aria-hidden="true">{item.cartQuantity > 0 ? <bdi>×{item.cartQuantity}</bdi> : '+'}</span>
+        </button>
       </span>
-    </button>
   </article>;
 }
 
@@ -98,7 +153,7 @@ function productSection(v: ViewModel, title: string, list: MenuItemVM[], horizon
       {subtitle && (horizontal ? <p>{subtitle}</p> : <small>{subtitle}</small>)}
     </header>
     <div className={horizontal ? 'cc-product-strip cc-x' : 'cc-product-list'}>
-      {list.map((item) => productCard(item, v.t['common.currency']))}
+      {list.map((item) => productCard(v, item, horizontal))}
     </div>
   </>;
 }
@@ -111,7 +166,11 @@ function categoryChip(v: ViewModel, category: CategoryStripVM) {
       {v.isLanding ? <ImageArea slot={category.image} fallback={category.icon} lazy />
         : <img src={category.icon} alt="" decoding="async" />}
     </span>
-    <span>{v.isLanding ? category.full : category.short}</span>
+    <span className={v.isLanding ? 'cc-home-category-label' : undefined}>{v.isLanding ? category.full : category.short}
+      {v.isLanding && <span className="cc-home-category-arrow" aria-hidden="true">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round"><path d="m15 18-6-6 6-6" /></svg>
+      </span>}
+    </span>
   </button>;
 }
 
@@ -206,26 +265,17 @@ function catalog(v: ViewModel) {
   return <CatalogFrame onCategory={v.onVisibleCategory} topLabel={T['nav.toTop']}>
     <div className="cc-catalog-sticky">
       {storeHeader(v)}
-      {v.showSearch && <details className="cc-catalog-find" data-cc-section="home.search" onToggle={(event) => {
-        if (!event.currentTarget.open && v.hasQuery) v.clearQuery();
-      }}>
-        <summary aria-label={v.searchPlaceholder}><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg></summary>
-        <div data-cc-element="menu.div.030" className="cc-menu-search">
-          <svg data-cc-element="menu.svg.031" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
-          <input data-cc-element="menu.input.032" type="search" aria-label={v.searchPlaceholder} value={v.query} onChange={v.onQuery} placeholder={v.searchPlaceholder} />
-          {v.hasQuery && <button data-cc-element="menu.button.033" type="button" onClick={v.clearQuery} aria-label={T['common.clearSearch']}><svg data-cc-element="menu.svg.034" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg></button>}
-        </div>
-      </details>}
-      {!v.hasQuery && categoryList(v)}
+      {/* DESIGN-QUESTION: Config lists search. Approved screens 08–10 omit the control. */}
+      {categoryList(v)}
     </div>
-    {v.hasQuery ? <section className="cc-catalog-section" data-cc-section="home.itemList">{productSection(v, v.listTitle, v.items, false, v.listCount)}</section>
-      : v.menuSections.map((section) => <section key={section.key} className="cc-catalog-section" id={`cc-category-${section.key}`} data-category-id={section.key} data-cc-section="home.itemList">
+    {v.menuSections.map((section) => <section key={section.key} className="cc-catalog-section" id={`cc-category-${section.key}`} data-category-id={section.key} data-cc-section="home.itemList">
         {productSection(v, section.name, section.items, false, section.count)}
-      </section>)}
+    </section>)}
     {v.noResultsVisible && <div data-cc-element="menu.div.050" data-cc-section="home.itemList" className="cc-empty-results">
       <h3 data-cc-element="menu.h4.051">{v.noResultsTitle}</h3>
       <p data-cc-element="menu.p.052">{T['menu.noResultsBody']}</p>
     </div>}
+    <footer className="cc-catalog-footer">{T['menu.currencyFooter']}</footer>
   </CatalogFrame>;
 }
 

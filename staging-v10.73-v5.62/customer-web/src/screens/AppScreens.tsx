@@ -1,7 +1,10 @@
 import React from 'react';
 import { sx } from '../lib/sx';
+import { formatIraqiPhone } from '../lib/format';
 import { ImageArea } from '../components/ImageArea';
 import { Storefront } from './Storefront';
+import { AddressPicker } from './AddressPicker';
+import { CustomerWelcome } from '../components/CustomerWelcome';
 import type { ViewModel } from '../app/types';
 
 /** Keep element and section keys stable. Published appearance settings use them. */
@@ -13,6 +16,8 @@ export function AppScreens(v: ViewModel) {
     
     
     {v.isMenu ? Storefront(v) : null}
+    {v.addressPickerOpen && <AddressPicker v={v} />}
+    {v.accountLanguage && <CustomerWelcome step="language" onContinue={v.goAccount} onDone={v.goAccount} />}
 
     {v.isItem ? (<>
     <div data-cc-element="item.div.001" data-cc-section="item.page" data-screen-label="Item" className="cc-item-sheet">
@@ -28,6 +33,17 @@ export function AppScreens(v: ViewModel) {
     {v.itemDesc && <p data-cc-element="item.p.012">{v.itemDesc}</p>}
     <div data-cc-element="item.div.013" className="cc-item-price">{v.itemBase} <span data-cc-element="item.span.014">{T['item.basePriceSuffix']}</span></div>
     </div>
+
+    {v.itemSizes.length > 0 && <section className="cc-item-option-card cc-size-picker">
+      <header><h3>{T['item.sizeLabel']}</h3><span>{T['group.required']}</span></header>
+      <fieldset>
+        <legend className="cc-visually-hidden">{T['item.sizeLabel']}</legend>
+        {v.itemSizes.map((size) => <label key={size.key}>
+          <input className="cc-visually-hidden" type="radio" name="dish-size" checked={size.selected} onChange={size.pick} />
+          <span>{size.label}</span><strong>{size.price} {T['common.currency']}</strong>
+        </label>)}
+      </fieldset>
+    </section>}
     
     <div data-cc-element="item.div.015" data-cc-section="item.modifiers" className="cc-item-choices-label"><h2 data-cc-element="item.h6.016">{T['item.choicesHeading']}</h2></div>
     
@@ -89,7 +105,7 @@ export function AppScreens(v: ViewModel) {
     <span data-cc-element="item.span.056" style={sx("font:800 15px var(--font-heading);width:28px;text-align:center")}>{v.qty}</span>
     <button data-cc-element="item.button.057" onClick={v.qtyUp} style={sx("width:40px;height:44px;display:flex;align-items:center;justify-content:center;background:#201e1d;border:0;cursor:pointer")}><svg data-cc-element="item.svg.058" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#f3f2f2" strokeWidth="3" strokeLinecap="round"><path d="M5 12h14M12 5v14"></path></svg></button>
     </div>
-    <button data-cc-element="item.button.059" onClick={v.addToCart} style={sx(`flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:9px;border:0;cursor:pointer;font-family:var(--font-heading);font-size:13px;font-weight:800;padding:12px 14px;background:${v.addBg};color:${v.addFg}`)}><span data-cc-element="item.span.060">{v.addLabel}</span><span data-cc-element="item.span.061" style={sx(`opacity:${v.addPriceOp}`)}>· {v.itemTotal} {T['common.currency']}</span></button>
+    <button data-cc-element="item.button.059" onClick={v.addToCart} disabled={v.addDisabled} style={sx(`flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:9px;border:0;font-family:var(--font-heading);font-size:14px;font-weight:700;padding:12px 14px;background:${v.addBg};color:${v.addFg}`)}><span data-cc-element="item.span.060">{v.addLabel}</span>{!v.addDisabled && <span data-cc-element="item.span.061">· {v.itemTotal} {T['common.currency']}</span>}</button>
     </div>
     
     </div>
@@ -122,7 +138,7 @@ export function AppScreens(v: ViewModel) {
     
     <div data-cc-element="cart.div.002" data-cc-section="header" className="cc-cart-header">
     <button data-cc-element="cart.button.003" onClick={v.goMenu} className="cc-round-back" aria-label={T['common.back']}><svg data-cc-element="cart.svg.004" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="m12 19 7-7-7-7"></path><path d="M5 12h14"></path></svg></button>
-    <span data-cc-element="cart.span.005" style={sx("flex:1;min-width:0")}><span data-cc-element="cart.span.006" style={sx("display:block;font:700 16px var(--font-heading)")}>{T['cart.title']}</span><span data-cc-element="cart.span.007" style={sx("display:block;font-size:11.5px;color:var(--color-neutral-600);margin-top:1px")}>{v.brandName} · {v.areaName} · {v.areaMins} {T['common.minutes']}</span></span>
+    <span data-cc-element="cart.span.005" style={sx("flex:1;min-width:0")}><span data-cc-element="cart.span.006" style={sx("display:block;font:700 16px var(--font-heading)")}>{T['cart.title']}</span><span data-cc-element="cart.span.007" style={sx("display:block;font-size:11.5px;color:var(--cc-muted);margin-top:1px")}>{v.brandName} · {v.areaName} · {v.areaMins} {T['common.minutes']}</span></span>
     <img data-cc-element="cart.img.008" src={v.brandLogo} alt="" style={sx("height:28px;width:auto;max-width:96px;object-fit:contain;flex:none")} />
     </div>
     
@@ -130,8 +146,8 @@ export function AppScreens(v: ViewModel) {
     <div data-cc-element="cart.div.009" className="cc-cart-empty">
     <span aria-hidden="true" className="cc-cart-empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4ZM3 6h18m-5 4a4 4 0 0 1-8 0" /></svg></span>
     <h1 data-cc-element="cart.h3.010">{v.emptyCartTitle}</h1>
-    <p data-cc-element="cart.p.011" style={sx("margin:8px 0 24px;font-size:13px;color:var(--color-neutral-700);line-height:1.7")}>{v.emptyCartBody}</p>
-    <button data-cc-element="cart.button.012" onClick={v.goMenu}>{T['cart.browseMenu']}<svg data-cc-element="cart.svg.013" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button>
+    <p data-cc-element="cart.p.011" style={sx("margin:8px 0 24px;font-size:13px;color:var(--color-neutral-600);line-height:1.7")}>{v.emptyCartBody}</p>
+    <button data-cc-element="cart.button.012" type="button" onClick={v.goMenu}>{T['cart.browseMenu']}<svg data-cc-element="cart.svg.013" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button>
     </div>
     </>) : null}
     
@@ -236,7 +252,7 @@ export function AppScreens(v: ViewModel) {
     <span data-cc-element="cart.span.086" style={sx("font:700 8.5px var(--font-heading);color:var(--color-neutral-600)")}>{T['cart.paymentLabel']}</span>
     <span data-cc-element="cart.span.087" style={sx("font:800 11.5px var(--font-heading);margin-top:2px")}>{T['cart.cashShort']}</span>
     </div>
-    <button data-cc-element="cart.button.088" disabled={v.busy} onClick={v.goCheckout} style={sx(`flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:9px;border:0;cursor:pointer;font-family:var(--font-heading);font-size:13px;font-weight:800;padding:12px 14px;background:${v.checkoutBg};color:${v.checkoutFg}`)}>{v.busy ? (v.lang === 'ar' ? 'جاري التحقق…' : 'Checking…') : v.checkoutLabel}<span data-cc-element="cart.span.089" style={sx(`opacity:${v.checkoutPriceOp}`)}>· {v.total} {T['common.currency']}</span></button>
+    <button data-cc-element="cart.button.088" disabled={v.checkoutDisabled} onClick={v.goCheckout} className="cc-handoff-primary" style={sx("flex:1;min-width:0")}>{v.busy ? T['cart.checking'] : v.checkoutLabel}{!v.checkoutDisabled && <span data-cc-element="cart.span.089">· {v.total} {T['common.currency']}</span>}</button>
     </div>
     </>) : null}
     
@@ -256,7 +272,7 @@ export function AppScreens(v: ViewModel) {
     </div>
     <div data-cc-element="checkout.div.012" data-cc-section="checkout.address" style={sx("padding:14px 16px;border-bottom:1px solid var(--color-divider)")}>
     <div data-cc-element="checkout.div.013" style={sx("display:flex;align-items:center;justify-content:space-between;margin-bottom:8px")}><h6 data-cc-element="checkout.h6.014" style={sx("margin:0;font-size:11px;color:var(--color-neutral-600)")}>{T['checkout.addressLabel']}</h6><button data-cc-element="checkout.button.015" onClick={v.goAddress} style={sx("background:none;border:0;padding:0;cursor:pointer;font:700 11px var(--font-heading);color:var(--color-accent-700)")}>{T['common.edit']}</button></div>
-    <div data-cc-element="checkout.div.016" style={sx("font-size:13px;font-weight:600;line-height:1.7")}>{v.addrStreet}<br /><span data-cc-element="checkout.span.017" style={sx("font-weight:400;color:var(--color-neutral-700);font-size:12px")}>{v.addrLandmark} · {v.addrPhone}</span></div>
+    <div data-cc-element="checkout.div.016" style={sx("font-size:13px;font-weight:600;line-height:1.7")}>{v.addrStreet}<br /><span data-cc-element="checkout.span.017" style={sx("font-weight:400;color:var(--color-neutral-700);font-size:12px")}>{v.addrLandmark} · <bdi dir="ltr">{formatIraqiPhone(v.addrPhone)}</bdi></span></div>
     </div>
     <div data-cc-element="checkout.div.018" data-cc-section="checkout.time" style={sx("padding:14px 16px;border-bottom:1px solid var(--color-divider)")}>
     <h6 data-cc-element="checkout.h6.019" style={sx("margin:0 0 9px;font-size:11px;color:var(--color-neutral-600)")}>{T['checkout.timeLabel']}</h6>
@@ -293,7 +309,7 @@ export function AppScreens(v: ViewModel) {
     </>) : null}
     </div>
     <div data-cc-element="checkout.div.053" data-cc-section="checkout.totals" style={sx("display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-top:2px solid var(--color-divider)")}><span data-cc-element="checkout.span.054" style={sx("font:800 15px var(--font-heading)")}>{T['checkout.total']}</span><span data-cc-element="checkout.span.055" style={sx("font:800 19px var(--font-heading)")}>{v.total} <span data-cc-element="checkout.span.056" style={sx("font-size:11px")}>{T['common.currency']}</span></span></div>
-    <div data-cc-element="checkout.div.057" style={sx("padding:0 16px 22px")}><button data-cc-element="checkout.button.058" disabled={v.busy} onClick={v.placeOrder} style={sx("display:flex;align-items:center;justify-content:space-between;width:100%;border:0;cursor:pointer;font:800 13px var(--font-heading);background:var(--color-accent);color:#fff;padding:16px 14px")}>{v.busy ? (v.lang === 'ar' ? 'جاري إرسال الطلب…' : 'Placing order…') : T['checkout.placeOrder']}<svg data-cc-element="checkout.svg.059" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round"><path d="m15 18-6-6 6-6"></path></svg></button></div>
+    <div data-cc-element="checkout.div.057" className="cc-checkout-send"><button data-cc-element="checkout.button.058" disabled={v.busy} onClick={v.placeOrder} className="cc-handoff-primary">{v.busy ? T['checkout.sending'] : T['checkout.placeOrder']}<svg data-cc-element="checkout.svg.059" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button></div>
     </div>
     </>) : null}
     
@@ -301,16 +317,23 @@ export function AppScreens(v: ViewModel) {
     <div data-cc-element="confirmation.div.001" data-cc-section="confirm.page" data-screen-label="Confirmation" style={sx("flex:1")}>
     <div data-cc-element="confirmation.div.002" className="cc-confirmation-hero">
     <span className="cc-confirmation-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="m5 13 4 4 10-10" /></svg></span>
-    <div data-cc-element="confirmation.div.003" className="cc-confirmation-number">{T['confirm.orderNo']} <bdi>{v.orderNo}</bdi></div>
+    <div data-cc-element="confirmation.div.003" className="cc-confirmation-number">{T['confirm.orderNo']} <bdi dir="ltr">{/^\d+$/.test(v.orderNo) ? 'CC-' + v.orderNo : v.orderNo}</bdi></div>
     <h1 data-cc-element="confirmation.h1.004">{T['confirm.line1']}<br />{T['confirm.line2']}</h1>
     </div>
     <div data-cc-element="confirmation.div.005" className="cc-confirmation-facts">
     <div data-cc-element="confirmation.div.006" style={sx("flex:1;padding:13px 16px")}><div data-cc-element="confirmation.div.007" style={sx("font:700 9.5px var(--font-heading);color:var(--color-neutral-600)")}>{T['confirm.etaLabel']}</div><div data-cc-element="confirmation.div.008" style={sx("font:800 15px var(--font-heading);margin-top:3px")}>{v.areaMins} {T['common.minutes']}</div></div>
     <div data-cc-element="confirmation.div.009" style={sx("flex:1;padding:13px 16px")}><div data-cc-element="confirmation.div.010" style={sx("font:700 9.5px var(--font-heading);color:var(--color-neutral-600)")}>{T['confirm.cashLabel']}</div><div data-cc-element="confirmation.div.011" style={sx("font:800 15px var(--font-heading);margin-top:3px")}>{v.orderTotal} {T['common.currency']}</div></div>
     </div>
+    <ol className="cc-confirmation-steps">
+      {['confirm.received', 'confirm.preparing', 'confirm.onTheWay'].map((key, index) => (
+        <li key={key} data-complete={index < v.orderStage} aria-current={index === v.orderStage ? 'step' : undefined}>
+          <span aria-hidden="true">{index < v.orderStage ? '✓' : index + 1}</span><strong>{T[key]}</strong>
+        </li>
+      ))}
+    </ol>
     <div data-cc-element="confirmation.div.012" style={sx("padding:15px 16px;border-bottom:1px solid var(--color-divider)")}>
     <h6 data-cc-element="confirmation.h6.013" style={sx("margin:0 0 8px;font-size:11px;color:var(--color-neutral-600)")}>{T['common.deliverTo']}</h6>
-    <div data-cc-element="confirmation.div.014" style={sx("font-size:13px;font-weight:600;line-height:1.7")}>{v.addrStreet}<br /><span data-cc-element="confirmation.span.015" style={sx("font-weight:400;color:var(--color-neutral-700);font-size:12px")}>{v.areaName} · {v.addrPhone}</span></div>
+    <div data-cc-element="confirmation.div.014" style={sx("font-size:13px;font-weight:600;line-height:1.7")}>{v.addrStreet}<br /><span data-cc-element="confirmation.span.015" style={sx("font-weight:400;color:var(--color-neutral-700);font-size:12px")}>{v.areaName} · <bdi dir="ltr">{formatIraqiPhone(v.addrPhone)}</bdi></span></div>
     </div>
     <div data-cc-element="confirmation.div.016" style={sx("padding:15px 16px 6px")}><h6 data-cc-element="confirmation.h6.017" style={sx("margin:0;font-size:11px;color:var(--color-neutral-600)")}>{T['confirm.itemsLabel']}</h6></div>
     {(v.orderLines || []).map((ol, $index) => (<React.Fragment key={$index}>
@@ -383,13 +406,13 @@ export function AppScreens(v: ViewModel) {
     {v.isAddress ? (<>
     <div data-cc-element="address.div.001" data-screen-label="Address" style={sx("flex:1")}>
     <div data-cc-element="address.div.002" data-cc-section="header" style={sx("display:flex;align-items:center;justify-content:space-between;padding:11px 16px;border-bottom:1px solid var(--cc-line)")}>
-    <button data-cc-element="address.button.003" onClick={v.addrBack} style={sx("background:none;border:0;padding:0;cursor:pointer;display:flex")}><svg data-cc-element="address.svg.004" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#201e1d" strokeWidth="2.4" strokeLinecap="round"><path d="m12 19 7-7-7-7"></path><path d="M5 12h14"></path></svg></button>
+    <button data-cc-element="address.button.003" type="button" aria-label={T['common.back']} onClick={v.addrBack} style={sx("background:none;border:0;padding:0;cursor:pointer;display:flex")}><svg data-cc-element="address.svg.004" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#201e1d" strokeWidth="2.4" strokeLinecap="round"><path d="m12 19 7-7-7-7"></path><path d="M5 12h14"></path></svg></button>
     <span data-cc-element="address.span.005" style={sx("font:800 12px var(--font-heading)")}>{T['address.title']}</span>
     <span data-cc-element="address.span.006" style={sx("width:20px")}></span>
     </div>
     <div data-cc-element="address.div.007" data-cc-section="address.map" className="cc-address-area">
     <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
-    <span data-cc-element="address.span.008">{v.areaName}</span>
+    <span data-cc-element="address.span.008">{v.addressAreaName}</span>
     </div>
     <div data-cc-element="address.div.009" style={sx("padding:16px 16px 6px")}><h3 data-cc-element="address.h3.010" style={sx("margin:0;font-size:20px;line-height:1.3")}>{T['address.heading']}</h3><p data-cc-element="address.p.011" style={sx("margin:7px 0 0;font-size:11.5px;color:var(--color-neutral-700);line-height:1.6")}>{T['address.body']}</p></div>
     <div data-cc-element="address.div.012" style={sx("padding:12px 16px 0")}>
@@ -412,30 +435,33 @@ export function AppScreens(v: ViewModel) {
     <div data-cc-element="address.div.024" data-cc-section="address.form" style={sx("padding:14px 16px 0;display:flex;flex-direction:column;gap:12px")}>
     <div data-cc-element="address.div.025"><h6 data-cc-element="address.h6.026" style={sx("margin:0 0 6px;font-size:11px;color:var(--color-neutral-600)")}>{T['address.streetLabel']}</h6><input data-cc-element="address.input.027" value={v.addrStreet} onChange={v.onStreet} style={sx("width:100%;box-sizing:border-box;border:1px solid var(--color-divider);background:#fff;padding:12px;font-size:13px;font-weight:600")} /></div>
     <div data-cc-element="address.div.028"><h6 data-cc-element="address.h6.029" style={sx("margin:0 0 6px;font-size:11px;color:var(--color-neutral-600)")}>{T['address.landmarkLabel']}</h6><input data-cc-element="address.input.030" value={v.addrLandmark} onChange={v.onLandmark} placeholder={T['address.landmarkPlaceholder']} style={sx("width:100%;box-sizing:border-box;border:2px solid var(--color-divider);background:#fff;padding:12px;font-size:13px")} /></div>
-    <div data-cc-element="address.div.031"><h6 data-cc-element="address.h6.032" style={sx("margin:0 0 6px;font-size:11px;color:var(--color-neutral-600)")}>{T['common.phoneLabel']}</h6><div data-cc-element="address.div.033" style={sx("display:flex;gap:2px")}><span data-cc-element="address.span.034" style={sx("border:2px solid var(--color-divider);padding:12px;font-size:13px;font-weight:600")}>{T['common.dialCode']}</span><input data-cc-element="address.input.035" value={v.addrPhone} onChange={v.onPhone} style={sx("flex:1;box-sizing:border-box;border:1px solid var(--color-divider);background:#fff;padding:12px;font-size:13px;font-weight:600")} /></div></div>
+    <div data-cc-element="address.div.031"><h6 data-cc-element="address.h6.032" style={sx("margin:0 0 6px;font-size:11px;color:var(--color-neutral-600)")}>{T['common.phoneLabel']}</h6><div data-cc-element="address.div.033" dir="ltr" style={sx("display:flex;gap:2px")}><span data-cc-element="address.span.034" hidden={!v.addrPhone.startsWith('+964 ')} style={sx("border:2px solid var(--color-divider);padding:12px;font-size:13px;font-weight:600")}>{T['common.dialCode']}</span><input data-cc-element="address.input.035" type="tel" aria-label={T['common.phoneLabel']} readOnly value={v.addrPhone.replace(/^\+964 /, '')} style={sx("flex:1;min-width:0;box-sizing:border-box;border:1px solid var(--color-divider);background:#fff;padding:12px;font-size:13px;font-weight:600")} /></div></div>
     <div data-cc-element="address.div.036"><h6 data-cc-element="address.h6.037" style={sx("margin:0 0 6px;font-size:11px;color:var(--color-neutral-600)")}>{T['address.labelLabel']}</h6><div data-cc-element="address.div.038" style={sx("display:flex;gap:2px")}>
     {(v.labels || []).map((lb, $index) => (<React.Fragment key={$index}>
     <button data-cc-element="address.button.039" onClick={lb.pick} style={sx(`cursor:pointer;font-family:var(--font-heading);font-size:11.5px;padding:11px 13px;font-weight:${lb.w};border:2px solid ${lb.bc};background:${lb.bg};color:${lb.fg}`)}>{lb.n}</button>
     </React.Fragment>))}
     </div></div>
     </div>
-    <div data-cc-element="address.div.040" style={sx("padding:20px 16px 22px")}><button data-cc-element="address.button.041" disabled={v.busy} onClick={v.saveAddress} style={sx("display:flex;align-items:center;justify-content:space-between;width:100%;border:0;cursor:pointer;font:800 13px var(--font-heading);background:var(--color-accent);color:#fff;padding:15px 14px")}>{T['address.save']}<svg data-cc-element="address.svg.042" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round"><path d="M20 6 9 17l-5-5"></path></svg></button></div>
+    <div data-cc-element="address.div.040" style={sx("padding:20px 16px 22px")}><button data-cc-element="address.button.041" disabled={!v.canSaveAddress} onClick={v.saveAddress} className="cc-handoff-primary">{v.addressSaveLabel}<svg data-cc-element="address.svg.042" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button></div>
     </div>
     </>) : null}
     
     {v.isOrders ? (<>
     <div data-cc-element="orders.div.001" data-cc-section="orders.page" data-screen-label="Orders" style={sx("flex:1")}>
-    <div data-cc-element="orders.div.002" style={sx("padding:16px 16px 14px;border-bottom:1px solid var(--cc-line)")}><h3 data-cc-element="orders.h3.003" style={sx("margin:0;font-size:21px;line-height:1.3")}>{T['nav.orders']}</h3><p data-cc-element="orders.p.004" style={sx("margin:6px 0 0;font-size:11.5px;color:var(--color-neutral-700)")}>{v.historyCount}</p></div>
+    <div data-cc-element="orders.div.002" className="cc-account-heading"><h1 data-cc-element="orders.h3.003">{T['nav.orders']}</h1><p data-cc-element="orders.p.004" className="cc-history-count">{v.historyCount}</p></div>
     {(v.history || []).map((o, $index) => (<React.Fragment key={$index}>
     <div data-cc-element="orders.div.005" style={sx("padding:14px 16px;border-bottom:1px solid var(--color-divider)")}>
+    <div className="cc-history-thumbnail" aria-hidden="true" />
+    <div className="cc-history-order">
     <div data-cc-element="orders.div.006" style={sx("display:flex;align-items:baseline;gap:10px")}>
-    <span data-cc-element="orders.span.007" style={sx("flex:1;font:800 14px var(--font-heading)")}>{o.no}</span>
+    <span data-cc-element="orders.span.007" style={sx("flex:1;font:700 14px var(--font-heading)")}><bdi dir="ltr">{/^\d+$/.test(o.no) ? 'CC-' + o.no : o.no}</bdi></span>
     <span data-cc-element="orders.span.008" style={sx("font-size:11px;color:var(--color-neutral-600)")}>{o.when}</span>
     </div>
     <div data-cc-element="orders.div.009" style={sx("font-size:11.5px;color:var(--color-neutral-700);line-height:1.7;margin-top:5px")}>{o.summary}</div>
     <div data-cc-element="orders.div.010" style={sx("display:flex;align-items:center;gap:10px;margin-top:11px")}>
     <span data-cc-element="orders.span.011" style={sx("flex:1;font:800 14px var(--font-heading)")}>{o.total} <span data-cc-element="orders.span.012" style={sx("font-size:9px")}>{T['common.currency']}</span></span>
-    <button data-cc-element="orders.button.013" onClick={o.reorder} style={sx("border:1px solid var(--color-divider);background:none;cursor:pointer;font:800 11.5px var(--font-heading);padding:9px 14px")}>{T['orders.reorder']}</button>
+    <button data-cc-element="orders.button.013" onClick={o.reorder} disabled={v.busy} className="cc-link-pill">{T['orders.reorder']}</button>
+    </div>
     </div>
     </div>
     </React.Fragment>))}
@@ -443,28 +469,46 @@ export function AppScreens(v: ViewModel) {
     </div>
     </>) : null}
     
+    {v.profileEdit && <main className="cc-profile-edit" data-screen-label="Edit profile">
+      <header className="cc-action-page-header">
+        <button type="button" className="cc-round-back" onClick={v.closeProfile} aria-label={T['common.back']}><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="m12 19 7-7-7-7M5 12h14" /></svg></button>
+        <h1>{T['profile.edit']}</h1>
+      </header>
+      <span className="cc-profile-edit-avatar" aria-hidden="true">{v.profileName.slice(0, 1)}</span>
+      <form onSubmit={(event) => { event.preventDefault(); v.saveProfile(); }}>
+        <label>{T['profile.name']}<input value={v.profileEditName} onChange={v.onProfileName} autoComplete="name" maxLength={160} /></label>
+        <label>{T['common.phoneLabel']}<input value={formatIraqiPhone(v.addrPhone)} dir="ltr" readOnly /> <small>{T['profile.phoneHint']}</small></label>
+        <label>{T['profile.optionalEmail']}<input type="email" value={v.profileEmail} dir="ltr" readOnly /></label>
+        <button className="cc-handoff-primary" type="submit" disabled={!v.canSaveProfile}>{T['profile.save']}</button>
+      </form>
+    </main>}
+
     {v.isAccount ? (<>
     <div data-cc-element="account.div.001" data-cc-section="account.page" data-screen-label="Account" style={sx("flex:1")}>
     <div data-cc-element="account.div.002" className="cc-account-heading"><h1 data-cc-element="account.h3.003">{T['nav.account']}</h1></div>
     <section className={`cc-account-profile${v.isSignedIn ? '' : ' cc-account-guest'}`}>
       <span className="cc-account-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg></span>
-      <span className="cc-account-identity"><strong>{v.isSignedIn ? v.profileName || T['nav.account'] : T['auth.signIn']}</strong><small data-cc-element="account.p.004">{v.isSignedIn ? v.addrPhone : T['account.guestHint']}</small></span>
-      {!v.isSignedIn && <button type="button" onClick={v.goSignin}>{T['auth.signIn']}</button>}
+      <span className="cc-account-identity"><strong>{v.isSignedIn ? v.profileName || T['nav.account'] : T['auth.signIn']}</strong><small data-cc-element="account.p.004">{v.isSignedIn ? <bdi dir="ltr">{formatIraqiPhone(v.addrPhone)}</bdi> : T['account.guestHint']}</small></span>
+      <button type="button" onClick={v.isSignedIn ? v.openProfile : v.goSignin}>{v.isSignedIn ? T['common.edit'] : T['auth.signIn']}</button>
     </section>
-    <button data-cc-element="account.button.005" onClick={v.goAddress} style={sx("display:flex;align-items:center;gap:12px;text-align:start;background:none;border:0;border-bottom:1px solid var(--color-divider);padding:15px 16px;cursor:pointer")}>
-    <span data-cc-element="account.span.006" style={sx("flex:1")}><span data-cc-element="account.span.007" style={sx("display:block;font:800 13.5px var(--font-heading)")}>{T['account.addresses']}</span><span data-cc-element="account.span.008" style={sx("display:block;font-size:11.5px;color:var(--color-neutral-700);margin-top:3px")}>{v.addrLabel} · {v.addrStreet}</span></span>
-    <svg data-cc-element="account.svg.009" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--color-neutral-600)" strokeWidth="2.4" strokeLinecap="round"><path d="m15 18-6-6 6-6"></path></svg>
-    </button>
-    <button data-cc-element="account.button.010" onClick={v.goOrders} style={sx("display:flex;align-items:center;gap:12px;text-align:start;background:none;border:0;border-bottom:1px solid var(--color-divider);padding:15px 16px;cursor:pointer")}>
-    <span data-cc-element="account.span.011" style={sx("flex:1")}><span data-cc-element="account.span.012" style={sx("display:block;font:800 13.5px var(--font-heading)")}>{T['account.orderHistory']}</span><span data-cc-element="account.span.013" style={sx("display:block;font-size:11.5px;color:var(--color-neutral-700);margin-top:3px")}>{v.historyCount}</span></span>
-    <svg data-cc-element="account.svg.014" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--color-neutral-600)" strokeWidth="2.4" strokeLinecap="round"><path d="m15 18-6-6 6-6"></path></svg>
-    </button>
+    <div className="cc-account-shortcuts">
+      <button data-cc-element="account.button.010" onClick={v.goOrders}>
+        <span className="cc-account-shortcut-glyph"><svg data-cc-element="account.svg.014" aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 7v5l3 2" /><circle cx="12" cy="12" r="9" /></svg></span>
+        <span data-cc-element="account.span.011"><strong data-cc-element="account.span.012">{T['nav.orders']}</strong><small data-cc-element="account.span.013">{v.historyCount}</small></span>
+      </button>
+      <button data-cc-element="account.button.005" onClick={v.goAddress}>
+        <span className="cc-account-shortcut-glyph"><svg data-cc-element="account.svg.009" aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="3" /></svg></span>
+        <span data-cc-element="account.span.006"><strong data-cc-element="account.span.007">{T['account.addresses']}</strong><small data-cc-element="account.span.008">{v.savedList.length} {T['account.savedAddressCount']}</small></span>
+      </button>
+    </div>
+    <h2 className="cc-account-setting-title">{T['account.settingsTitle']}</h2>
+    <div className="cc-account-settings">
     <div data-cc-element="account.div.015" style={sx("display:flex;align-items:center;gap:12px;padding:15px 16px;border-bottom:1px solid var(--color-divider)")}>
     <span data-cc-element="account.span.016" style={sx("flex:1")}><span data-cc-element="account.span.017" style={sx("display:block;font:800 13.5px var(--font-heading)")}>{T['checkout.paymentLabel']}</span><span data-cc-element="account.span.018" style={sx("display:block;font-size:11.5px;color:var(--color-neutral-700);margin-top:3px")}>{T['account.paymentSummary']} {v.cardTag}</span></span>
     </div>
     <div data-cc-element="account.div.019" style={sx("display:flex;align-items:center;gap:12px;padding:15px 16px;border-bottom:1px solid var(--color-divider)")}>
     <span data-cc-element="account.span.020" style={sx("flex:1;font:800 13.5px var(--font-heading)")}>{T['account.notifications']}</span>
-    <button data-cc-element="account.button.021" onClick={v.toggleNotif} style={sx(`width:46px;height:26px;border:1px solid var(--color-divider);background:${v.notifBg};cursor:pointer;padding:0;display:flex;align-items:center;justify-content:${v.notifJustify}`)}><span data-cc-element="account.span.022" style={sx(`width:18px;height:18px;background:${v.notifKnob};margin:0 2px`)}></span></button>
+    <button data-cc-element="account.button.021" type="button" role="switch" aria-label={T['account.notifications']} aria-checked={v.notificationsEnabled} onClick={v.toggleNotif} style={sx(`width:46px;height:26px;border:1px solid var(--color-divider);background:${v.notifBg};cursor:pointer;padding:0;display:flex;align-items:center;justify-content:${v.notifJustify}`)}><span data-cc-element="account.span.022" style={sx(`width:18px;height:18px;background:${v.notifKnob};margin:0 2px`)}></span></button>
     </div>
     <div data-cc-element="account.div.023" style={sx("display:flex;align-items:center;gap:12px;padding:15px 16px;border-bottom:1px solid var(--color-divider)")}>
     <span data-cc-element="account.span.024" style={sx("flex:1;font:800 13.5px var(--font-heading)")}>{T['account.language']}</span>
@@ -474,6 +518,7 @@ export function AppScreens(v: ViewModel) {
     </button>
     </div>
     
+    </div>
     {v.isSignedIn && <div data-cc-element="account.div.028" style={sx("padding:18px 16px 24px")}><button data-cc-element="account.button.029" onClick={v.goSignin} style={sx("text-align:start;width:100%;border:2px solid var(--color-divider);background:#fff;cursor:pointer;font:700 13px var(--font-heading);color:var(--color-accent-700);padding:14px")}>{v.accountActionLabel}</button></div>}
     </div>
     </>) : null}
