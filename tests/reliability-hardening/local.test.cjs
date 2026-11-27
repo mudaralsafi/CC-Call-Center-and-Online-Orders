@@ -21,6 +21,30 @@ test('core genuine missing session still rejects access',async()=>{
  const h=edge('city-center-live-api',async()=>Response.json([]));
  const r=await h.handler(new Request('https://synthetic.invalid/bootstrap',{headers:{Authorization:'Bearer synthetic'}}));assert.equal(r.status,401);
 });
+test('device health uses the database policy and only accepts a heartbeat for the signed-in branch',async()=>{
+ const snapshot={branches:{Naseem:{online:true}},offlineAfterSeconds:30,serverTime:'2026-11-27T12:00:00Z'};
+ let role='Call Center Agent',seen=[];
+ const h=edge('city-center-device-health-api',async(raw,options={})=>{
+  const table=new URL(raw).pathname.split('/').at(-1);
+  if(table==='cc_sessions')return Response.json([{user_id:'synthetic-user'}]);
+  if(table==='cc_users')return Response.json([{id:'synthetic-user',role,branch:'Naseem',active:true,username:'qa',full_name:'Synthetic'}]);
+  if(table==='cc_branch_device_health_snapshot_v1')return Response.json(snapshot);
+  assert.equal(table,'cc_record_branch_device_heartbeat_v1');
+  const body=JSON.parse(options.body);seen.push(body);
+  if(body.p_device_id==='offline-api')return Response.json({message:'Unavailable'},{status:503});
+  return Response.json({ok:true,online:true,offlineAfterSeconds:30});
+ });
+ const headers={Authorization:'Bearer synthetic'};
+ const send=(branch,deviceId)=>h.handler(new Request('https://synthetic.invalid/',{method:'POST',headers,body:JSON.stringify({branch,deviceId})}));
+ const response=await h.handler(new Request('https://synthetic.invalid/',{headers}));
+ assert.deepEqual(await response.json(),snapshot);
+ assert.equal((await send('Naseem','device-1')).status,403);
+ role='Branch Manager';
+ assert.equal((await send('Harithiya','device-1')).status,403);
+ assert.equal((await send('Naseem','device-1')).status,200);
+ assert.deepEqual(seen,[{p_branch:'Naseem',p_device_id:'device-1',p_app_version:null,p_user_id:'synthetic-user',p_offline:false}]);
+ assert.equal((await send('Naseem','offline-api')).status,503);
+});
 test('the shared item editor accepts inherited and zero online prices only for admins and rejects stale changes',async()=>{
  const id='7d68e5fb-e157-49db-84fa-6a59d732ca5a',sourceId='61df1d20-67c7-4302-b663-9f4fd2da93f6';
  let role='Call Center Agent',priceOverride=null,version='2026-11-27T14:00:00Z',patches=0;

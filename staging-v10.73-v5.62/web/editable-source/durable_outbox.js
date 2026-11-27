@@ -108,7 +108,8 @@
         const transient=!error.status||RETRYABLE.has(error.status);
         const exhausted=entry.attempts>=MAX_ATTEMPTS||now()-entry.retryWindow>=MAX_AUTOMATIC_AGE;
         const status=auth?'paused':transient&&!exhausted?'retrying':'review';
-        try{await finish(entry,{status,errorCode:auth?'SIGN_IN_REQUIRED':transient?(exhausted?'AUTOMATIC_RETRY_LIMIT':'NETWORK_UNCERTAIN'):'SERVER_REVIEW',errorDetail:transient||auth?'':String(error.message).slice(0,500),dueAt:now()+Math.min(30000,1000*2**(entry.attempts-1))*(0.75+random()*0.5)});}
+        const reviewCode=error.code==='BRANCH_UNAVAILABLE'?'BRANCH_UNAVAILABLE':'SERVER_REVIEW';
+        try{await finish(entry,{status,errorCode:auth?'SIGN_IN_REQUIRED':transient?(exhausted?'AUTOMATIC_RETRY_LIMIT':'NETWORK_UNCERTAIN'):reviewCode,errorDetail:transient||auth?'':String(error.message).slice(0,500),dueAt:now()+Math.min(30000,1000*2**(entry.attempts-1))*(0.75+random()*0.5)});}
         catch(storageError){options.onStorageError?.(storageError);}
       }finally{active.delete(entry.id);}
     }

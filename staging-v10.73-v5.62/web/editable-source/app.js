@@ -12,7 +12,7 @@ const $=id=>document.getElementById(id), uiLocale=()=>window.CCI18N?.language===
 const phoneFormatMessage=()=>dashboardText('أدخل رقم هاتف مكوّناً من 11 رقماً: 07XXXXXXXXX','Enter exactly 11 digits in the format 07XXXXXXXXX.');
 const phoneStartMessage=()=>dashboardText('أدخل رقم هاتف الزبون للبدء.','Enter the customer phone number to begin.');
 const phoneRemainingMessage=count=>dashboardIsArabic()?`متبقي ${count} رقم`:`${count} digit${count===1?'':'s'} remaining.`;
-let state={page:'dashboard',customer:null,address:null,cart:[],category:CATEGORIES[0],availabilityCategory:CATEGORIES[0],availabilitySearch:'',availabilityFilter:'all',modalItem:null,modalMode:'add',modalEditIndex:null,customMode:false,customSku:null,branchTab:'active',adminTab:'branch',editingAddressId:null,editingAreaRouteId:null,editingOrderId:null,editingOrderBaseStatus:null,editingOrderContentVersion:null,reviewAutoBranch:null,reviewSelectedBranch:null,reviewBranchManual:false,soundEnabled:false,lastAlertAt:0,sessionRole:null,sessionBranch:null,loginTarget:null,complaintCustomerPhone:null,complaintOrderId:null,complaintMode:null,sessionUser:null,editingUserId:null,customerMode:'none',customerProfileSaved:false,customerProfileBaseline:null,addressBeforeDraft:null,repeatLastPendingAddressConfirm:false,phoneSuggestionIndex:-1,dashboardBranchFilter:'',deviceHealth:{},deviceHealthOfflineAfterSeconds:20,deviceHealthFetchedAt:0,deviceHealthStatus:'checking',deviceHealthLastAttemptAt:0};
+let state={page:'dashboard',customer:null,address:null,cart:[],category:CATEGORIES[0],availabilityCategory:CATEGORIES[0],availabilitySearch:'',availabilityFilter:'all',modalItem:null,modalMode:'add',modalEditIndex:null,customMode:false,customSku:null,branchTab:'active',adminTab:'branch',editingAddressId:null,editingAreaRouteId:null,editingOrderId:null,editingOrderBaseStatus:null,editingOrderContentVersion:null,reviewAutoBranch:null,reviewSelectedBranch:null,reviewBranchManual:false,soundEnabled:false,lastAlertAt:0,sessionRole:null,sessionBranch:null,loginTarget:null,complaintCustomerPhone:null,complaintOrderId:null,complaintMode:null,sessionUser:null,editingUserId:null,customerMode:'none',customerProfileSaved:false,customerProfileBaseline:null,addressBeforeDraft:null,repeatLastPendingAddressConfirm:false,phoneSuggestionIndex:-1,dashboardBranchFilter:'',deviceHealth:{},deviceHealthOfflineAfterSeconds:30,deviceHealthServerTime:0,deviceHealthFetchedAt:0,deviceHealthStatus:'checking',deviceHealthLastAttemptAt:0};
 const LIVE_API="https://crtaidddnnybksaupidx.supabase.co/functions/v1/city-center-live-api-v3";
 const CORE_API="https://crtaidddnnybksaupidx.supabase.co/functions/v1/city-center-live-api";
 const ORDER_API="https://crtaidddnnybksaupidx.supabase.co/functions/v1/city-center-order-api";
@@ -263,7 +263,10 @@ async function pollDeviceHealth(){
  try{
   const{r,body}=await deviceHealthFetch();if(!r.ok)throw new Error(body?.error||'Could not read branch device status.');
   state.deviceHealth=body?.branches&&typeof body.branches==='object'?body.branches:{};
-  state.deviceHealthOfflineAfterSeconds=Math.max(10,Number(body?.offlineAfterSeconds||20));state.deviceHealthFetchedAt=Date.now();state.deviceHealthStatus='ready';
+  const receivedAt=Date.now(),serverTime=Date.parse(body?.serverTime||'');
+  state.deviceHealthServerTime=Number.isFinite(serverTime)?serverTime:receivedAt;
+  state.deviceHealthOfflineAfterSeconds=Math.max(10,Number(body?.offlineAfterSeconds)||30);
+  state.deviceHealthFetchedAt=receivedAt;state.deviceHealthStatus='ready';
   refreshReviewBranchSelector();renderCallCenterBranchStatus();if(state.page==='review')renderReview();
   if(currentRole()!=='Branch Manager')autoRerouteWaitingOrders();
  }catch(e){
@@ -1651,7 +1654,18 @@ function formatReceivedTime(start){
 function updateOrderTimers(){if(document.hidden)return;const byId=new Map(orders().map(o=>[String(o.id),o]));document.querySelectorAll('[data-order-timer]').forEach(el=>{const start=el.dataset.start;el.textContent=formatElapsedDuration(start)});document.querySelectorAll('[data-order-clock]').forEach(el=>{const o=byId.get(String(el.dataset.orderClock));if(!o)return;const info=orderTimingInfo(o);el.textContent=info.text;el.classList.remove('remaining','overdue','delivered','cancelled');el.classList.add(info.kind)})}
 function activeOrderCount(branch){return orders().filter(o=>o.branch===branch&&['waiting','accepted','dispatched'].includes(o.status)&&orderDueNow(o)).length}
 function branchBusyInfo(branch){const s=branchLoadSettings()[branch],count=activeOrderCount(branch),auto=!!s.autoBusy&&count>=Math.max(1,Number(s.maxActive||8));return{busy:!!s.manualBusy||auto,manual:!!s.manualBusy,auto,count,max:Math.max(1,Number(s.maxActive||8)),delayMinutes:Math.max(0,Number(s.delayMinutes||0))}}
-function branchDeviceInfo(branch){const hasSnapshot=state.deviceHealthFetchedAt>0,status=state.deviceHealthStatus==='unavailable'&&!hasSnapshot?'unavailable':state.deviceHealthStatus==='checking'&&!hasSnapshot?'checking':'ready',known=status==='ready',rec=state.deviceHealth?.[branch]||null,lastSeenAt=rec?.lastSeenAt||null,lastMs=lastSeenAt?new Date(lastSeenAt).getTime():NaN,cutoff=Math.max(10,Number(state.deviceHealthOfflineAfterSeconds||20))*1000,online=known&&Number.isFinite(lastMs)&&(Date.now()-lastMs)<=cutoff;return{status,known,online,offline:known&&!online,lastSeenAt,lastMs,ageMs:Number.isFinite(lastMs)?Math.max(0,Date.now()-lastMs):null}}
+function branchDeviceInfo(branch){
+ const hasSnapshot=state.deviceHealthFetchedAt>0,status=hasSnapshot?'ready':state.deviceHealthStatus;
+ const known=status==='ready',lastSeenAt=state.deviceHealth?.[branch]?.lastSeenAt||null;
+ const lastMs=lastSeenAt?Date.parse(lastSeenAt):NaN;
+ const browserNow=Date.now();
+ const now=state.deviceHealthServerTime>0&&hasSnapshot
+   ?state.deviceHealthServerTime+Math.max(0,browserNow-state.deviceHealthFetchedAt):browserNow;
+ const ageMs=Number.isFinite(lastMs)?Math.max(0,now-lastMs):null;
+ const cutoff=(Number(state.deviceHealthOfflineAfterSeconds)||30)*1000;
+ const online=known&&Number.isFinite(lastMs)&&lastMs>0&&ageMs<=cutoff;
+ return{status,known,online,offline:known&&!online,lastSeenAt,lastMs,ageMs};
+}
 function branchDeviceAgeText(info){if(!info?.lastSeenAt)return dashboardText('لا يوجد اتصال حديث','No recent Android connection');const sec=Math.max(0,Math.floor((info.ageMs||0)/1000));if(sec<60)return dashboardIsArabic()?`منذ ${sec} ثانية`:`${sec}s ago`;const min=Math.floor(sec/60);if(min<60)return dashboardIsArabic()?`منذ ${min} دقيقة`:`${min}m ago`;const hours=Math.floor(min/60);return dashboardIsArabic()?`منذ ${hours} ساعة`:`${hours}h ago`}
 function branchDeviceConnectionText(info){if(info?.status==='checking')return dashboardText('جارٍ فحص اتصال الجهاز…','Checking device connection…');if(info?.status==='unavailable')return dashboardText('تعذر جلب حالة الجهاز','Device status unavailable');if(!info?.lastSeenAt)return dashboardText('لم يتصل جهاز Android بعد','Android device has not connected yet');if(info.online)return dashboardIsArabic()?`متصل الآن • آخر تحديث ${branchDeviceAgeText(info)}`:`Connected now • updated ${branchDeviceAgeText(info)}`;const at=new Date(info.lastSeenAt).toLocaleTimeString(uiLocale(),{hour:'2-digit',minute:'2-digit'});return dashboardIsArabic()?`آخر اتصال: ${at} • ${branchDeviceAgeText(info)}`:`Last connected: ${at} • ${branchDeviceAgeText(info)}`}
 function branchDashboardSummary(branch){const assigned=typeof branchAreaAssignments==='function'?branchAreaAssignments(branch):zones().filter(z=>z.branch===branch),closed=assigned.filter(a=>{const z=zones().find(x=>areaRouteKey(x)===a.key||String(x.id)===String(a.id));return z&&branchAreaOverride(z,branch).closed}),extra=assigned.filter(a=>{const z=zones().find(x=>areaRouteKey(x)===a.key||String(x.id)===String(a.id));return z&&branchAreaOverride(z,branch).extraMinutes>0}),unavailableItems=MENU.filter(i=>availability()[branch]?.[i.sku]===false),unavailableModifiers=Object.values(modifierAvailability()[branch]||{}).filter(v=>v===false).length;return{assigned,closed,extra,unavailableItems,unavailableModifiers}}

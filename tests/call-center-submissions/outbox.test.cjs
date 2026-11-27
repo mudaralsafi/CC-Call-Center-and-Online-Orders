@@ -79,6 +79,22 @@ test('old queued order is resolved but not newly sent without operator retry',as
  const s=setup();await s.box.enqueue('create',payload(),{});s.advance(MAX_AUTOMATIC_AGE+1);await send(s);
  assert.equal(s.writes.length,0);assert.equal((await s.box.list())[0].status,'review');
 });
+test('an unavailable branch keeps the saved order and the same submission identity on retry',async()=>{
+ const s=setup(),attempts=[];let disconnected=true;
+ s.box=create({...s.settings,transport:async(action,body)=>{
+  if(action==='create'){
+   attempts.push(structuredClone(body));
+   if(disconnected)return {ok:false,status:409,body:{code:'BRANCH_UNAVAILABLE',error:'Temporarily unavailable'}};
+  }
+  return s.transport(action,body);
+ }});
+ const order=payload();await s.box.enqueue('create',order,{});await send(s);
+ assert.equal((await s.box.list())[0].errorCode,'BRANCH_UNAVAILABLE');
+ s.advance(30000);await send(s);assert.equal(attempts.length,1);
+ disconnected=false;await s.box.retry(order.clientRequestId);await idle(s.box);await send(s);
+ assert.deepEqual(attempts,[order,order]);assert.equal(s.saved.size,1);
+ assert.equal((await s.box.list())[0].status,'confirmed');
+});
 test('five automatic failures stop; manual retry preserves submission identity',async()=>{
  let fail=true;const s=setup();s.box=create({...s.settings,transport:(a,b)=>a==='create'&&fail?Promise.reject(new Error('offline')):s.transport(a,b)});
  const body=payload();await s.box.enqueue('create',body,{});

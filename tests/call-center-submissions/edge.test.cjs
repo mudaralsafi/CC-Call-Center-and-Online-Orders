@@ -77,6 +77,13 @@ test('previously committed create can replay when device is now offline',async()
 test('existing create key owned by another account cannot be replayed',async()=>{
  const h=harness({existing:true});assert.equal((await h.call('create',{clientRequestId:'request-1',order:{branch:'Synthetic'}})).status,409);assert(!h.calls.some(c=>c.url.pathname.includes('/rpc/')));
 });
+test('a definite database branch rejection enters review and does not use an older health lookup',async()=>{
+ const h=harness({handle:route=>route==='rpc/cc_create_order_v1'
+   ?Response.json({code:'CCB01',message:'The selected branch is temporarily unavailable.'},{status:400}):null});
+ const r=await h.call('create',{clientRequestId:'request-1',order:{branch:'Synthetic',deviceHealthAware:true}});
+ assert.equal(r.status,409);assert.equal(r.body.code,'BRANCH_UNAVAILABLE');
+ assert(!h.calls.some(c=>c.url.pathname.includes('heartbeats')));
+});
 test('transient create failure is retryable but fingerprint conflict remains 409',async()=>{
  for(const [status,code,expected] of [[503,'',503],[400,'40001',503],[400,'P0001',409]]){
   const h=harness({handle:r=>r==='rpc/cc_create_order_v1'?Response.json({code,message:'synthetic failure'},{status}):null});
