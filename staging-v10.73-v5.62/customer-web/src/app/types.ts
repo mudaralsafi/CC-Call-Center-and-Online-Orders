@@ -100,7 +100,7 @@ export interface AreaRowVM { n: string; w: number; bg: string; dotBc: string; do
 export interface AddressLabelVM { n: string; w: number; bc: string; bg: string; fg: string; pick: Handler }
 export interface HistoryRowVM {
   no: string; when: string; total: string; summary: string;
-  status: string; needsSupport: boolean; reorder: Handler;
+  status: string; needsSupport: boolean; eta?: number; reorder: Handler;
 }
 export interface OtpBoxVM { ch: string; bc: string; bg: string }
 export interface KeypadKeyVM { label: string; bg: string; fg: string; press: Handler }

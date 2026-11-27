@@ -467,6 +467,7 @@ export function AppScreens(v: ViewModel) {
     <span data-cc-element="orders.span.008" style={sx("font-size:11px;color:var(--color-neutral-600)")}>{o.when}</span>
     </div>
     <div data-cc-element="orders.div.009" style={sx("font-size:11.5px;color:var(--color-neutral-700);line-height:1.7;margin-top:5px")}><strong role="status">{o.status}</strong>{o.summary && ' · ' + o.summary}</div>
+    {o.eta != null && <small>{T['confirm.etaLabel']} · {o.eta} {T['common.minutes']}</small>}
     {o.needsSupport && <button type="button" onClick={v.goComplaint} className="cc-link-pill">{T['tracking.support']}</button>}
     <div data-cc-element="orders.div.010" style={sx("display:flex;align-items:center;gap:10px;margin-top:11px")}>
     <span data-cc-element="orders.span.011" style={sx("flex:1;font:800 14px var(--font-heading)")}>{o.total} <span data-cc-element="orders.span.012" style={sx("font-size:9px")}>{T['common.currency']}</span></span>

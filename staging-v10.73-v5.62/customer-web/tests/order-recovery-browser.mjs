@@ -179,9 +179,11 @@ try {
   tracked.status='accepted';
   await el('confirmation.button.020').click();
   await el('orders.div.009').getByRole('status').filter({hasText:'Preparing your order'}).waitFor();
+  await el('orders.div.005').getByText(/Expected arrival · 64 min/).waitFor();
   tracked.status='cancelled';
   await page.clock.fastForward(16_000);
   await el('orders.div.009').getByRole('status').filter({hasText:'Order cancelled'}).waitFor();
+  assert.equal(await el('orders.div.005').getByText(/Expected arrival/).count(),0);
   await page.getByRole('button',{name:'Contact support',exact:true}).waitFor();
   tracked.status='failed';
   await page.goBack();

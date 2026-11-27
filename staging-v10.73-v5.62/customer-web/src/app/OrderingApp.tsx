@@ -482,6 +482,7 @@ export class OrderingApp extends React.Component<Props, State> {
       when: order.createdAt ? new Date(order.createdAt).toLocaleString(this.props.locale === 'ar' ? 'ar-IQ' : 'en-IQ', { numberingSystem: 'latn' }) : '',
       total: Number(order.finalTotal ?? order.total ?? 0),
       status: String(order.status || ''),
+      eta: typeof order.eta === 'number' && Number.isFinite(order.eta) && order.eta > 0 ? order.eta : undefined,
       lines: [String(order.branch || '')].filter(Boolean),
     }));
   }
@@ -1425,6 +1426,7 @@ export class OrderingApp extends React.Component<Props, State> {
           no: o.no, when: this.nm(o.when), total: money(o.total),
           summary: o.lines.map((l) => this.nm(l)).join(' · '),
           status: t['tracking.' + status], needsSupport: status === 'failed' || status === 'cancelled',
+          eta: activeOrder(status) ? o.eta : undefined,
           reorder: () => { void this.reorder(o.no); },
         };
       }),
