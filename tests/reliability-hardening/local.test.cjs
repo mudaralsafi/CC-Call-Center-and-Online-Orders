@@ -86,6 +86,42 @@ test('online admin reads all modifier options and sends shared edits to the shar
     assert.match((await response.json()).error, /shared Modifiers/);
   }
 });
+test('only an Admin can load or save a boundary draft and save uses the current version', async () => {
+  const areaKey = 'qa-area', route = 'aeb80fcf-31da-4450-b347-c0b17059872b';
+  const updatedAt = '2026-11-27T12:00:00Z';
+  const vertices = [[44.31, 33.29], [44.39, 33.29], [44.38, 33.35]];
+  let role = 'Branch Manager', writes = 0;
+  const h = edge('city-center-customer-admin-api', async (raw, options = {}) => {
+    const url = new URL(raw), table = url.pathname.split('/').at(-1);
+    if (table === 'cc_sessions') return Response.json([{ user_id: 'qa-user', token_hash: 'synthetic', expires_at: '2099-01-01' }]);
+    if (table === 'cc_users') return Response.json([{ id: 'qa-user', role, active: true, username: 'qa', full_name: 'QA' }]);
+    if (table === 'cc_area_routes_core') {
+      assert.equal(url.searchParams.get('legacy_id'), 'eq.' + areaKey);
+      return Response.json([{ id: route }]);
+    }
+    if (table === 'cc_delivery_area_boundaries') return Response.json([{ vertices, updated_at: updatedAt }]);
+    if (table === 'cc_save_delivery_boundary_v1') {
+      writes++;
+      assert.deepEqual(JSON.parse(options.body), { p_area_key: areaKey, p_vertices: vertices,
+        p_expected_updated_at: updatedAt, p_actor: 'qa-user' });
+      return Response.json({ vertices, updatedAt });
+    }
+    assert.equal(table, 'cc_channel_admin_audit');
+    return Response.json([]);
+  });
+  const headers = { Authorization: 'Bearer synthetic' };
+  const get = () => h.handler(new Request('https://synthetic.invalid/delivery-boundary?areaKey=' + areaKey, { headers }));
+  const put = () => h.handler(new Request('https://synthetic.invalid/delivery-boundary', {
+    method: 'POST', headers, body: JSON.stringify({ areaKey, vertices, updatedAt }),
+  }));
+  assert.equal((await get()).status, 403);
+  assert.equal((await put()).status, 403);
+  assert.equal(writes, 0);
+  role = 'Admin';
+  assert.deepEqual(await (await get()).json(), { vertices, updatedAt });
+  assert.deepEqual(await (await put()).json(), { vertices, updatedAt });
+  assert.equal(writes, 1);
+});
 test('visible late commit is returned even with timestamp before cursor',async()=>{
  let fingerprint='before',snapshots=0;
  const h=edge('city-center-live-api',async url=>{

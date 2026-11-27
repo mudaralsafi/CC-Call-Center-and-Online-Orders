@@ -29,8 +29,11 @@ if (JSON.stringify(groups)!==JSON.stringify(expectedGroups)) throw new Error('Ad
 for (const route of ['home','branch','areas','pos','modifiers','audit','settings','users']) {
   requireText(sidebar, `data-atab="${route}"`, 'Staff Portal settings route');
 }
-for (const route of ['branches','delivery','menu','modifiers','history','overview','providers']) {
+for (const route of ['menu','modifiers','history','overview']) {
   requireText(sidebar, `data-customer-channel-tab="${route}"`, 'Online Ordering settings route');
+}
+for (const view of ['shared','branches','delivery','providers']) {
+  requireText(html, `data-delivery-view="${view}"`, 'Delivery Settings view');
 }
 
 for (const marker of [
@@ -40,7 +43,7 @@ for (const marker of [
 ]) requireText(`${html}\n${app}\n${css}`, marker, 'expandable customer admin navigation');
 
 for (const marker of [
-  'Admin Home', 'Online Ordering', 'Menu & Pricing', 'Delivery Areas', 'Delivery providers',
+  'Admin Home', 'Online Ordering', 'Menu & Pricing', 'Delivery Settings', 'Delivery Providers',
   'Expand menu', 'Collapse menu',
 ]) requireText(`${html}\n${i18n}`, marker, 'aligned bilingual admin label');
 

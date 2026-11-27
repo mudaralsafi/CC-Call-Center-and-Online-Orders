@@ -275,7 +275,7 @@ async function audit(session: any, action: string, type: string, id: unknown, be
 
 async function adminBootstrap() {
   const [settings, providers, categories, items, groups, options, channelBranches,
-    coreBranches, hours, areas, backups, availability, homeCards, theme, promotions, auditRows] = await Promise.all([
+    coreBranches, hours, areas, backups, sharedDeliveryRoutes, availability, homeCards, theme, promotions, auditRows] = await Promise.all([
     readRows(`cc_sales_channels?select=*&code=eq.${CHANNEL}&limit=1`),
     readRows(`cc_channel_delivery_providers?select=*&channel_code=eq.${CHANNEL}&order=name_en.asc`),
     readRows(`cc_channel_menu_categories?select=*&channel_code=eq.${CHANNEL}&order=sort_order.asc,name_en.asc`),
@@ -285,8 +285,9 @@ async function adminBootstrap() {
     readRows(`cc_channel_branches?select=*&channel_code=eq.${CHANNEL}&order=sort_order.asc`),
     readRows("cc_branches_core?select=id,legacy_name,code,name_en,name_ar,active,accepting_orders&order=name_en.asc"),
     readRows(`cc_channel_branch_hours?select=*&channel_code=eq.${CHANNEL}&order=branch_id.asc,day_of_week.asc`),
-    readRows(`cc_channel_delivery_areas?select=*&channel_code=eq.${CHANNEL}&order=area.asc`),
-    readRows(`cc_channel_area_backups?select=*&channel_code=eq.${CHANNEL}&order=area_id.asc,rank.asc`),
+    readRows(`cc_effective_channel_delivery_areas?select=*&channel_code=eq.${CHANNEL}&order=area.asc`),
+    readRows(`cc_effective_channel_area_backups?select=*&channel_code=eq.${CHANNEL}&order=area_id.asc,rank.asc`),
+    readRows("cc_area_routes_core?active=eq.true&select=id,area,primary_branch_id&order=area.asc"),
     readRows(`cc_channel_item_availability?select=*&channel_code=eq.${CHANNEL}`),
     readRows(`cc_customer_home_cards?select=*&channel_code=eq.${CHANNEL}&order=section_key.asc,sort_order.asc`),
     readRows(`cc_customer_web_theme?select=*&channel_code=eq.${CHANNEL}&limit=1`),
@@ -317,6 +318,7 @@ async function adminBootstrap() {
     branchHours: hours,
     areas,
     backups,
+    sharedDeliveryRoutes,
     availability,
     homeCards,
     theme: theme[0] || null,
@@ -336,6 +338,15 @@ Deno.serve(async (req) => {
     const slugIndex = parts.lastIndexOf("city-center-customer-admin-api");
     const action = slugIndex >= 0 ? (parts[slugIndex + 1] || "bootstrap") : (parts.at(-1) || "bootstrap");
     if (action === "bootstrap" && req.method === "GET") return json(req, await adminBootstrap());
+
+    if (action === "delivery-boundary" && req.method === "GET") {
+      const areaKey = text(url.searchParams.get("areaKey"), 150);
+      if (!/^[A-Za-z0-9_-]+$/.test(areaKey)) return json(req, { error: "Area is required" }, 400);
+      const [area] = await readRows(`cc_area_routes_core?select=id&active=eq.true&legacy_id=eq.${encodeURIComponent(areaKey)}&limit=1`);
+      if (!area) return json(req, { error: "Delivery area was not found" }, 404);
+      const [boundary] = await readRows(`cc_delivery_area_boundaries?select=vertices,updated_at&route_id=eq.${area.id}&limit=1`);
+      return json(req, { vertices: boundary?.vertices || [], updatedAt: boundary?.updated_at || null });
+    }
 
     if (action === "item-pricing" && req.method === "GET") {
       const sku = text(url.searchParams.get("sku"), 80);
@@ -369,6 +380,25 @@ Deno.serve(async (req) => {
     }
 
     const body = await req.json().catch(() => ({}));
+
+    if (action === "delivery-boundary" && req.method === "POST") {
+      const areaKey = text(body.areaKey, 150);
+      if (!/^[A-Za-z0-9_-]+$/.test(areaKey) || !Array.isArray(body.vertices)) {
+        return json(req, { error: "A delivery area and boundary points are required" }, 400);
+      }
+      const response = await rest("rpc/cc_save_delivery_boundary_v1", {
+        method: "POST",
+        body: JSON.stringify({
+          p_area_key: areaKey, p_vertices: body.vertices,
+          p_expected_updated_at: text(body.updatedAt, 80) || null,
+          p_actor: session.user.id,
+        }),
+      });
+      const boundary = await response.json();
+      if (!response.ok) return json(req, { error: boundary?.message || "Could not save boundary" }, 409);
+      await audit(session, "save", "delivery_boundary", areaKey, null, { points: boundary.vertices.length });
+      return json(req, boundary);
+    }
 
     if (action === "site-config" && req.method === "GET") {
       const row = (await readRows(
@@ -493,13 +523,31 @@ Deno.serve(async (req) => {
       return json(req, { homeCard: saved });
     }
 
+    if (action === "delivery-minimum") {
+      const defaultMinOrder = Number(body.defaultMinOrder);
+      if (body.defaultMinOrder == null || body.defaultMinOrder === "" || !Number.isFinite(defaultMinOrder) || defaultMinOrder < 0) {
+        return json(req, { error: "A valid delivery minimum is required" }, 400);
+      }
+      const filter = `code=eq.${CHANNEL}`;
+      const [before] = await readRows(`cc_sales_channels?select=*&${filter}&limit=1`);
+      const expected = text(body.updatedAt, 80);
+      const [saved] = await patchRows("cc_sales_channels",
+        expected ? `${filter}&updated_at=eq.${encodeURIComponent(expected)}` : filter,
+        { default_min_order: defaultMinOrder });
+      if (!saved) return json(req, { error: "Online settings changed. Reload them before saving." }, 409);
+      await audit(session,"update","delivery_minimum",CHANNEL,before,saved);
+      return json(req,{ settings: saved });
+    }
+
     if (action === "settings") {
       const before = (await readRows(`cc_sales_channels?select=*&code=eq.${CHANNEL}&limit=1`))[0] || null;
       const rows = await patchRows("cc_sales_channels", `code=eq.${CHANNEL}`, {
         name_en: text(body.nameEn || before?.name_en || "Customer Web", 120),
         name_ar: text(body.nameAr || before?.name_ar || "", 120) || null,
         active: bool(body.active, before?.active !== false),
-        default_min_order: Math.max(0, number(body.defaultMinOrder, before?.default_min_order || 0)),
+        ...(body.defaultMinOrder === undefined ? {} : {
+          default_min_order: Math.max(0, number(body.defaultMinOrder, before?.default_min_order || 0)),
+        }),
         allow_scheduled_orders: bool(body.allowScheduledOrders, before?.allow_scheduled_orders !== false),
         inherit_physical_item_availability: bool(body.inheritPhysicalAvailability, before?.inherit_physical_item_availability !== false),
       });
@@ -710,6 +758,33 @@ Deno.serve(async (req) => {
     if (action === "area") {
       const id = optionalUuid(body.id) || crypto.randomUUID();
       const before = (await readRows(`cc_channel_delivery_areas?select=*&channel_code=eq.${CHANNEL}&id=eq.${id}&limit=1`))[0] || null;
+      const sourceRouteId = before?.source_route_id || (!before ? optionalUuid(body.sourceRouteId) : null);
+      if (sourceRouteId) {
+        const [route] = await readRows(`cc_area_routes_core?select=id,area,city,primary_branch_id,delivery_fee,base_eta_minutes,backup_mode,active&id=eq.${encodeURIComponent(sourceRouteId)}&limit=1`);
+        if (!route || (!before && !route.active)) return json(req, { error: "Shared delivery area was not found" }, 404);
+        const nameEn = text(body.nameEn || before?.name_en || route.area, 160);
+        const nameAr = text(body.nameAr || before?.name_ar || route.area, 160);
+        if (!nameEn || !hasArabicText(nameAr)) return json(req, { error: "English and Arabic display names are required" }, 400);
+        const online = {
+          name_en: nameEn, name_ar: nameAr, provider_id: optionalUuid(body.providerId),
+          minimum_order: Math.max(0, number(body.minimumOrder, 0)), active: bool(body.active, true),
+        };
+        const filter = `channel_code=eq.${CHANNEL}&id=eq.${id}`;
+        if (before) {
+          const expected = text(body.updatedAt, 80);
+          const saved = await patchRows("cc_channel_delivery_areas", expected ? `${filter}&updated_at=eq.${encodeURIComponent(expected)}` : filter, online);
+          if (!saved.length) return json(req, { error: "Online settings changed. Reload the area before saving." }, 409);
+        } else {
+          await writeRow("cc_channel_delivery_areas", {
+            ...online, channel_code: CHANNEL, id, source_route_id: sourceRouteId, area: route.area,
+            normalized_area: route.area, city: route.city, primary_branch_id: route.primary_branch_id,
+            delivery_fee: route.delivery_fee, base_eta_minutes: route.base_eta_minutes, backup_mode: route.backup_mode,
+          }, "channel_code,id");
+        }
+        const [saved] = await readRows(`cc_effective_channel_delivery_areas?select=*&${filter}&limit=1`);
+        await audit(session, before ? "update" : "create", "area", id, before, saved);
+        return json(req, { area: saved });
+      }
       const areaName = text(body.area, 160);
       const nameEn = text(body.nameEn || before?.name_en || areaName, 160);
       const nameAr = text(body.nameAr || before?.name_ar, 160);

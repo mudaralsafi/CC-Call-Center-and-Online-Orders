@@ -78,7 +78,7 @@ jobs:
       - name: Seed synthetic identities separately and run real database cases
         run: |
           node tests/reliability-hardening/seed-rebuild.cjs
-          node --test --test-isolation=none tests/reliability-hardening/database.test.cjs tests/reliability-hardening/history-database.test.cjs tests/reliability-hardening/customer-order-edit-database.test.cjs tests/reliability-hardening/shared-item-pricing.test.cjs tests/reliability-hardening/shared-modifier-rules.test.cjs
+          node --test --test-isolation=none tests/reliability-hardening/database.test.cjs tests/reliability-hardening/history-database.test.cjs tests/reliability-hardening/customer-order-edit-database.test.cjs tests/reliability-hardening/shared-item-pricing.test.cjs tests/reliability-hardening/shared-modifier-rules.test.cjs tests/reliability-hardening/shared-delivery-settings.test.cjs
       - name: Preserve per-migration replay evidence
         if: always()
         uses: actions/upload-artifact@v4

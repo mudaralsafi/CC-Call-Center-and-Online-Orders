@@ -447,6 +447,7 @@ async function materializeApprovedRevisions(){
 }
 function rerenderForRemote(keys){
  const s=new Set(keys);
+ if(s.has('cc6_branch_load')||s.has('cc6_area_routes'))window.CCDeliveryBoundary?.refreshBranches();
   if(s.has('cc74_menu')||s.has('cc76_categories')||s.has('cc74_item_mods')||s.has('cc6_layout')){renderCategories();renderPos();renderAdminPos();renderComplaintTypeOptions();renderBranchOverrideReasonOptions();if(state.adminTab==='modifiers')window.CCModifierGroups?.renderAdmin();if(state.adminTab==='settings'){renderComplaintTypeAdmin();renderBranchOverrideReasonAdmin();renderOutcomeReasonAdmin('order-rejections');renderOutcomeReasonAdmin('failed-deliveries');renderOutcomeReasonAdmin('modification-rejections');}if(state.branchTab==='availability')renderAvailability()}
  if(s.has('cc6_orders')){
    window.CCOrderReads?.invalidate();if(state.customer?.phone)updateMetrics(state.customer.phone);
@@ -500,8 +501,17 @@ async function liveWriteKey(key,value){
  if(!liveToken||!LIVE_KEYS.has(key)||liveApplying)return true;
  const expected=liveVersions[key]||null;
  const{r,body}=await coreFetch('state',{method:'PUT',body:JSON.stringify({key,value,expectedUpdatedAt:expected})});
- if(r.ok){if(!body?.updatedAt){reportLiveSaveFailure(key,{error:'Server did not return updatedAt.'});return false}liveVersions[key]=body.updatedAt;return true}
+ if(r.ok){if(!body?.updatedAt){reportLiveSaveFailure(key,{error:'Server did not return updatedAt.'});return false}
+   if(key==='cc6_area_routes')applyRemoteKey(key,value,body.updatedAt);else liveVersions[key]=body.updatedAt;
+   return true;
+ }
  if(r.status===409&&body.current){
+   if(key==='cc6_area_routes'){
+     applyRemoteKey(key,body.current.value,body.current.updated_at);
+     rerenderForRemote([key]);
+     alert(dashboardText('تغيّرت إعدادات التوصيل. راجع أحدث الإعدادات قبل الحفظ مرة أخرى.','Delivery settings changed. Review the updated settings before saving again.'));
+     return false;
+   }
    const merged=mergeConflict(key,value,body.current.value);
    if(!writeIntentPreserved(key,value,merged)){applyRemoteKey(key,body.current.value,body.current.updated_at);reportLiveSaveFailure(key,{error:'The order changed and the requested revision could not be merged safely.'});return false}
    applyRemoteKey(key,merged,body.current.updated_at);
@@ -513,7 +523,8 @@ async function liveWriteKey(key,value){
 }
 function save(k,v){
  const snapshot=JSON.parse(JSON.stringify(v));
- if(k==='cc6_orders')cacheOrderProjection(snapshot);else localStorage.setItem(k,JSON.stringify(snapshot));
+ if(k==='cc6_orders')cacheOrderProjection(snapshot);
+ else if(k!=='cc6_area_routes'||!liveToken||liveApplying)localStorage.setItem(k,JSON.stringify(snapshot));
  if(liveToken&&LIVE_KEYS.has(k)&&!liveApplying){
    const queued=(liveQueues[k]||Promise.resolve(true)).then(()=>liveWriteKey(k,snapshot)).catch(e=>{reportLiveSaveFailure(k,{error:e?.message||String(e)});return false});
    liveQueues[k]=queued;
@@ -707,10 +718,12 @@ function setSettingsTab(tab){
 function activateAdminTab(tab,customerChannelTab=''){
  const allowed=adminTabsForRole();
  if(!allowed.length)return;
+ const deliveryView=['delivery','branches','providers'].includes(customerChannelTab)?customerChannelTab:'shared';
+ if(tab==='customer'&&deliveryView!=='shared')tab='areas';
  if(!allowed.includes(tab))tab=allowed[0];
  state.adminTab=tab;
  if(tab!=='areas')closeAreaDrawer();
- if(tab==='customer'&&customerChannelTab)window.CCCustomerChannelAdmin?.setTab(customerChannelTab);
+ if(tab==='customer')window.CCCustomerChannelAdmin?.setTab(customerChannelTab||'overview');
  const selectedCustomerTab=window.CCCustomerChannelAdmin?.getTab?.()||'overview';
  document.querySelectorAll('.admin-tabs button').forEach(button=>{
   const selected=button.dataset.atab===tab&&(tab!=='customer'||button.dataset.customerChannelTab===selectedCustomerTab);
@@ -726,11 +739,27 @@ function activateAdminTab(tab,customerChannelTab=''){
  if(tab==='branch')renderBranchManagement();
  if(tab==='pos')renderAdminPos();
  if(tab==='customer')window.CCCustomerChannelAdmin?.render();
- if(tab==='areas')renderAreaManagement();
+ if(tab==='areas'){renderAreaManagement();setDeliverySettingsView(deliveryView);}
  if(tab==='modifiers')window.CCModifierGroups?.renderAdmin();
  if(tab==='audit')renderAudit();
  if(tab==='settings')setSettingsTab(state.adminSettingsTab||'complaints');
  if(tab==='users')loadUsers();
+}
+function setDeliverySettingsView(view){
+ const shared=view==='shared';
+ $('deliverySharedPanel')?.classList.toggle('hidden',!shared);
+ $('deliverySharedActions')?.classList.toggle('hidden',!shared);
+ $('deliveryChannelHost')?.classList.toggle('hidden',shared);
+ document.querySelectorAll('[data-delivery-view]').forEach(button=>{
+  const selected=button.dataset.deliveryView===view;
+  button.classList.toggle('active',selected);
+  button.setAttribute('aria-pressed',String(selected));
+ });
+ if(!shared){
+  closeAreaDrawer();
+  window.CCCustomerChannelAdmin?.setTab(view);
+  window.CCCustomerChannelAdmin?.render();
+ }
 }
 function setAdminSidebarCollapsed(collapsed){
  const app=$('adminApp'),drawer=$('adminSidebarDrawer'),toggle=$('adminSidebarToggle'),launcher=$('adminSidebarLauncher'),backdrop=$('adminSidebarBackdrop'),nav=$('adminNavigation');
@@ -2335,10 +2364,15 @@ function renderBackupBranchConfig(route=null){if(!$('backupBranchConfig'))return
 function collectBackups(){return [...$('backupBranchConfig').querySelectorAll('[data-backup-branch]:checked')].map(ch=>({branch:ch.dataset.backupBranch,rank:Math.max(1,+$('backupBranchConfig').querySelector(`[data-backup-rank-for="${CSS.escape(ch.dataset.backupBranch)}"]`).value||1)}))}
 function openAreaDrawer(){const d=$('areaEditorDrawer');if(!d)return;d.classList.remove('hidden');d.setAttribute('aria-hidden','false');document.body.classList.add('admin-drawer-open');setTimeout(()=>$('zoneName')?.focus(),40)}
 function closeAreaDrawer(){const d=$('areaEditorDrawer');if(!d)return;d.classList.add('hidden');d.setAttribute('aria-hidden','true');document.body.classList.remove('admin-drawer-open')}
-function clearAreaRouteForm(){state.editingAreaRouteId=null;$('zoneName').value='';$('zoneFee').value='2000';$('zoneEta').value='45';$('zoneBackupMode').value='auto';$('saveAreaRoute').textContent='Save Area Routing';$('cancelAreaEdit').classList.add('hidden');$('areaRouteMsg').textContent='';renderBackupBranchConfig()}
-function saveAreaRoute(){const area=$('zoneName').value.trim(),branch=$('zoneBranch').value;if(!area)return alert('Enter an area name.');const all=zones(),key=normArea(area),dup=all.find(x=>normArea(x.area)===key&&x.id!==state.editingAreaRouteId);if(dup)return alert('This area already has a routing rule. Edit the existing one instead.');const route={id:state.editingAreaRouteId||'ar'+Date.now(),area,name:area,branch,fee:Math.max(0,+$('zoneFee').value||0),eta:Math.max(5,+$('zoneEta').value||45),backupMode:$('zoneBackupMode').value||'auto',backups:collectBackups()};const idx=all.findIndex(x=>x.id===route.id);if(idx>=0)all[idx]=route;else all.push(route);save('cc6_area_routes',all);audit(idx>=0?'Area routing updated':'Area routing created',`${area} → ${branch}`);$('areaRouteMsg').textContent=`Saved routing for ${area}.`;state.editingAreaRouteId=null;renderAreaRoutes();renderAreaOptions();clearAreaRouteForm();closeAreaDrawer();syncAreaAssignmentsToBranchLoad().catch(e=>console.warn(e))}
-function editAreaRoute(id){const z=zones().find(x=>x.id===id);if(!z)return;state.editingAreaRouteId=id;$('zoneName').value=z.area||z.name||'';$('zoneBranch').value=z.branch;$('zoneFee').value=z.fee||0;$('zoneEta').value=z.eta||45;$('zoneBackupMode').value=z.backupMode||'auto';$('saveAreaRoute').textContent='Update Area Routing';$('cancelAreaEdit').classList.remove('hidden');renderBackupBranchConfig(z);openAreaDrawer()}
-function deleteAreaRoute(id){const z=zones().find(x=>x.id===id);if(!z||!confirm(`Delete routing for ${z.area}?`))return;save('cc6_area_routes',zones().filter(x=>x.id!==id));audit('Area routing deleted',z.area);renderAreaRoutes();renderAreaOptions();syncAreaAssignmentsToBranchLoad().catch(e=>console.warn(e))}
+function clearAreaRouteForm(){state.editingAreaRouteId=null;$('openDeliveryBoundary')?.classList.add('hidden');$('zoneName').value='';$('zoneFee').value='2000';$('zoneEta').value='45';$('zoneBackupMode').value='auto';$('saveAreaRoute').textContent='Save Area Routing';$('cancelAreaEdit').classList.add('hidden');$('areaRouteMsg').textContent='';renderBackupBranchConfig()}
+async function saveAreaRoute(){const area=$('zoneName').value.trim(),branch=$('zoneBranch').value;if(!area)return alert('Enter an area name.');const previous=zones(),all=previous.slice(),key=normArea(area),dup=all.find(x=>normArea(x.area)===key&&x.id!==state.editingAreaRouteId);if(dup)return alert('This area already has a routing rule. Edit the existing one instead.');const route={id:state.editingAreaRouteId||'ar'+Date.now(),area,name:area,branch,fee:Math.max(0,+$('zoneFee').value||0),eta:Math.max(5,+$('zoneEta').value||45),backupMode:$('zoneBackupMode').value||'auto',backups:collectBackups()};const idx=all.findIndex(x=>x.id===route.id);if(idx>=0)all[idx]=route;else all.push(route);const button=$('saveAreaRoute');if(button.disabled)return;button.disabled=true;try{
+ if(!await save('cc6_area_routes',all)){return;}
+ audit(idx>=0?'Area routing updated':'Area routing created',`${area} → ${branch}`);$('areaRouteMsg').textContent=`Saved routing for ${area}.`;state.editingAreaRouteId=null;renderAreaRoutes();renderAreaOptions();clearAreaRouteForm();closeAreaDrawer();await refreshSavedDeliveryRoutes();
+ }finally{button.disabled=false}}
+function editAreaRoute(id){const z=zones().find(x=>x.id===id);if(!z)return;state.editingAreaRouteId=id;$('openDeliveryBoundary')?.classList.remove('hidden');$('zoneName').value=z.area||z.name||'';$('zoneBranch').value=z.branch;$('zoneFee').value=z.fee||0;$('zoneEta').value=z.eta||45;$('zoneBackupMode').value=z.backupMode||'auto';$('saveAreaRoute').textContent='Update Area Routing';$('cancelAreaEdit').classList.remove('hidden');renderBackupBranchConfig(z);openAreaDrawer()}
+async function deleteAreaRoute(id){const previous=zones(),area=previous.find(x=>x.id===id);if(!area||!confirm(dashboardText('إيقاف الطلبات الجديدة لهذه المنطقة في القناتين؟','Stop new orders in this area for both channels?')))return;
+ if(!await save('cc6_area_routes',previous.filter(x=>x.id!==id))){return;}
+ audit('Area routing deleted',area.area);renderAreaRoutes();renderAreaOptions();await refreshSavedDeliveryRoutes();}
 function refreshAreaManagementBranchFilter(){const el=$('areaManagementBranchFilter');if(!el)return;const prev=el.value;el.innerHTML='<option value="">All Branches</option>'+BRANCHES.map(b=>`<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');el.value=BRANCHES.includes(prev)?prev:''}
 function branchAreaAssignments(branch){
  return zones().filter(z=>z.branch===branch||(Array.isArray(z.backups)&&z.backups.some(x=>(typeof x==='string'?x:x.branch)===branch))).map(z=>{
@@ -2346,15 +2380,9 @@ function branchAreaAssignments(branch){
   return{key:areaRouteKey(z),id:z.id||areaRouteKey(z),area:z.area||z.name||'',primaryBranch:z.branch||'',role:z.branch===branch?'primary':'backup',backupRank:z.branch===branch?null:Math.max(1,Number(backup?.rank||1)),fee:Math.max(0,Number(z.fee||0)),eta:Math.max(0,Number(z.eta||45))};
  });
 }
-async function syncAreaAssignmentsToBranchLoad(){
- if(currentRole()!=='Admin')return false;
- const all=store('cc6_branch_load',{});let changed=false;
- BRANCHES.forEach(branch=>{
-  const cur=all[branch]||{manualBusy:false,autoBusy:true,maxActive:8,delayMinutes:0},next=branchAreaAssignments(branch);
-  if(JSON.stringify(cur.areaAssignments||[])!==JSON.stringify(next)){cur.areaAssignments=next;all[branch]=cur;changed=true}
- });
- if(changed)await save('cc6_branch_load',all);
- return changed;
+async function refreshSavedDeliveryRoutes(){
+ window.CCCustomerChannelAdmin?.invalidateCatalog?.();
+ return livePoll();
 }
 function renderAreaManagement(){if(currentRole()!=='Admin'||!$('adminAreas'))return;refreshBranchSelectors();refreshAreaManagementBranchFilter();renderAreaOptions();renderAreaRoutes()}
 function renderAreaRoutes(){if(!$('zoneList'))return;const q=String($('areaManagementSearch')?.value||'').trim().toLowerCase(),branchFilter=$('areaManagementBranchFilter')?.value||'',all=zones().slice().sort((a,b)=>String(a.area).localeCompare(String(b.area)));const list=all.filter(z=>{const backups=(z.backups||[]).map(x=>typeof x==='string'?x:x.branch);const branchMatch=!branchFilter||z.branch===branchFilter||backups.includes(branchFilter);const text=[z.area,z.name,z.branch,...backups].filter(Boolean).join(' ').toLowerCase();return branchMatch&&(!q||text.includes(q))});if($('areaManagementCount'))$('areaManagementCount').textContent=`${list.length} of ${all.length}`;$('zoneList').innerHTML=list.length?list.map(z=>{const backups=(z.backups||[]).map(x=>typeof x==='string'?x:x.branch).filter(Boolean);return `<div class="cc-table-row"><span class="cc-cell-primary"><b>${escapeHtml(z.area||z.name||'')}</b></span><span><span class="cc-badge brand">${escapeHtml(z.branch||'—')}</span></span><span>${backups.length?backups.slice(0,2).map(x=>`<span class="cc-badge neutral">${escapeHtml(x)}</span>`).join(' ')+(backups.length>2?` <small>+${backups.length-2}</small>`:''):'—'}</span><span class="cc-ltr">${money(z.fee)}</span><span class="cc-ltr">${Number(z.eta)||0} min</span><span><span class="cc-badge neutral">${(z.backupMode||'auto')==='manual'?'Manual':'Automatic'}</span></span><span class="cc-row-actions"><button class="cc-btn cc-btn-quiet" data-area-edit="${z.id}">Edit</button><button class="cc-btn cc-btn-danger-quiet" data-area-delete="${z.id}">Delete</button></span></div>`}).join(''):`<div class="cc-empty-state"><b>${all.length?'No areas match your filters.':'No delivery areas yet.'}</b><span>${all.length?'Reset the filters or search for another area.':'Use “New Area” to create the first route.'}</span></div>`;$('zoneList').querySelectorAll('[data-area-edit]').forEach(b=>b.onclick=()=>editAreaRoute(b.dataset.areaEdit));$('zoneList').querySelectorAll('[data-area-delete]').forEach(b=>b.onclick=()=>deleteAreaRoute(b.dataset.areaDelete));renderBackupBranchConfig(state.editingAreaRouteId?zones().find(x=>x.id===state.editingAreaRouteId):null)}
@@ -2860,6 +2888,7 @@ document.querySelectorAll('[data-bmstep]').forEach(b=>b.onclick=()=>{if(b.classL
 if($('branchMgmtSelect'))$('branchMgmtSelect').onchange=()=>renderBranchManagement();
 if($('manageBranchesBtn'))$('manageBranchesBtn').onclick=openBranchManager;if($('closeBranchManager'))$('closeBranchManager').onclick=closeBranchManager;if($('doneBranchManager'))$('doneBranchManager').onclick=closeBranchManager;if($('addBranchBtn'))$('addBranchBtn').onclick=addBranch;if($('newBranchName'))$('newBranchName').addEventListener('keydown',e=>{if(e.key==='Enter')addBranch()});
 if($('userRole'))$('userRole').onchange=updateUserBranchVisibility;if($('saveUserBtn'))$('saveUserBtn').onclick=saveUserAccount;if($('cancelUserEditBtn'))$('cancelUserEditBtn').onclick=closeUserEditor;if($('closeUserEditor'))$('closeUserEditor').onclick=closeUserEditor;if($('addUserBtn'))$('addUserBtn').onclick=openNewUserEditor;if($('refreshUsersBtn'))$('refreshUsersBtn').onclick=loadUsers;if($('userSearch'))$('userSearch').oninput=renderUsers;if($('userStatusFilter'))$('userStatusFilter').onchange=renderUsers;if($('addBranchOverrideReason'))$('addBranchOverrideReason').onclick=addBranchOverrideReason;if($('newBranchOverrideReason'))$('newBranchOverrideReason').addEventListener('keydown',e=>{if(e.key==='Enter')addBranchOverrideReason()});if($('addOrderRejectionReason'))$('addOrderRejectionReason').onclick=()=>addOutcomeReason('order-rejections');if($('newOrderRejectionReason'))$('newOrderRejectionReason').addEventListener('keydown',e=>{if(e.key==='Enter')addOutcomeReason('order-rejections')});if($('addModificationRejectionReason'))$('addModificationRejectionReason').onclick=()=>addOutcomeReason('modification-rejections');if($('newModificationRejectionReason'))$('newModificationRejectionReason').addEventListener('keydown',e=>{if(e.key==='Enter')addOutcomeReason('modification-rejections')});if($('addFailedDeliveryReason'))$('addFailedDeliveryReason').onclick=()=>addOutcomeReason('failed-deliveries');if($('newFailedDeliveryReason'))$('newFailedDeliveryReason').addEventListener('keydown',e=>{if(e.key==='Enter')addOutcomeReason('failed-deliveries')});resetUserEditor();
+document.querySelectorAll('[data-delivery-view]').forEach(button=>button.onclick=()=>setDeliverySettingsView(button.dataset.deliveryView));
 if($('areaManagementSearch'))$('areaManagementSearch').oninput=renderAreaRoutes;if($('areaManagementBranchFilter'))$('areaManagementBranchFilter').onchange=renderAreaRoutes;if($('newAreaBtn'))$('newAreaBtn').onclick=()=>{clearAreaRouteForm();openAreaDrawer()};$('zoneBranch').onchange=()=>renderBackupBranchConfig(state.editingAreaRouteId?zones().find(x=>x.id===state.editingAreaRouteId):null);if($('zoneBackupMode'))$('zoneBackupMode').onchange=()=>renderBackupBranchConfig(state.editingAreaRouteId?zones().find(x=>x.id===state.editingAreaRouteId):null);$('saveAreaRoute').onclick=saveAreaRoute;$('cancelAreaEdit').onclick=()=>{clearAreaRouteForm();closeAreaDrawer()};if($('closeAreaDrawer'))$('closeAreaDrawer').onclick=()=>{clearAreaRouteForm();closeAreaDrawer()};if($('areaDrawerBackdrop'))$('areaDrawerBackdrop').onclick=()=>{clearAreaRouteForm();closeAreaDrawer()};if($('auditSearch'))$('auditSearch').oninput=renderAudit;if($('auditBranchFilter'))$('auditBranchFilter').onchange=renderAudit;if($('auditUserFilter'))$('auditUserFilter').onchange=renderAudit;if($('auditDateFrom'))$('auditDateFrom').onchange=renderAudit;if($('auditDateTo'))$('auditDateTo').onchange=renderAudit;$('hoursBranch').onchange=renderHours;$('saveHours').onclick=saveWeeklyHours;
 function rerenderForLanguageChange(){
  renderSessionChip();renderLiveChip();

@@ -1,0 +1,190 @@
+(() => {
+  'use strict';
+
+  const dialog = document.getElementById('deliveryBoundaryDialog');
+  if (!dialog) return;
+  const el = suffix => document.getElementById('deliveryBoundary' + suffix);
+  const text = (en, ar) => (window.CCI18N?.language || document.documentElement.lang) === 'ar' ? ar : en;
+  const controls = [el('Undo'), el('Clear'), el('Test'), document.getElementById('saveDeliveryBoundary')];
+  const tileUrl = window.CC_DELIVERY_MAP_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  let leaflet;
+  let editor;
+
+  function loadLeaflet() {
+    if (window.L) return Promise.resolve(window.L);
+    if (!leaflet) leaflet = new Promise((resolve, reject) => {
+      const css = document.createElement('link');
+      css.rel = 'stylesheet';
+      css.href = 'vendor/leaflet-1.9.4/leaflet.css';
+      const script = document.createElement('script');
+      script.src = 'vendor/leaflet-1.9.4/leaflet.js';
+      script.onload = () => resolve(window.L);
+      script.onerror = () => {
+        script.remove();
+        css.remove();
+        leaflet = null;
+        reject(new Error(text('Could not load the map.', 'تعذر تحميل الخريطة.')));
+      };
+      document.head.append(css, script);
+    });
+    return leaflet;
+  }
+
+  function contains(vertices, [x, y]) {
+    let inside = false;
+    for (let i = 0, j = vertices.length - 1; i < vertices.length; j = i++) {
+      const [ax, ay] = vertices[i], [bx, by] = vertices[j];
+      const cross = (x - ax) * (by - ay) - (y - ay) * (bx - ax);
+      const onEdge = Math.abs(cross) < 1e-12 && x >= Math.min(ax, bx) && x <= Math.max(ax, bx)
+        && y >= Math.min(ay, by) && y <= Math.max(ay, by);
+      if (onEdge) return true;
+      if ((ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) inside = !inside;
+    }
+    return inside;
+  }
+
+  const latLng = ([lon, lat]) => [lat, lon];
+  const vertex = ({ lat, lng }) => [Number(lng.toFixed(6)), Number(lat.toFixed(6))];
+  function status(message) { el('Status').textContent = message; }
+
+  function renderBranches(area) {
+    const branches = [area.branch, ...(area.backups || []).map(backup => typeof backup === 'string' ? backup : backup.branch)];
+    el('Branches').replaceChildren(...[...new Set(branches.filter(Boolean))].map((branch, index) => {
+      const closed = Boolean(branchAreaOverride(area, branch).closed);
+      const badge = document.createElement('span');
+      badge.dataset.closed = String(closed);
+      const role = index ? text('Backup', 'احتياطي') : text('Primary', 'أساسي');
+      const state = closed ? text('Area closed', 'المنطقة مغلقة') : text('Area open', 'المنطقة مفتوحة');
+      badge.textContent = [branch, role, state].join(' · ');
+      return badge;
+    }));
+  }
+
+  function renderShape(current) {
+    const { L, vertices, layer, testing, probe, saving } = current;
+    layer.clearLayers();
+    const path = vertices.map(latLng);
+    if (path.length >= 3) L.polygon(path, { color: '#a51d2d', fillOpacity: 0.16, interactive: false }).addTo(layer);
+    else if (path.length === 2) L.polyline(path, { color: '#a51d2d', interactive: false }).addTo(layer);
+    for (const [index, point] of path.entries()) {
+      L.marker(point, {
+        draggable: !testing && !saving,
+        title: text('Boundary point ', 'نقطة الحدود ') + (index + 1),
+        icon: L.divIcon({ className: 'delivery-boundary-vertex', iconSize: [16, 16] }),
+      }).on('dragend', event => {
+        vertices[index] = vertex(event.target.getLatLng());
+        renderShape(current);
+      }).addTo(layer);
+    }
+    if (probe) {
+      L.circleMarker(latLng(probe), { radius: 7, color: contains(vertices, probe) ? '#087643' : '#b42232', interactive: false }).addTo(layer);
+    }
+    el('Undo').disabled = saving || testing || !vertices.length;
+    el('Clear').disabled = saving || !vertices.length;
+    el('Test').disabled = saving || vertices.length < 3;
+    el('Test').setAttribute('aria-pressed', String(testing));
+    current.map.getContainer().classList.toggle('is-testing', testing);
+    controls[3].disabled = saving || JSON.stringify(vertices) === current.saved || (vertices.length > 0 && vertices.length < 3);
+    renderBranches(current.area);
+  }
+
+  async function open(area) {
+    if (!area || dialog.open) return;
+    const current = { area, saving: false, testing: false, probe: null };
+    editor = current;
+    el('Title').textContent = area.area;
+    el('Hint').textContent = text('Tap the map to draw. Drag points to adjust the boundary. This draft will not change order routing.',
+      'اضغط على الخريطة للرسم واسحب النقاط لتعديل الحدود. هذه المسودة لا تغيّر توجيه الطلبات.');
+    controls.forEach(button => { button.disabled = true; });
+    el('Test').setAttribute('aria-pressed', 'false');
+    renderBranches(area);
+    status(text('Loading boundary…', 'جارٍ تحميل الحدود…'));
+    dialog.showModal();
+    try {
+      const [L, saved] = await Promise.all([loadLeaflet(), window.CCCustomerChannelAdmin.loadDeliveryBoundary(area.id)]);
+      if (editor !== current || !dialog.open) return;
+      const map = L.map(el('Map'), { maxZoom: 19, zoomAnimation: false, fadeAnimation: false })
+        .setView([33.3128, 44.3615], 12);
+      L.tileLayer(tileUrl, {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        maxZoom: 19,
+      }).addTo(map);
+      const vertices = Array.isArray(saved.vertices) ? saved.vertices : [];
+      Object.assign(current, { L, map, vertices, updatedAt: saved.updatedAt, saved: JSON.stringify(vertices), layer: L.layerGroup().addTo(map) });
+      if (vertices.length) map.fitBounds(vertices.map(latLng), { maxZoom: 17, padding: [30, 30], animate: false });
+      map.on('click', event => {
+        if (current.saving) return;
+        const point = vertex(event.latlng);
+        if (current.testing) {
+          current.probe = point;
+          status(contains(vertices, point)
+            ? text('Inside this boundary.', 'داخل حدود هذه المنطقة.')
+            : text('Outside this boundary.', 'خارج حدود هذه المنطقة.'));
+        } else if (vertices.length < 128) {
+          vertices.push(point);
+          status('');
+        } else {
+          status(text('The boundary can have up to 128 points.', 'يمكن إضافة 128 نقطة كحد أقصى.'));
+        }
+        renderShape(current);
+      });
+      map.invalidateSize({ pan: false });
+      renderShape(current);
+      status('');
+    } catch (error) { if (editor === current) status(error.message); }
+  }
+
+  function requestClose() {
+    if (editor?.saving) return;
+    const dirty = editor?.vertices && JSON.stringify(editor.vertices) !== editor.saved;
+    if (!dirty || confirm(text('Discard changes to this boundary draft?', 'هل تريد تجاهل تغييرات مسودة الحدود؟'))) dialog.close();
+  }
+
+  el('Undo').onclick = () => { editor.vertices.pop(); renderShape(editor); };
+  el('Clear').onclick = () => {
+    editor.vertices.length = 0;
+    editor.probe = null;
+    editor.testing = false;
+    status('');
+    renderShape(editor);
+  };
+  el('Test').onclick = () => {
+    editor.testing = !editor.testing;
+    editor.probe = null;
+    renderShape(editor);
+    status(editor.testing ? text('Tap a location to test the boundary.', 'اضغط على موقع للتحقق من الحدود.') : '');
+  };
+  controls[3].onclick = async () => {
+    const current = editor;
+    current.saving = true;
+    renderShape(current);
+    status(text('Saving…', 'جارٍ الحفظ…'));
+    try {
+      const result = await window.CCCustomerChannelAdmin.saveDeliveryBoundary({
+        areaKey: current.area.id, vertices: current.vertices, updatedAt: current.updatedAt,
+      });
+      current.saved = JSON.stringify(result.vertices);
+      current.updatedAt = result.updatedAt;
+      status(text('Boundary draft saved.', 'تم حفظ مسودة الحدود.'));
+    } catch (error) {
+      status(error.message);
+    } finally {
+      current.saving = false;
+      renderShape(current);
+    }
+  };
+  document.getElementById('openDeliveryBoundary').onclick = () => open(zones().find(area => area.id === state.editingAreaRouteId));
+  document.getElementById('closeDeliveryBoundary').onclick = requestClose;
+  dialog.addEventListener('cancel', event => { event.preventDefault(); requestClose(); });
+  dialog.addEventListener('close', () => { editor?.map?.stop().remove(); editor = null; });
+  window.CCDeliveryBoundary = {
+    refreshBranches() {
+      if (!editor || !dialog.open) return;
+      const area = zones().find(zone => zone.id === editor.area.id);
+      if (area) {
+        editor.area = area;
+        renderBranches(area);
+      }
+    },
+  };
+})();

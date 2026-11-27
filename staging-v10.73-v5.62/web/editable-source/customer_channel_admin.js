@@ -6,7 +6,9 @@
   let pendingLoad=null;
   let lastLoadedAt=0;
   let pricingEditor=null;
-  const root=()=>document.getElementById('customerChannelAdminRoot');
+  const deliveryTabs=new Set(['delivery','branches','providers']);
+  const root=()=>document.getElementById(deliveryTabs.has(state.tab)?'deliveryChannelHost':'customerChannelAdminRoot');
+  const rootVisible=()=>{const el=root();return el&&!el.closest('.hidden')};
   const language=()=>window.CCI18N?.language||(localStorage.getItem('cc_ui_language')==='en'?'en':'ar');
   const isArabic=()=>language()==='ar';
   const L=(en,ar)=>isArabic()?ar:en;
@@ -161,7 +163,6 @@
       <div class="cc-channel-form two-col">
         <label><span>English Name</span><input id="ccChannelNameEn" value="${esc(s.name_en||'Customer Web')}"></label>
         <label><span>Arabic Name</span><input id="ccChannelNameAr" value="${esc(s.name_ar||'')}"></label>
-        <label><span>Default Minimum Order</span><input id="ccChannelMinOrder" type="number" min="0" step="250" value="${Number(s.default_min_order||0)}"></label>
         <label class="cc-channel-check"><input id="ccChannelActive" type="checkbox" ${checked(s.active)}><span>Channel accepting customer orders</span></label>
         <label class="cc-channel-check"><input id="ccChannelSchedule" type="checkbox" ${checked(s.allow_scheduled_orders)}><span>Allow scheduled delivery</span></label>
         <label class="cc-channel-check"><input id="ccChannelPhysicalAvail" type="checkbox" ${checked(s.inherit_physical_item_availability)}><span>Also respect physical branch sold-out status</span></label>
@@ -197,10 +198,36 @@
     <div class="cc-channel-table cc-channel-option-table"><div class="cc-channel-table-head"><span>Option</span><span>Arabic</span><span>Extra Price</span><span>Status</span><span></span></div>${options.map(option=>`<div class="cc-channel-table-row" data-cc-option-row="${esc(option.id)}"><input data-field="nameEn" value="${esc(option.name_en)}"><input data-field="nameAr" value="${esc(option.name_ar||'')}" placeholder="Arabic"><input data-field="priceDelta" type="number" step="250" value="${Number(option.price_delta||0)}"><label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(option.is_active)}><span>${option.is_active?'Active':'Hidden'}</span></label><button class="cc-btn cc-btn-quiet" data-cc-save-option="${esc(option.id)}">Save</button></div>`).join('')||'<div class="cc-channel-empty">No options in this group.</div>'}</div>`}`:'<div class="cc-channel-empty">No modifier groups configured.</div>'}
   </section>`}
 
-  function delivery(){return `<section class="cc-channel-card"><div class="cc-channel-card-head"><div><span class="cc-channel-kicker">CUSTOMER DELIVERY</span><h2>Areas, Fees, Providers & ETA</h2></div><span>${state.data.areas?.length||0} areas</span></div>
-    <div class="cc-channel-inline-create cc-channel-new-area"><input id="ccNewAreaName" placeholder="Routing area key"><input id="ccNewAreaNameEn" placeholder="English display name"><input id="ccNewAreaNameAr" placeholder="Arabic display name"><select id="ccNewAreaBranch">${branchOptions('',false)}</select><select id="ccNewAreaProvider">${providerOptions('',true)}</select><input id="ccNewAreaFee" type="number" min="0" step="250" placeholder="Fee"><input id="ccNewAreaEta" type="number" min="1" value="45" placeholder="ETA"><button class="cc-btn cc-btn-primary" data-cc-add-area>+ Add Area</button></div>
-    <div class="cc-channel-table cc-channel-area-table"><div class="cc-channel-table-head"><span>Routing key</span><span>English</span><span>Arabic</span><span>Primary Branch</span><span>Provider</span><span>Fee</span><span>ETA</span><span>Minimum</span><span>Status</span><span></span></div>${(state.data.areas||[]).map(area=>`<div class="cc-channel-table-row" data-cc-area-row="${esc(area.id)}"><input data-field="area" value="${esc(area.area)}"><input data-field="nameEn" value="${esc(area.name_en||area.area)}"><input data-field="nameAr" value="${esc(area.name_ar||'')}" placeholder="Arabic"><select data-field="primaryBranchId">${branchOptions(area.primary_branch_id,false)}</select><select data-field="providerId">${providerOptions(area.provider_id,true)}</select><input data-field="deliveryFee" type="number" min="0" step="250" value="${Number(area.delivery_fee||0)}"><input data-field="baseEtaMinutes" type="number" min="1" value="${Number(area.base_eta_minutes||45)}"><input data-field="minimumOrder" type="number" min="0" step="250" value="${Number(area.minimum_order||0)}"><label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(area.active)}><span>${area.active?'Active':'Hidden'}</span></label><button class="cc-btn cc-btn-quiet" data-cc-save-area="${esc(area.id)}">Save</button></div>`).join('')}</div>
-  </section>`}
+  function delivery(){
+    const areas=state.data.areas||[];
+    const existing=new Set(areas.map(area=>area.source_route_id));
+    const available=(state.data.sharedDeliveryRoutes||[]).filter(area=>!existing.has(area.id));
+    const inherits=L('From Shared Areas & Map','من المناطق المشتركة والخريطة');
+    return `<section class="cc-channel-card"><div class="cc-channel-card-head"><div><h2>${L('Online Delivery Areas','مناطق التوصيل أونلاين')}</h2><p>${L('Set the online display names, delivery provider, minimum order, and visibility.','حدد أسماء العرض وشركة التوصيل والحد الأدنى وحالة الظهور أونلاين.')}</p></div></div>
+    <div class="cc-channel-toolbar"><label for="ccChannelMinOrder">${L('Default Minimum Order','الحد الأدنى الافتراضي للطلب')}</label>
+      <input id="ccChannelMinOrder" type="number" min="0" step="250" value="${Number(state.data.settings?.default_min_order||0)}">
+      <button class="cc-btn cc-btn-quiet" data-cc-save-delivery-minimum>${L('Save Minimum','حفظ الحد الأدنى')}</button>
+    </div>
+    ${available.length?`<div class="cc-channel-inline-create delivery-new-online-area">
+      <select id="ccNewAreaSource" aria-label="${L('Shared delivery area','منطقة التوصيل المشتركة')}"><option value="">${L('Select a shared area','اختر منطقة مشتركة')}</option>${available.map(area=>`<option value="${esc(area.id)}">${esc(area.area)}</option>`).join('')}</select>
+      <input id="ccNewAreaNameEn" placeholder="${L('English display name','اسم العرض بالإنجليزية')}"><input id="ccNewAreaNameAr" placeholder="${L('Arabic display name','اسم العرض بالعربية')}"><select id="ccNewAreaProvider">${providerOptions('',true)}</select><button class="cc-btn cc-btn-primary" data-cc-add-area>${L('Add to Online Ordering','إضافة للطلبات أونلاين')}</button>
+    </div>`:''}
+    <div class="cc-channel-table cc-channel-area-table"><div class="cc-channel-table-head"><span>Routing key</span><span>English</span><span>Arabic</span><span>Primary Branch</span><span>Provider</span><span>Fee</span><span>ETA</span><span>Minimum</span><span>Status</span><span></span></div>
+    ${areas.map(area=>{
+      const linked=Boolean(area.source_route_id);
+      return `<div class="cc-channel-table-row" data-cc-area-row="${esc(area.id)}">
+        <input data-field="area" value="${esc(area.area)}" ${linked?'readonly':''}><input data-field="nameEn" value="${esc(area.name_en||area.area)}">
+        <input data-field="nameAr" value="${esc(area.name_ar||'')}" placeholder="Arabic">
+        ${linked?`<span title="${inherits}">${esc(branchName(area.primary_branch_id))}</span>`:`<select data-field="primaryBranchId">${branchOptions(area.primary_branch_id,false)}</select>`}
+        <select data-field="providerId">${providerOptions(area.provider_id,true)}</select>
+        <input data-field="deliveryFee" type="number" min="0" step="250" value="${Number(area.delivery_fee||0)}" ${linked?`readonly title="${inherits}"`:''}>
+        <input data-field="baseEtaMinutes" type="number" min="1" value="${Number(area.base_eta_minutes||45)}" ${linked?`readonly title="${inherits}"`:''}>
+        <input data-field="minimumOrder" type="number" min="0" step="250" value="${Number(area.minimum_order||0)}">
+        <label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(area.online_enabled??area.active)}><span>${area.active?L('Visible','ظاهرة'):L('Hidden','مخفية')}</span></label>
+        <button class="cc-btn cc-btn-quiet" data-cc-save-area="${esc(area.id)}">Save</button>
+      </div>`;
+    }).join('')}</div></section>`;
+  }
 
   function branches(){return `<section class="cc-channel-card"><div class="cc-channel-card-head"><div><span class="cc-channel-kicker">CUSTOMER BRANCHES</span><h2>Branch Access & Timing</h2></div><span>Physical operational safety still applies</span></div>
     <div class="cc-channel-table cc-channel-branch-table"><div class="cc-channel-table-head"><span>Branch names</span><span>Provider</span><span>Services</span><span>Pickup ETA</span><span>Extra Delay</span><span>Accepting</span><span></span></div>${(state.data.branches||[]).map(branch=>`<div class="cc-channel-table-row" data-cc-branch-row="${esc(branch.branch_id||branch.id)}"><div><input data-field="nameEn" value="${esc(branch.name_en||branch.legacy_name)}" placeholder="English name"><input data-field="nameAr" value="${esc(branch.name_ar||'')}" placeholder="Arabic name"><label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(branch.active)}><span>Enabled on Customer Web</span></label></div><select data-field="providerId">${providerOptions(branch.provider_id,true)}</select><div><label class="cc-channel-check"><input data-field="deliveryEnabled" type="checkbox" ${checked(branch.delivery_enabled)}><span>Delivery</span></label><label class="cc-channel-check"><input data-field="pickupEnabled" type="checkbox" ${checked(branch.pickup_enabled)}><span>Pickup</span></label></div><input data-field="pickupEtaMinutes" type="number" min="1" value="${Number(branch.pickup_eta_minutes||30)}"><input data-field="extraDelayMinutes" type="number" min="0" value="${Number(branch.extra_delay_minutes||0)}"><label class="cc-channel-check"><input data-field="acceptingOrders" type="checkbox" ${checked(branch.accepting_orders)}><span>Accepting</span></label><button class="cc-btn cc-btn-quiet" data-cc-save-branch="${esc(branch.branch_id||branch.id)}">Save</button></div>`).join('')}</div>
@@ -217,7 +244,7 @@
   function content(){return state.tab==='overview'?overview():state.tab==='menu'?menu():state.tab==='modifiers'?modifiers():state.tab==='delivery'?delivery():state.tab==='branches'?branches():state.tab==='providers'?providers():history()}
 
   function renderPageHeading(){const headings={overview:[L('Settings','الإعدادات'),L('Customer Web channel rules and separation.','قواعد وإعدادات موقع الزبون المستقلة.')],branches:[L('Branches','الفروع'),L('Customer Web branch access, services and timing.','فروع وخدمات وأوقات موقع الزبون.')],delivery:[L('Delivery Areas','مناطق التوصيل'),L('Customer Web areas, fees, providers and delivery times.','مناطق ورسوم وشركات وأوقات توصيل موقع الزبون.')],menu:[L('Menu & Prices','القائمة والأسعار'),L('Customer Web products, categories and prices.','منتجات وتصنيفات وأسعار موقع الزبون.')],modifiers:[L('Modifiers','الإضافات'),L('Customer Web choices, extras and additional prices.','خيارات وإضافات وأسعار موقع الزبون.')],history:[L('History','سجل التغييرات'),L('Customer Web configuration change history.','سجل تغييرات إعدادات موقع الزبون.')],providers:[L('Providers','شركات التوصيل'),L('Customer Web delivery providers and timing buffers.','شركات التوصيل والوقت الإضافي لموقع الزبون.')]};const current=headings[state.tab]||headings.overview;const title=document.getElementById('customerChannelPageTitle'),description=document.getElementById('customerChannelPageDescription');if(title)title.textContent=current[0];if(description)description.textContent=current[1]}
-  function renderShell(){const el=root();if(!el||document.getElementById('adminCustomerChannel')?.classList.contains('hidden'))return;renderPageHeading();document.getElementById('customerChannelRefresh').onclick=()=>load(true);if(state.loading&&!state.data){el.innerHTML='<div class="cc-channel-loading">Loading independent Customer Web configuration…</div>';return}if(state.error&&!state.data){el.innerHTML=`<div class="cc-channel-error"><b>Could not load Customer Web settings</b><span>${esc(state.error)}</span><button class="cc-btn cc-btn-primary" data-cc-retry>Retry</button></div>`;el.querySelector('[data-cc-retry]').onclick=()=>load(true);return}if(!state.data){el.innerHTML='';return}el.innerHTML=`${summary()}<div id="ccChannelMessage" class="cc-channel-message"></div>${content()}`;bind()}
+  function renderShell(){const el=root();if(!rootVisible())return;document.getElementById(deliveryTabs.has(state.tab)?'customerChannelAdminRoot':'deliveryChannelHost')?.replaceChildren();if(!deliveryTabs.has(state.tab)){renderPageHeading();document.getElementById('customerChannelRefresh').onclick=()=>load(true);}if(state.loading&&!state.data){el.innerHTML='<div class="cc-channel-loading">Loading independent Customer Web configuration…</div>';return}if(state.error&&!state.data){el.innerHTML=`<div class="cc-channel-error"><b>Could not load Customer Web settings</b><span>${esc(state.error)}</span><button class="cc-btn cc-btn-primary" data-cc-retry>Retry</button></div>`;el.querySelector('[data-cc-retry]').onclick=()=>load(true);return}if(!state.data){el.innerHTML='';return}el.innerHTML=`${summary()}<div id="ccChannelMessage" class="cc-channel-message"></div>${content()}`;bind()}
   function field(row,name){return row.querySelector(`[data-field="${name}"]`)}
   function value(row,name){const el=field(row,name);return el?.type==='checkbox'?el.checked:el?.value}
   function message(textValue,error=false){const el=document.getElementById('ccChannelMessage');if(!el)return;el.textContent=textValue;el.className='cc-channel-message '+(error?'error':'success');if(textValue)setTimeout(()=>{if(el.textContent===textValue)el.textContent=''},4500)}
@@ -227,16 +254,23 @@
     el.querySelectorAll('[data-cc-edit-pricing]').forEach(button=>button.onclick=()=>openMenuEditor(button.dataset.ccEditPricing));
     const sharedLink=el.querySelector('[data-cc-open-shared-modifiers]');
     if(sharedLink)sharedLink.onclick=()=>activateAdminTab('modifiers');
+    el.querySelector('[data-cc-save-delivery-minimum]')?.addEventListener('click',event=>save('delivery-minimum',{
+      defaultMinOrder:el.querySelector('#ccChannelMinOrder').value,updatedAt:state.data.settings?.updated_at
+    },event.currentTarget));
     const groupSelect=el.querySelector('#ccModifierGroupSelect');if(groupSelect)groupSelect.onchange=()=>{state.modifierGroupId=groupSelect.value;renderShell()};
-    el.querySelector('[data-cc-save-settings]')?.addEventListener('click',event=>save('settings',{nameEn:document.getElementById('ccChannelNameEn').value,nameAr:document.getElementById('ccChannelNameAr').value,defaultMinOrder:document.getElementById('ccChannelMinOrder').value,active:document.getElementById('ccChannelActive').checked,allowScheduledOrders:document.getElementById('ccChannelSchedule').checked,inheritPhysicalAvailability:document.getElementById('ccChannelPhysicalAvail').checked},event.currentTarget));
+    el.querySelector('[data-cc-save-settings]')?.addEventListener('click',event=>save('settings',{nameEn:document.getElementById('ccChannelNameEn').value,nameAr:document.getElementById('ccChannelNameAr').value,active:document.getElementById('ccChannelActive').checked,allowScheduledOrders:document.getElementById('ccChannelSchedule').checked,inheritPhysicalAvailability:document.getElementById('ccChannelPhysicalAvail').checked},event.currentTarget));
     el.querySelector('[data-cc-add-category]')?.addEventListener('click',event=>save('category',{nameEn:document.getElementById('ccNewCategoryEn').value,nameAr:document.getElementById('ccNewCategoryAr').value,active:true},event.currentTarget));
     el.querySelectorAll('[data-cc-save-category]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-category-row]'),category=state.data.categories.find(x=>String(x.id)===button.dataset.ccSaveCategory);save('category',{id:category.id,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),code:category.code,legacyName:category.legacy_name,descriptionEn:category.description_en,descriptionAr:category.description_ar,imageUrl:category.image_url,sortOrder:category.sort_order,active:value(row,'active')},button)});
     el.querySelector('[data-cc-add-item]')?.addEventListener('click',event=>save('item',{sku:document.getElementById('ccNewItemSku').value,nameEn:document.getElementById('ccNewItemName').value,nameAr:document.getElementById('ccNewItemNameAr').value,categoryId:document.getElementById('ccNewItemCategory').value,price:document.getElementById('ccNewItemPrice').value,active:true},event.currentTarget));
     el.querySelectorAll('[data-cc-save-item]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-item-row]'),item=state.data.items.find(x=>String(x.id)===button.dataset.ccSaveItem);save('item',{id:item.id,sku:item.sku,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),categoryId:value(row,'categoryId'),updatedAt:item.updated_at,price:item.base_sku?undefined:value(row,'price'),descriptionEn:item.description_en,descriptionAr:item.description_ar,imageUrl:item.image_url,allowItemNotes:item.allow_item_notes,sortOrder:item.sort_order,active:value(row,'active')},button)});
     el.querySelectorAll('[data-cc-save-group]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-group-row]'),group=state.data.modifierGroups.find(x=>String(x.id)===button.dataset.ccSaveGroup);save('modifier-group',{id:group.id,itemId:group.item_id,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),selectionType:value(row,'selectionType'),required:group.required,minSelect:value(row,'minSelect'),maxSelect:value(row,'maxSelect'),sortOrder:group.sort_order,active:value(row,'active')},button)});
     el.querySelectorAll('[data-cc-save-option]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-option-row]'),option=state.data.modifierOptions.find(x=>String(x.id)===button.dataset.ccSaveOption);save('modifier-option',{id:option.id,groupId:option.group_id,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),priceDelta:value(row,'priceDelta'),sortOrder:option.sort_order,active:value(row,'active')},button)});
-    el.querySelector('[data-cc-add-area]')?.addEventListener('click',event=>save('area',{area:document.getElementById('ccNewAreaName').value,nameEn:document.getElementById('ccNewAreaNameEn').value,nameAr:document.getElementById('ccNewAreaNameAr').value,primaryBranchId:document.getElementById('ccNewAreaBranch').value,providerId:document.getElementById('ccNewAreaProvider').value,deliveryFee:document.getElementById('ccNewAreaFee').value,baseEtaMinutes:document.getElementById('ccNewAreaEta').value,minimumOrder:0,active:true},event.currentTarget));
-    el.querySelectorAll('[data-cc-save-area]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-area-row]'),area=state.data.areas.find(x=>String(x.id)===button.dataset.ccSaveArea);save('area',{id:area.id,area:value(row,'area'),nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),city:area.city,primaryBranchId:value(row,'primaryBranchId'),providerId:value(row,'providerId'),deliveryFee:value(row,'deliveryFee'),baseEtaMinutes:value(row,'baseEtaMinutes'),minimumOrder:value(row,'minimumOrder'),backupMode:area.backup_mode,active:value(row,'active')},button)});
+    el.querySelector('[data-cc-add-area]')?.addEventListener('click',event=>{
+      const sourceRouteId=el.querySelector('#ccNewAreaSource').value;
+      if(!sourceRouteId){message(L('Select a shared area.','اختر منطقة مشتركة.'),true);return;}
+      save('area',{sourceRouteId,nameEn:el.querySelector('#ccNewAreaNameEn').value,nameAr:el.querySelector('#ccNewAreaNameAr').value,providerId:el.querySelector('#ccNewAreaProvider').value,active:true},event.currentTarget);
+    });
+    el.querySelectorAll('[data-cc-save-area]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-area-row]'),area=state.data.areas.find(x=>String(x.id)===button.dataset.ccSaveArea);save('area',{id:area.id,updatedAt:area.updated_at,area:value(row,'area'),nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),city:area.city,primaryBranchId:value(row,'primaryBranchId'),providerId:value(row,'providerId'),deliveryFee:value(row,'deliveryFee'),baseEtaMinutes:value(row,'baseEtaMinutes'),minimumOrder:value(row,'minimumOrder'),backupMode:area.backup_mode,active:value(row,'active')},button)});
     el.querySelectorAll('[data-cc-save-branch]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-branch-row]');save('branch',{branchId:button.dataset.ccSaveBranch,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),providerId:value(row,'providerId'),active:value(row,'active'),deliveryEnabled:value(row,'deliveryEnabled'),pickupEnabled:value(row,'pickupEnabled'),acceptingOrders:value(row,'acceptingOrders'),pickupEtaMinutes:value(row,'pickupEtaMinutes'),extraDelayMinutes:value(row,'extraDelayMinutes')},button)});
     el.querySelector('[data-cc-add-provider]')?.addEventListener('click',event=>save('provider',{code:document.getElementById('ccNewProviderCode').value,nameEn:document.getElementById('ccNewProviderName').value,nameAr:document.getElementById('ccNewProviderNameAr').value,providerType:document.getElementById('ccNewProviderType').value,etaBufferMinutes:document.getElementById('ccNewProviderBuffer').value,active:true},event.currentTarget));
     el.querySelectorAll('[data-cc-save-provider]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-provider-row]'),provider=state.data.providers.find(x=>String(x.id)===button.dataset.ccSaveProvider);save('provider',{id:provider.id,code:provider.code,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),providerType:value(row,'providerType'),etaBufferMinutes:value(row,'etaBufferMinutes'),contactLabel:provider.contact_label,active:value(row,'active')},button)});
@@ -245,9 +279,11 @@
   window.CCCustomerChannelAdmin={
     render(){if(typeof currentRole==='function'&&currentRole()!=='Admin')return;load(!lastLoadedAt).then(()=>renderShell())},
     openItemPricing,
+    loadDeliveryBoundary(areaKey){return request('delivery-boundary?areaKey='+encodeURIComponent(areaKey))},
+    saveDeliveryBoundary(body){return request('delivery-boundary','POST',body)},
     invalidateCatalog(){
       lastLoadedAt=0;
-      if(!document.getElementById('adminCustomerChannel')?.classList.contains('hidden'))load(true);
+      if(rootVisible())load(true);
     },
     renderHome(){
       if(currentRole()!=='Admin')return;
@@ -258,7 +294,8 @@
       pendingLoad=null;lastLoadedAt=0;
       pricingEditor=null;
       Object.assign(state,{data:null,loading:false,error:'',tab:'overview',menuSearch:'',modifierGroupId:''});
-      root()?.replaceChildren();
+      document.getElementById('customerChannelAdminRoot')?.replaceChildren();
+      document.getElementById('deliveryChannelHost')?.replaceChildren();
       renderHomeStatus();
     },
     refresh(){return load(true)},

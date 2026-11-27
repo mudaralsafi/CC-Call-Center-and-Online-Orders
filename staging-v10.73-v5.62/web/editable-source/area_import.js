@@ -170,7 +170,7 @@
       let ok=true;if(typeof save==='function')ok=await save('cc6_area_routes',p.result);else localStorage.setItem('cc6_area_routes',JSON.stringify(p.result));
       if(ok===false)throw new Error('The server did not accept the area update.');
       try{if(typeof audit==='function')audit('Delivery areas imported',`${importFileName} · ${mode} · ${p.summary.newCount} new · ${p.summary.updateCount} updated · ${p.summary.removeCount} removed`)}catch{}
-      try{if(typeof renderAreaRoutes==='function')renderAreaRoutes();if(typeof renderAreaOptions==='function')renderAreaOptions();if(typeof clearAreaRouteForm==='function')clearAreaRouteForm();if(typeof syncAreaAssignmentsToBranchLoad==='function')await syncAreaAssignmentsToBranchLoad()}catch{}
+      try{if(typeof renderAreaRoutes==='function')renderAreaRoutes();if(typeof renderAreaOptions==='function')renderAreaOptions();if(typeof clearAreaRouteForm==='function')clearAreaRouteForm();if(typeof refreshSavedDeliveryRoutes==='function')await refreshSavedDeliveryRoutes()}catch{}
       if(byId('areaRouteMsg'))byId('areaRouteMsg').textContent=`Area import complete: ${p.summary.newCount} new, ${p.summary.updateCount} updated${p.summary.removeCount?`, ${p.summary.removeCount} removed`:''}.`;
       msg.textContent='Import complete.';setTimeout(closeModal,650);
     }catch(e){console.error(e);msg.textContent=e?.message||'Area import failed.';btn.disabled=false}
