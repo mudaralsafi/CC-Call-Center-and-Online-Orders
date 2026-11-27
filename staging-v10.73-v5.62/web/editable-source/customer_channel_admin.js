@@ -5,6 +5,7 @@
   const state={data:null,loading:false,error:'',tab:'overview',menuSearch:'',modifierGroupId:''};
   let pendingLoad=null;
   let lastLoadedAt=0;
+  let pricingEditor=null;
   const root=()=>document.getElementById('customerChannelAdminRoot');
   const language=()=>window.CCI18N?.language||(localStorage.getItem('cc_ui_language')==='en'?'en':'ar');
   const isArabic=()=>language()==='ar';
@@ -66,6 +67,82 @@
   }
 
   function localizedName(record,fallback=''){return isArabic()?(record?.name_ar||record?.name_en||fallback):(record?.name_en||record?.name_ar||fallback)}
+  function onlinePriceCell(item){
+    if(!item.base_sku)return `<input data-field="price" type="number" min="0" step="any" value="${Number(item.price)}" aria-label="${L('Online-only price','سعر الصنف للطلبات أونلاين فقط')}">`;
+    const source=item.price_override==null?L('Shared base price','السعر الأساسي المشترك'):L('Online price override','سعر خاص للطلبات أونلاين');
+    return `<div class="cc-channel-price-link"><b>${money(item.price)}</b><small>${source}</small><button type="button" class="cc-btn cc-btn-quiet" data-cc-edit-pricing="${esc(item.base_sku)}">${L('Edit item pricing','تعديل سعر الصنف')}</button></div>`;
+  }
+
+  function updatePricingPreview(){
+    const panel=document.getElementById('menuOnlinePricing');
+    const form=panel?.querySelector('form');
+    if(!form)return;
+    const override=field(form,'override'),onlinePrice=field(form,'overridePrice'),base=document.getElementById('editItemPrice');
+    const shown=override.checked?onlinePrice:base;
+    form.querySelector('[data-pricing-override-row]').hidden=!override.checked;
+    onlinePrice.disabled=!override.checked;
+    form.querySelector('[data-pricing-effective]').textContent=field(form,'active').checked
+      ? shown.value.trim()&&shown.checkValidity()?money(shown.valueAsNumber):'—'
+      : L('Hidden online','مخفي عن الطلبات أونلاين');
+  }
+
+  async function openItemPricing(sku){
+    if(currentRole()!=='Admin')return;
+    const panel=document.getElementById('menuOnlinePricing');
+    if(!panel)return;
+    const editor={sku};
+    pricingEditor=editor;
+    panel.classList.toggle('hidden',!sku);
+    if(!sku){panel.replaceChildren();return}
+    panel.textContent=L('Loading online pricing…','جارٍ تحميل سعر الطلبات أونلاين…');
+    let item;
+    try{
+      ({item}=await request('item-pricing?sku='+encodeURIComponent(sku)));
+    }catch{
+      if(pricingEditor===editor)panel.textContent=L('Could not load online pricing. Reopen the item to retry.','تعذر تحميل سعر الطلبات أونلاين. افتح الصنف مجدداً للمحاولة.');
+      return;
+    }
+    if(pricingEditor!==editor)return;
+    if(!item){panel.textContent=L('This item has no online listing. Add its SKU in Online menu & prices to link it.','هذا الصنف غير مدرج أونلاين. أضف رمزه في قائمة وأسعار الطلبات أونلاين لربطه.');return}
+    panel.innerHTML=`<h3>${L('Online Ordering','الطلبات أونلاين')}</h3>
+      <form class="cc-menu-online-pricing-form">
+        <label class="cc-editor-field"><span>${L('Online English name','الاسم الإنجليزي على الموقع')}</span><input data-field="nameEn" value="${esc(item.name_en)}" maxlength="200" required></label>
+        <label class="cc-editor-field"><span>${L('Online Arabic name','الاسم العربي على الموقع')}</span><input data-field="nameAr" value="${esc(item.name_ar)}" dir="rtl" lang="ar" maxlength="200" required></label>
+        <label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(item.is_active)}> <span>${L('Show item online','عرض الصنف أونلاين')}</span></label>
+        <label class="cc-channel-check"><input data-field="override" type="checkbox" ${item.price_override==null?'':'checked'}> <span>${L('Set a different price online','تحديد سعر مختلف للطلبات أونلاين')}</span></label>
+        <label class="cc-editor-field" data-pricing-override-row><span>${L('Online price (IQD)','سعر الطلبات أونلاين (د.ع)')}</span><input data-field="overridePrice" type="number" step="any" min="0" value="${Number(item.price_override??item.price)}" required></label>
+        <div class="cc-menu-online-pricing-summary"><span>${L('Online price preview','معاينة سعر الطلبات أونلاين')}</span><output data-pricing-effective aria-live="polite"></output></div>
+        <div class="cc-menu-online-pricing-actions">
+          <button type="button" class="secondary" data-pricing-photos>${L('Edit storefront photos','تعديل صور الموقع')}</button>
+          <button type="submit" class="cc-btn cc-btn-primary">${L('Save Online Ordering','حفظ إعدادات الطلبات أونلاين')}</button>
+        </div>
+        <p class="cc-channel-message" role="status"></p>
+      </form>`;
+    const form=panel.querySelector('form');
+    form.querySelector('[data-pricing-photos]').onclick=()=>openStorefrontEditor();
+    form.addEventListener('input',updatePricingPreview);
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      const status=form.querySelector('[role="status"]'),submit=form.querySelector('button[type="submit"]');
+      submit.disabled=true;status.textContent='';
+      try{
+        const saved=await request('item-pricing','POST',{
+          id:item.id,updatedAt:item.updated_at,nameEn:value(form,'nameEn'),nameAr:value(form,'nameAr'),
+          active:value(form,'active'),priceOverride:value(form,'override')?field(form,'overridePrice').valueAsNumber:null
+        });
+        if(pricingEditor!==editor)return;
+        item=saved.item;
+        if(state.data?.items){
+          state.data.items=state.data.items.map(row=>row.id===item.id?item:row);
+          renderShell();
+        }
+        status.textContent=L('Online settings saved.','تم حفظ إعدادات الطلبات أونلاين.');
+      }catch(error){
+        if(pricingEditor===editor)status.textContent=window.CCI18N?.t?.(error.message)||error.message;
+      }finally{submit.disabled=false}
+    };
+    updatePricingPreview();
+  }
   function branchName(id){const branch=state.data?.branches?.find(x=>String(x.branch_id||x.id)===String(id));return localizedName(branch,branch?.legacy_name||(isArabic()?'فرع غير معروف':'Unknown branch'))}
   function providerName(id){const provider=state.data?.providers?.find(x=>String(x.id)===String(id));return localizedName(provider,isArabic()?'لا توجد شركة توصيل':'No provider')}
   function categoryName(id){const category=state.data?.categories?.find(x=>String(x.id)===String(id));return localizedName(category,isArabic()?'غير مصنف':'Uncategorized')}
@@ -99,10 +176,10 @@
   </section>`}
 
   function menu(){const query=state.menuSearch.trim().toLowerCase();const items=(state.data.items||[]).filter(item=>!query||[item.sku,item.name_en,item.name_ar,categoryName(item.category_id)].join(' ').toLowerCase().includes(query));return `${categoriesBlock()}<section class="cc-channel-card"><div class="cc-channel-card-head"><div><span class="cc-channel-kicker">CUSTOMER CATALOG</span><h2>Products & Prices</h2></div><span>${items.length} products</span></div>
-    <div class="cc-channel-inline-create cc-channel-new-item"><input id="ccNewItemSku" placeholder="SKU"><input id="ccNewItemName" placeholder="English product name"><input id="ccNewItemNameAr" placeholder="Arabic product name"><select id="ccNewItemCategory">${categoryOptions('',true)}</select><input id="ccNewItemPrice" type="number" min="0" step="250" placeholder="Price"><button class="cc-btn cc-btn-primary" data-cc-add-item>+ Add Product</button></div>
-    <div class="cc-channel-toolbar"><input id="ccChannelMenuSearch" value="${esc(state.menuSearch)}" placeholder="Search customer product, SKU or category..."><span>Changes here do not change Call Center prices.</span></div>
+    <div class="cc-channel-inline-create cc-channel-new-item"><input id="ccNewItemSku" placeholder="SKU"><input id="ccNewItemName" placeholder="English product name"><input id="ccNewItemNameAr" placeholder="Arabic product name"><select id="ccNewItemCategory">${categoryOptions('',true)}</select><input id="ccNewItemPrice" type="number" min="0" step="any" placeholder="Online-only price"><button class="cc-btn cc-btn-primary" data-cc-add-item>+ Add Product</button></div>
+    <div class="cc-channel-toolbar"><input id="ccChannelMenuSearch" value="${esc(state.menuSearch)}" placeholder="Search customer product, SKU or category..."><span>The shared item editor manages linked prices. Enter a price here for online-only items.</span></div>
     <div class="cc-channel-table cc-channel-menu-table"><div class="cc-channel-table-head"><span>Product</span><span>Category</span><span>Customer Price</span><span>Status</span><span></span></div>
-      ${items.map(item=>`<div class="cc-channel-table-row" data-cc-item-row="${esc(item.id)}"><div><b>${esc(item.sku)}</b><input data-field="nameEn" value="${esc(item.name_en)}"><input data-field="nameAr" value="${esc(item.name_ar||'')}" placeholder="Arabic name"></div><select data-field="categoryId">${categoryOptions(item.category_id,true)}</select><input data-field="price" type="number" min="0" step="250" value="${Number(item.price||0)}"><label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(item.is_active)}><span>${item.is_active?'Visible':'Hidden'}</span></label><button class="cc-btn cc-btn-quiet" data-cc-save-item="${esc(item.id)}">Save</button></div>`).join('')||'<div class="cc-channel-empty">No products match the search.</div>'}
+      ${items.map(item=>`<div class="cc-channel-table-row" data-cc-item-row="${esc(item.id)}"><div><b>${esc(item.sku)}</b><input data-field="nameEn" value="${esc(item.name_en)}"><input data-field="nameAr" value="${esc(item.name_ar||'')}" placeholder="Arabic name"></div><select data-field="categoryId">${categoryOptions(item.category_id,true)}</select>${onlinePriceCell(item)}<label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(item.is_active)}><span>${item.is_active?'Visible':'Hidden'}</span></label><button class="cc-btn cc-btn-quiet" data-cc-save-item="${esc(item.id)}">Save</button></div>`).join('')||'<div class="cc-channel-empty">No products match the search.</div>'}
     </div></section>`}
 
   function modifiers(){const groups=state.data.modifierGroups||[];let current=groups.find(x=>String(x.id)===String(state.modifierGroupId))||groups[0];if(current)state.modifierGroupId=current.id;const options=(state.data.modifierOptions||[]).filter(x=>String(x.group_id)===String(current?.id));return `<section class="cc-channel-card"><div class="cc-channel-card-head"><div><span class="cc-channel-kicker">CUSTOMER MODIFIERS</span><h2>Modifier Groups & Extra Prices</h2></div><span>${groups.length} groups · ${(state.data.modifierOptions||[]).length} options</span></div>
@@ -138,12 +215,13 @@
   async function save(action,payload,button){const old=button?.textContent;if(button){button.disabled=true;button.textContent=L('Saving…','جارٍ الحفظ…')}try{await request(action,'POST',payload);message(L('Customer Web configuration saved.','تم حفظ إعدادات موقع الزبون.'));state.data=null;await load(true)}catch(error){message(error?.message||String(error),true);if(button){button.disabled=false;button.textContent=old}}}
   function bind(){const el=root();if(!el)return;
     const search=el.querySelector('#ccChannelMenuSearch');if(search)search.oninput=event=>{state.menuSearch=event.target.value;renderShell();const next=root().querySelector('#ccChannelMenuSearch');next?.focus();next?.setSelectionRange(state.menuSearch.length,state.menuSearch.length)};
+    el.querySelectorAll('[data-cc-edit-pricing]').forEach(button=>button.onclick=()=>openMenuEditor(button.dataset.ccEditPricing));
     const groupSelect=el.querySelector('#ccModifierGroupSelect');if(groupSelect)groupSelect.onchange=()=>{state.modifierGroupId=groupSelect.value;renderShell()};
     el.querySelector('[data-cc-save-settings]')?.addEventListener('click',event=>save('settings',{nameEn:document.getElementById('ccChannelNameEn').value,nameAr:document.getElementById('ccChannelNameAr').value,defaultMinOrder:document.getElementById('ccChannelMinOrder').value,active:document.getElementById('ccChannelActive').checked,allowScheduledOrders:document.getElementById('ccChannelSchedule').checked,inheritPhysicalAvailability:document.getElementById('ccChannelPhysicalAvail').checked},event.currentTarget));
     el.querySelector('[data-cc-add-category]')?.addEventListener('click',event=>save('category',{nameEn:document.getElementById('ccNewCategoryEn').value,nameAr:document.getElementById('ccNewCategoryAr').value,active:true},event.currentTarget));
     el.querySelectorAll('[data-cc-save-category]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-category-row]'),category=state.data.categories.find(x=>String(x.id)===button.dataset.ccSaveCategory);save('category',{id:category.id,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),code:category.code,legacyName:category.legacy_name,descriptionEn:category.description_en,descriptionAr:category.description_ar,imageUrl:category.image_url,sortOrder:category.sort_order,active:value(row,'active')},button)});
     el.querySelector('[data-cc-add-item]')?.addEventListener('click',event=>save('item',{sku:document.getElementById('ccNewItemSku').value,nameEn:document.getElementById('ccNewItemName').value,nameAr:document.getElementById('ccNewItemNameAr').value,categoryId:document.getElementById('ccNewItemCategory').value,price:document.getElementById('ccNewItemPrice').value,active:true},event.currentTarget));
-    el.querySelectorAll('[data-cc-save-item]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-item-row]'),item=state.data.items.find(x=>String(x.id)===button.dataset.ccSaveItem);save('item',{id:item.id,sku:item.sku,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),categoryId:value(row,'categoryId'),price:value(row,'price'),descriptionEn:item.description_en,descriptionAr:item.description_ar,imageUrl:item.image_url,allowItemNotes:item.allow_item_notes,sortOrder:item.sort_order,active:value(row,'active')},button)});
+    el.querySelectorAll('[data-cc-save-item]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-item-row]'),item=state.data.items.find(x=>String(x.id)===button.dataset.ccSaveItem);save('item',{id:item.id,sku:item.sku,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),categoryId:value(row,'categoryId'),updatedAt:item.updated_at,price:item.base_sku?undefined:value(row,'price'),descriptionEn:item.description_en,descriptionAr:item.description_ar,imageUrl:item.image_url,allowItemNotes:item.allow_item_notes,sortOrder:item.sort_order,active:value(row,'active')},button)});
     el.querySelectorAll('[data-cc-save-group]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-group-row]'),group=state.data.modifierGroups.find(x=>String(x.id)===button.dataset.ccSaveGroup);save('modifier-group',{id:group.id,itemId:group.item_id,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),selectionType:value(row,'selectionType'),required:group.required,minSelect:value(row,'minSelect'),maxSelect:value(row,'maxSelect'),sortOrder:group.sort_order,active:value(row,'active')},button)});
     el.querySelectorAll('[data-cc-save-option]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-option-row]'),option=state.data.modifierOptions.find(x=>String(x.id)===button.dataset.ccSaveOption);save('modifier-option',{id:option.id,groupId:option.group_id,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),priceDelta:value(row,'priceDelta'),sortOrder:option.sort_order,active:value(row,'active')},button)});
     el.querySelector('[data-cc-add-area]')?.addEventListener('click',event=>save('area',{area:document.getElementById('ccNewAreaName').value,nameEn:document.getElementById('ccNewAreaNameEn').value,nameAr:document.getElementById('ccNewAreaNameAr').value,primaryBranchId:document.getElementById('ccNewAreaBranch').value,providerId:document.getElementById('ccNewAreaProvider').value,deliveryFee:document.getElementById('ccNewAreaFee').value,baseEtaMinutes:document.getElementById('ccNewAreaEta').value,minimumOrder:0,active:true},event.currentTarget));
@@ -154,7 +232,12 @@
   }
 
   window.CCCustomerChannelAdmin={
-    render(){if(typeof currentRole==='function'&&currentRole()!=='Admin')return;load(false).then(()=>renderShell())},
+    render(){if(typeof currentRole==='function'&&currentRole()!=='Admin')return;load(!lastLoadedAt).then(()=>renderShell())},
+    openItemPricing,
+    invalidateMenuPrices(){
+      lastLoadedAt=0;
+      if(!document.getElementById('adminCustomerChannel')?.classList.contains('hidden'))load(true);
+    },
     renderHome(){
       if(currentRole()!=='Admin')return;
       renderHomeStatus();
@@ -162,6 +245,7 @@
     },
     clearSession(){
       pendingLoad=null;lastLoadedAt=0;
+      pricingEditor=null;
       Object.assign(state,{data:null,loading:false,error:'',tab:'overview',menuSearch:'',modifierGroupId:''});
       root()?.replaceChildren();
       renderHomeStatus();
@@ -170,6 +254,8 @@
     setTab(tab){if(tab==='home'||tab==='design')tab='overview';if(!validTabs.has(tab))return;state.tab=tab;renderShell()},
     getTab(){return state.tab}
   };
+
+  document.getElementById('editItemPrice')?.addEventListener('input',updatePricingPreview);
   document.addEventListener('cc:languagechange',()=>{if(state.data)renderShell();renderHomeStatus()});
   document.addEventListener('visibilitychange',()=>{
     if(!document.hidden&&currentRole()==='Admin'&&!document.getElementById('adminHome')?.classList.contains('hidden')){

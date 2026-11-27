@@ -630,7 +630,11 @@ function itemMods(item){
  const map=itemModifierMap();
  return Array.isArray(map[item.sku])?map[item.sku]:(MODS[item.category]||MODS.default);
 }
-function persistMenu(){save('cc74_menu',MENU)}
+function persistMenu(){
+ const pending=save('cc74_menu',MENU);
+ pending.then(ok=>{if(ok&&currentRole()==='Admin')window.CCCustomerChannelAdmin?.invalidateMenuPrices?.()});
+ return pending;
+}
 
 const DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 const defaultWeek=()=>Object.fromEntries(DAYS.map(d=>[d,{enabled:true,open:'00:00',close:'23:59'}]));
@@ -2548,6 +2552,7 @@ function openMenuEditor(sku=null){
  if($('itemModifierGroupSearch'))$('itemModifierGroupSearch').value='';
  updateMenuAppearancePreview();
  $('menuEditorModal').classList.remove('hidden');
+ window.CCCustomerChannelAdmin?.openItemPricing?.(item?.sku||'');
 }
 
 function collectModifierEditor(){
@@ -2622,9 +2627,10 @@ function migrateSkuReferences(oldSku,newSku){
 function saveMenuEditor(){
  if(currentRole()!=='Admin')return alert('Admin login required.');
  const sku=$('editItemSku').value.trim(),name=$('editItemName').value.trim(),category=$('editItemCategory').value;
- const price=Math.max(0,+$('editItemPrice').value||0),requestedPosition=Math.max(1,+$('editItemPosition').value||1);
+ const priceField=$('editItemPrice'),price=priceField.valueAsNumber,requestedPosition=Math.max(1,+$('editItemPosition').value||1);
  if(!sku)return alert('SKU is required.');
  if(!name)return alert('Item name is required.');
+ if(!Number.isFinite(price)||!priceField.checkValidity())return alert('Enter a valid shared base price.');
  if(!CATEGORIES.includes(category))return alert('Select a valid category.');
  if(MENU.some(i=>i.sku===sku&&i.sku!==editingMenuSku))return alert('That SKU is already used by another menu item.');
  const oldSku=editingMenuSku;

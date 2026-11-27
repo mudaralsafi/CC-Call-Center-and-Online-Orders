@@ -272,7 +272,12 @@ async function createOrder(customer: any, body: any, uid: string) {
   const serviceType = body.serviceType === "pickup" ? "pickup" : "delivery";
   const deliveryWhen = body.deliveryWhen === "later" && serviceType === "delivery" ? "later" : "now";
   const scheduledAt = deliveryWhen === "later" ? (body.scheduledAt || null) : null;
-  const out = await rpc("cc_create_customer_channel_order_v1", {
+  const reviewedPrice = body.expectedSubtotal !== undefined || body.expectedTotal !== undefined;
+  if (reviewedPrice && [body.expectedSubtotal, body.expectedTotal].some(value =>
+    typeof value !== "number" || !Number.isFinite(value) || value < 0
+  )) throw new CustomerCreateError("Review the checkout total before sending.", 422);
+  const method = reviewedPrice ? "cc_create_customer_channel_order_with_quote_v1" : "cc_create_customer_channel_order_v1";
+  const out = await rpc(method, {
     p_auth_user_id: uid,
     p_channel_code: CUSTOMER_CHANNEL,
     p_client_request_id: requestId,
@@ -285,6 +290,7 @@ async function createOrder(customer: any, body: any, uid: string) {
     p_scheduled_at: scheduledAt,
     p_general_notes: cleanText(body.generalNotes, 1000),
     p_payment: "Cash",
+    ...(reviewedPrice ? { p_expected_subtotal: body.expectedSubtotal, p_expected_total: body.expectedTotal } : {}),
   });
   if (!out.response.ok) {
     const message = out.body?.message || out.body?.error || "Order could not be created";
