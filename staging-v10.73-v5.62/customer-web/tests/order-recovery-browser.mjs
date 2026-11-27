@@ -64,7 +64,7 @@ const mockCustomer=async route=>{
   else if(action==='create-order'){
     const payload=JSON.parse(req.postData());sent.push(payload);
     if(!orders.has(payload.clientRequestId))orders.set(payload.clientRequestId,{
-      orderNo:12345,status:'waiting',finalTotal:6000,
+      orderNo:12345,status:'waiting',finalTotal:6000,eta:55,
       items:payload.items.map(item=>({...item,modifiers:item.optionIds.map(optionId=>({optionId}))})),
     });
     if(loseResponse){loseResponse=false;return route.abort();}
@@ -108,11 +108,19 @@ try {
     profilePause=undefined;
   }
   assert.match(await page.locator('body').innerText(),/Salad/);
-  await el('cart.button.088').click();await el('checkout.button.058').click();
+  await el('cart.button.088').click();
+  assert.match(await el('checkout.div.010').innerText(),/\b30\b/);
+  await el('checkout.button.058').click();
   await page.getByTestId('pending-order').getByRole('button').waitFor({state:'visible'});
   await page.waitForFunction(()=>!document.querySelector('[data-testid="pending-order"] button').disabled);
   await page.reload();await page.getByTestId('pending-order').getByRole('button').click();
   await page.waitForURL('**/order-confirmed');
+  assert.match(await el('confirmation.div.008').innerText(),/\b55\b/);
+  await page.reload();
+  assert.match(await el('confirmation.div.008').innerText(),/\b55\b/);
+  await page.evaluate(() => history.replaceState({ ...history.state, scope: 'another-customer' }, ''));
+  await page.reload();
+  assert.equal(await el('confirmation.div.008').innerText(),'—');
   assert.equal(orders.size,1);assert.equal(sent.length,2);assert.deepEqual(sent[0],sent[1]);
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('cc.customer.cart.v1:qa-user')).cart.length),0);
   console.log('PASS: cart/options/notes survive refresh; lost response retries one identical order after refresh');

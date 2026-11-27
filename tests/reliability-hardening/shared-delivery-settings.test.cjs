@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
 const { q, lit } = require('./postgres.cjs');
 
 const areaKey = 'ar_demo_mansour';
@@ -11,8 +12,8 @@ const phoneOrder = branch => `public.cc_canonicalize_order_snapshot_v1(${lit({
   firstName: 'Synthetic route case', payment: 'Cash', deliveryWhen: 'now',
   items: [{ sku: 'CC-1001', qty: 1, modifiers: [] }],
 })},null,'create')`;
-const areaSwitch = (branch, closed) => `select public.cc_update_area_override_atomic_v1(
-  ${lit(branch)},${lit(areaKey)},${lit(closed)},0,null,'Synthetic branch','Branch Manager');`;
+const areaSwitch = (branch, closed, extraMinutes = 0) => `select public.cc_update_area_override_atomic_v1(
+  ${lit(branch)},${lit(areaKey)},${lit(closed)},${lit(extraMinutes)},null,'Synthetic branch','Branch Manager');`;
 
 function updateRoute(fee, eta, backups) {
   return `update cc_live_state set updated_at=clock_timestamp(),
@@ -97,4 +98,60 @@ test('the drawing draft is tied to the same area, checks shape and edit version,
       'private', not has_table_privilege('authenticated','cc_delivery_area_boundaries','select'));
     rollback;`);
   assert.deepEqual(result, { saved: boundary, cleared: [], same_route: true, private: true });
+});
+
+test('delivery ETA adds the chosen branch’s area delay exactly once, including after fallback', async () => {
+  const result = await q(`begin;
+    ${updateRoute(2000, 40, [{ branch: backup, rank: 1 }])}
+    update cc_live_state set value=jsonb_set(
+      jsonb_set(value,array[${lit(primary)},'delayMinutes'],'3'::jsonb),
+      array[${lit(backup)},'delayMinutes'],'5'::jsonb)
+    where key='cc6_branch_load';
+    update cc_channel_delivery_providers set eta_buffer_minutes=7 where channel_code='customer_web' and code='city_center_delivery';
+    update cc_channel_branches c set extra_delay_minutes=case b.legacy_name when ${lit(primary)} then 4 else 5 end
+      from cc_branches_core b where c.branch_id=b.id and c.channel_code='customer_web'
+        and b.legacy_name in (${lit(primary)},${lit(backup)});
+    ${areaSwitch(primary, false, 15)}
+    ${areaSwitch(backup, false, 8)}
+    create temp table primary_eta as select ${onlineRoute} as online,${phoneOrder(primary)} as phone;
+    ${areaSwitch(primary, true, 15)}
+    select jsonb_build_object(
+      'primary',(select jsonb_build_array(online->'eta',online->'delayMinutes',phone->'eta') from primary_eta),
+      'backup',jsonb_build_array(${onlineRoute}->>'branch',${onlineRoute}->'eta',
+        ${onlineRoute}->'delayMinutes',${phoneOrder(backup)}->'eta'));
+    rollback;`);
+  assert.deepEqual(result, { primary: [69, 22, 58], backup: [backup, 65, 18, 53] });
+});
+
+test('Online Ordering recalculates the ETA at checkout and uses the saved ETA on a retry', async () => {
+  const user = randomUUID(), customer = randomUUID(), address = randomUUID(), orderKey = randomUUID();
+  const items = lit([{ sku: 'CC-1001', qty: 1, optionIds: [] }]);
+  const quote = `public.cc_quote_customer_channel_order_secure('customer_web',${lit(customer)},${lit(address)},${items})`;
+  const send = `public.cc_create_customer_channel_order_with_quote_v1(
+    ${lit(user)},'customer_web',${lit(orderKey)},'delivery',${lit(address)},null,
+    ${items},'','now',null,'','Cash',
+    (select (payload->>'subtotal')::numeric from reviewed),
+    (select (payload->>'finalTotal')::numeric from reviewed))`;
+  const result = await q(`begin;
+    insert into auth.users(id) values(${lit(user)});
+    insert into cc_customers_core(id,auth_user_id,phone,normalized_phone,first_name,last_name)
+      values(${lit(customer)},${lit(user)},'07000000000',${lit('qa-'+customer)},'Synthetic','ETA');
+    insert into cc_customer_addresses_core(id,customer_id,area,street)
+      values(${lit(address)},${lit(customer)},'Mansour','Synthetic street');
+    ${updateRoute(2000, 40, [])}
+    ${areaSwitch(primary, false, 5)}
+    create temp table reviewed as select ${quote} as payload;
+    ${areaSwitch(primary, false, 15)}
+    create temp table confirmed as select ${send} as payload;
+    ${areaSwitch(primary, false, 25)}
+    create temp table replay as select ${send} as payload;
+    select jsonb_build_object(
+      'reviewed',(select payload#>'{route,eta}' from reviewed),
+      'confirmed',(select payload#>'{order,eta}' from confirmed),
+      'saved',(select snapshot->'eta' from cc_orders where create_idempotency_key=${lit(orderKey)}),
+      'current_quote',${quote}#>'{route,eta}',
+      'replayed',(select payload#>'{order,eta}' from replay),
+      'same_order',(select confirmed.payload#>>'{order,id}'=replay.payload#>>'{order,id}' from confirmed,replay));
+    rollback;`);
+  assert.deepEqual(result, { reviewed: 45, confirmed: 55, saved: 55, current_quote: 65, replayed: 55, same_order: true });
 });
