@@ -2,7 +2,8 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm');
 const fs=require('node:fs'),path=require('node:path'),{stripTypeScriptTypes}=require('node:module');
 const {webcrypto}=require('node:crypto');
-const source=fs.readFileSync(path.resolve(__dirname,'../../staging-v10.73-v5.62/backend-supabase/functions/city-center-order-api/index.ts'),'utf8').replace(/^import\s+["']jsr:[^\n]+\r?\n/gm,'');
+const complaints=require('../../staging-v10.73-v5.62/backend-supabase/functions/_shared/customer-complaints.ts');
+const source=fs.readFileSync(path.resolve(__dirname,'../../staging-v10.73-v5.62/backend-supabase/functions/city-center-order-api/index.ts'),'utf8').replace(/^import\s+["']jsr:[^\n]+\r?\n|^import \{ ComplaintError, staffComplaintAction \} from "[^"]+";\r?\n/gm,'');
 const js=stripTypeScriptTypes(source,{mode:'transform'});
 function harness(options={}){
  const calls=[];
@@ -28,6 +29,7 @@ function harness(options={}){
   throw new Error('Unexpected boundary '+route);
  };
  const ctx=vm.createContext({Deno:{env:{get:k=>k==='SUPABASE_URL'?'https://synthetic.invalid':k==='SUPABASE_SERVICE_ROLE_KEY'?'synthetic-not-a-key':undefined},serve:h=>ctx.handler=h},fetch,Request,Response,Headers,URL,crypto:webcrypto,TextEncoder,Uint8Array,AbortController,setTimeout,clearTimeout,console:{error(){}}});
+ Object.assign(ctx,complaints);
  vm.runInContext(js,ctx);
  return {calls,async call(action,body){const response=await ctx.handler(new Request('https://synthetic.invalid/'+action,{method:'POST',headers:{Authorization:'Bearer synthetic-session','Content-Type':'application/json'},body:JSON.stringify(body)}));return {status:response.status,body:await response.json()};}};
 }
@@ -39,6 +41,14 @@ test('database outage during session/user lookup returns 503, not expired-sessio
 });
 test('genuinely expired session still returns 401',async()=>{
  const h=harness({handle:r=>r==='cc_sessions'?Response.json([]):null});assert.equal((await h.call('submission',{kind:'create',requestId:'request-1'})).status,401);
+});
+test('complaint count and private photos enforce Call Center access through the real handler',async()=>{
+ const handle=(route)=>route==='cc_customer_complaints'
+  ? Response.json([{id:'synthetic'}],{headers:{'Content-Range':'0-0/3'}}):null;
+ assert.deepEqual(await harness({handle}).call('complaints-count',{}),{status:200,body:{count:3}});
+ const branch=harness({role:'Branch Manager',handle});
+ assert.equal((await branch.call('complaints-photo',{id:'6ef4e0be-7eac-4fa7-8f57-f121678219ec'})).status,403);
+ assert.equal(branch.calls.length,2,'A branch session must never query complaint data');
 });
 test('resolve original create after branch acceptance uses immutable submitter ownership',async()=>{
  const h=harness({found:true});const r=await h.call('submission',{kind:'create',requestId:'request-1'});

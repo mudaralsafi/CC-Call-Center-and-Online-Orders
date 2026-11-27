@@ -4,6 +4,7 @@ import { formatIraqiPhone } from '../lib/format';
 import { ImageArea } from '../components/ImageArea';
 import { Storefront } from './Storefront';
 import { AddressPicker } from './AddressPicker';
+import { ComplaintScreen } from './ComplaintScreen';
 import { CustomerWelcome } from '../components/CustomerWelcome';
 import type { ViewModel } from '../app/types';
 
@@ -18,6 +19,7 @@ export function AppScreens(v: ViewModel) {
     {v.isMenu ? Storefront(v) : null}
     {v.addressPickerOpen && <AddressPicker v={v} />}
     {v.accountLanguage && <CustomerWelcome step="language" onContinue={v.goAccount} onDone={v.goAccount} />}
+    {v.complaintOpen && <ComplaintScreen v={v} />}
 
     {v.isItem ? (<>
     <div data-cc-element="item.div.001" data-cc-section="item.page" data-screen-label="Item" className="cc-item-sheet">
@@ -519,6 +521,13 @@ export function AppScreens(v: ViewModel) {
     </div>
     
     </div>
+    <h2 className="cc-account-setting-title">{T['help.title']}</h2>
+    <div className="cc-account-help">
+      <details><summary>{T['help.contact']}</summary><p>{T['help.contactDraft']}</p></details>
+      <button type="button" onClick={v.goComplaint}>{T['complaint.title']} <span aria-hidden="true">‹</span></button>
+      <details><summary>{T['help.faq']}</summary><p>{T['help.faqDraft']}</p></details>
+      <details><summary>{T['help.legal']}</summary><p>{T['help.legalDraft']}</p></details>
+    </div>
     {v.isSignedIn && <div data-cc-element="account.div.028" style={sx("padding:18px 16px 24px")}><button data-cc-element="account.button.029" onClick={v.goSignin} style={sx("text-align:start;width:100%;border:2px solid var(--color-divider);background:#fff;cursor:pointer;font:700 13px var(--font-heading);color:var(--color-accent-700);padding:14px")}>{v.accountActionLabel}</button></div>}
     </div>
     </>) : null}
@@ -591,7 +600,7 @@ export function AppScreens(v: ViewModel) {
     <span data-cc-element="shared.span.021" className="cc-tab-icon"><svg data-cc-element="shared.svg.022" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={v.tabOrdersSw} strokeLinecap="round" strokeLinejoin="round"><path d="M12 7v5l3 2"></path><circle cx="12" cy="12" r="9"></circle></svg></span>
     <span data-cc-element="shared.span.023" style={sx(`font-family:var(--font-heading);font-size:10.5px;font-weight:${v.tabOrdersW}`)}>{T['nav.orders']}</span>
     </button>
-    <button data-cc-element="shared.button.024" onClick={v.goAccount} aria-current={v.isAccount ? 'page' : undefined} className="cc-bottom-tab">
+    <button data-cc-element="shared.button.024" onClick={v.goAccount} aria-current={v.isAccount || v.complaintOpen || v.profileEdit ? 'page' : undefined} className="cc-bottom-tab">
     <span data-cc-element="shared.span.025" className="cc-tab-icon"><svg data-cc-element="shared.svg.026" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={v.tabAccountSw} strokeLinecap="round" strokeLinejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg></span>
     <span data-cc-element="shared.span.027" style={sx(`font-family:var(--font-heading);font-size:10.5px;font-weight:${v.tabAccountW}`)}>{T['nav.account']}</span>
     </button>

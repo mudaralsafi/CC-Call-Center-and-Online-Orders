@@ -100,8 +100,12 @@ try {
   const scrollState=await page.evaluate(()=>({y:scrollY,height:document.documentElement.scrollHeight,view:innerHeight,body:getComputedStyle(document.body).overflow,touch:getComputedStyle(document.body).touchAction}));
   console.log('Scroll check',width,scrollState);
   await page.waitForFunction(()=>scrollY>0,{},{timeout:3000});
-  await page.evaluate(()=>scrollTo(0,0));
-  await page.waitForFunction(()=>scrollY===0,{},{timeout:5000});
+  await page.goto(base+'/menu?lang=ar');
+  await page.locator('.cc-catalog-sticky').waitFor();
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.evaluate(()=>scrollTo({top:650,behavior:'instant'}));
+  await page.locator('.cc-catalog-top').click();
+  await page.waitForFunction(()=>scrollY<2,{},{timeout:5000});
   await page.screenshot({path:path.join(out,'mobile-'+width+'.png'),fullPage:false});
   await page.locator('[data-cc-element="menu.button.041"]').first().click();await page.locator('[data-screen-label="Item"]').waitFor();
   assert.equal(await page.locator('.cc-item-hero').evaluate(el=>el.offsetHeight),290);

@@ -218,6 +218,7 @@ export interface ViewModel {
   authError: string; accountActionLabel: string; isSignedIn: boolean; profileName: string;
   profileEdit: boolean; profileEditName: string; profileEmail: string;
   accountLanguage: boolean;
+  complaintOpen: boolean; goComplaint: Handler;
   openProfile: Handler; closeProfile: Handler; onProfileName: InputHandler; saveProfile: Handler; canSaveProfile: boolean;
   otpSendBg: string; otpSendFg: string; sendOtp: Handler;
   otpBoxes: OtpBoxVM[]; keys: KeypadKeyVM[];

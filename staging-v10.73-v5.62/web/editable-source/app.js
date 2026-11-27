@@ -62,6 +62,141 @@ async function coreFetch(path,options={}){return apiFetch(CORE_API,path,options)
 async function orderFetch(path,options={}){
  return apiFetch(ORDER_API,path,options);
 }
+const onlineComplaintInbox={token:null,lastCheck:0,checking:false,count:0,lastListCheck:0,listRequest:0,signature:''};
+function resetOnlineComplaints(token=null){
+ Object.assign(onlineComplaintInbox,{token,lastCheck:0,checking:false,count:0,lastListCheck:0,signature:''});
+ onlineComplaintInbox.listRequest++;
+ $('customerOnlineComplaintList')?.replaceChildren();
+ if($('customerOnlineComplaints'))$('customerOnlineComplaints').hidden=true;
+ renderOnlineComplaintBadge();
+}
+function canReadOnlineComplaints(){
+ return Boolean(liveToken)&&['Call Center Agent','Admin'].includes(currentRole());
+}
+function complaintRequest(path,body={}){
+ return orderFetch(path,{method:'POST',body:JSON.stringify(body)});
+}
+function renderOnlineComplaintBadge(){
+ const badge=$('dashboardOnlineComplaintCount');
+ if(!badge)return;
+ const count=canReadOnlineComplaints()?onlineComplaintInbox.count:0;
+ const label=count?dashboardText(count===1?'شكوى جديدة':count+' شكاوى جديدة',count===1?'1 new complaint':count+' new complaints'):'';
+ if(badge.textContent!==label)badge.textContent=label;
+ badge.hidden=!count;
+}
+async function pollOnlineComplaints(immediately=false){
+ if(!canReadOnlineComplaints())return;
+ const token=liveToken;
+ if(onlineComplaintInbox.token!==token){
+  resetOnlineComplaints(token);
+ }
+ if(onlineComplaintInbox.checking||(!immediately&&Date.now()-onlineComplaintInbox.lastCheck<7000))return;
+ onlineComplaintInbox.lastCheck=Date.now();
+ onlineComplaintInbox.checking=true;
+ try{
+  const {r,body}=await complaintRequest('complaints-count');
+  if(!r.ok||liveToken!==token||!canReadOnlineComplaints())return;
+  const next=Number(body.count)||0;
+  const changed=next!==onlineComplaintInbox.count;
+  onlineComplaintInbox.count=next;
+  renderOnlineComplaintBadge();
+  if(state.page==='complaint'&&(changed||Date.now()-onlineComplaintInbox.lastListCheck>20000))void loadOnlineComplaints();
+ }catch{/* Existing order polling reports connection state. */}
+ finally{if(onlineComplaintInbox.token===token)onlineComplaintInbox.checking=false}
+}
+async function loadOnlineComplaints(){
+ const root=$('customerOnlineComplaintList'),section=$('customerOnlineComplaints');
+ if(!root||!section)return;
+ section.hidden=!canReadOnlineComplaints();
+ if(section.hidden){root.replaceChildren();return}
+ $('customerOnlineComplaintHeading').textContent=dashboardText('شكاوى الموقع','Website complaints');
+ const token=liveToken;
+ const request=++onlineComplaintInbox.listRequest;
+ onlineComplaintInbox.lastListCheck=Date.now();
+ try{
+  const {r,body}=await complaintRequest('complaints-list');
+  if(liveToken!==token||request!==onlineComplaintInbox.listRequest||!canReadOnlineComplaints()||state.page!=='complaint')return;
+  if(!r.ok||!Array.isArray(body.complaints))throw new Error('Could not read complaints');
+  const signature=JSON.stringify([dashboardIsArabic(),body.complaints]);
+  if(signature===onlineComplaintInbox.signature)return;
+  onlineComplaintInbox.signature=signature;
+  const statusText={
+   new:dashboardText('جديدة','New'),
+   in_progress:dashboardText('قيد المتابعة','In progress'),
+   resolved:dashboardText('تمت المعالجة','Resolved'),
+  };
+  const types={
+   'delivery-delay':dashboardText('تأخير بالتوصيل','Delivery delay'),
+   'missing-or-wrong':dashboardText('الطلب ناقص أو غلط','Missing or wrong order'),
+   'food-quality':dashboardText('جودة الأكل','Food quality'),
+   'driver-behavior':dashboardText('تعامل السائق','Driver conduct'),
+   'app-issue':dashboardText('مشكلة بالتطبيق','App issue'),
+   other:dashboardText('أخرى','Other'),
+  };
+  root.replaceChildren();
+  if(!body.complaints.length)root.textContent=dashboardText('لا توجد شكاوى من الموقع.','No website complaints.');
+  for(const complaint of body.complaints){
+   const row=document.createElement('article');
+   row.className='online-complaint-row';
+   const number=document.createElement('strong');
+   number.textContent='CP-'+complaint.reference_no;
+   number.dir='ltr';
+   const metadata=document.createElement('p');
+   metadata.textContent=[
+    statusText[complaint.status],types[complaint.category],complaint.customer_name,complaint.contact_phone,
+    complaint.order_no?'#'+complaint.order_no:'',complaint.branch,complaint.claimed_label,
+   ].filter(Boolean).join(' · ');
+   const details=document.createElement('p');
+   details.className='online-complaint-details';
+   details.textContent=complaint.details;
+   const buttons=document.createElement('div');
+   buttons.className='online-complaint-actions';
+   const addButton=(label,run)=>{
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='secondary';
+    button.textContent=label;
+    button.addEventListener('click',async()=>{
+     button.disabled=true;
+     try{await run()}
+     catch{if(liveToken===token)alert(dashboardText('تعذر تحديث الشكوى. حاول مرة أخرى.','Could not update the complaint. Please retry.'));}
+     finally{button.disabled=false}
+    });
+    buttons.append(button);
+   };
+   const changeStatus=async action=>{
+    const {r}=await complaintRequest(action,{id:complaint.id});
+    if(liveToken!==token)return;
+    if(!r.ok&&r.status!==409)throw new Error('Could not update complaint');
+    if(r.status===409)alert(dashboardText('حدّث موظف آخر هذه الشكوى.','Another agent updated this complaint.'));
+    await loadOnlineComplaints();
+    void pollOnlineComplaints(true);
+   };
+   if(complaint.status==='new')addButton(dashboardText('استلام الشكوى','Take complaint'),()=>changeStatus('complaints-claim'));
+   if(complaint.status==='in_progress'&&(complaint.claimed_by===body.actorId||currentRole()==='Admin'))
+    addButton(dashboardText('تمت المعالجة','Mark resolved'),()=>changeStatus('complaints-resolve'));
+   if(complaint.photo_type){
+    addButton(dashboardText('عرض الصورة','View photo'),async()=>{
+     const {r,body}=await complaintRequest('complaints-photo',{id:complaint.id});
+     if(liveToken!==token||!row.isConnected)return;
+     if(!r.ok||!['image/jpeg','image/png','image/webp'].includes(body.type)||typeof body.data!=='string')throw new Error('Photo unavailable');
+     let image=row.querySelector('img');
+     if(!image){
+      image=document.createElement('img');
+      image.alt=dashboardText('صورة الشكوى','Complaint photo');
+      row.append(image);
+     }
+     image.src='data:'+body.type+';base64,'+body.data;
+    });
+   }
+   row.append(number,metadata,details,buttons);
+   root.append(row);
+  }
+ }catch{if(liveToken===token&&request===onlineComplaintInbox.listRequest&&state.page==='complaint'){
+  onlineComplaintInbox.signature='';
+  root.textContent=dashboardText('تعذر تحميل الشكاوى. حاول مرة أخرى.','Could not load complaints. Please retry.');
+ }}
+}
 const ORDER_ACTION_COMMANDS_KEY='cc_pending_order_actions_v1';
 function orderActionFingerprint(order,action,extra={}){
  const strict=['accept','reject','dispatch','deliver','fail'].includes(action);
@@ -412,6 +547,7 @@ async function runLivePollLoop(){
  livePollTimer=null;
  if(Date.now()-lastFullReconcile>=60000)await liveBootstrap();else await livePoll();
  if(!liveToken||token!==liveToken)return;
+ void pollOnlineComplaints();
  const delay=livePollFailures?Math.min(10000,1000*Math.pow(2,Math.min(livePollFailures,3))):1000;
  livePollTimer=setTimeout(runLivePollLoop,delay);
 }
@@ -439,7 +575,7 @@ function saveLiveSession(info,persistent=sessionPersistent){
  if(sessionPersistent)localStorage.setItem('cc_keep_signed_in','1');else localStorage.removeItem('cc_keep_signed_in');
 }
 function sanitizeLocalStateForRole(role){const readable={Admin:LIVE_KEYS,'Call Center Agent':LIVE_KEYS,'Branch Manager':new Set(['cc74_menu','cc76_categories','cc74_item_mods','cc6_area_routes','cc6_orders','cc6_audit','cc6_avail','cc6_modifier_avail','cc6_branch_load','cc6_hours','cc6_layout','cc6_branches']),Supervisor:new Set(['cc6_branches','cc6_area_routes','cc6_orders','cc6_audit','cc6_avail','cc6_modifier_avail','cc6_branch_load','cc6_hours'])}[role]||new Set();for(const k of LIVE_KEYS)if(!readable.has(k))localStorage.removeItem(k)}
-function clearLiveSession(){orderMemoryCache=[];liveOrdersCheckpoint='';lastFullReconcile=0;try{localStorage.removeItem('cc6_orders')}catch{}livePollFailures=0;liveToken='';window.CCOrderReads?.reset();state.complaintOrderSnapshot=null;state.complaintOrderId=null;state.complaintCustomerPhone=null;sessionPersistent=false;state.sessionRole=null;state.sessionBranch=null;state.sessionUser=null;window.CCOrderSubmissions?.sessionChanged();state.deviceHealth={};state.deviceHealthFetchedAt=0;state.deviceHealthStatus='checking';state.deviceHealthLastAttemptAt=0;['cc_live_token','cc_live_role','cc_live_branch','cc_live_user'].forEach(k=>{localStorage.removeItem(k);sessionStorage.removeItem(k)});localStorage.removeItem('cc_keep_signed_in');if(livePollTimer)clearTimeout(livePollTimer);if(deviceHealthTimer)clearInterval(deviceHealthTimer);livePollTimer=null;deviceHealthTimer=null}
+function clearLiveSession(){orderMemoryCache=[];liveOrdersCheckpoint='';lastFullReconcile=0;try{localStorage.removeItem('cc6_orders')}catch{}livePollFailures=0;liveToken='';resetOnlineComplaints();window.CCOrderReads?.reset();state.complaintOrderSnapshot=null;state.complaintOrderId=null;state.complaintCustomerPhone=null;sessionPersistent=false;state.sessionRole=null;state.sessionBranch=null;state.sessionUser=null;window.CCOrderSubmissions?.sessionChanged();state.deviceHealth={};state.deviceHealthFetchedAt=0;state.deviceHealthStatus='checking';state.deviceHealthLastAttemptAt=0;['cc_live_token','cc_live_role','cc_live_branch','cc_live_user'].forEach(k=>{localStorage.removeItem(k);sessionStorage.removeItem(k)});localStorage.removeItem('cc_keep_signed_in');if(livePollTimer)clearTimeout(livePollTimer);if(deviceHealthTimer)clearInterval(deviceHealthTimer);livePollTimer=null;deviceHealthTimer=null}
 function currentUserLabel(){return state.sessionUser?.fullName||state.sessionUser?.username||currentRole()}
 function sessionLabel(){const u=state.sessionUser;if(!u)return 'Not signed in';return `${u.fullName||u.username} · ${u.role}${u.branch?' · '+u.branch:''}`}
 function sessionInitials(u){const raw=String(u?.fullName||u?.username||'').trim();if(!raw)return '?';const parts=raw.split(/\s+/).filter(Boolean);return (parts.length>1?(parts[0][0]+parts[parts.length-1][0]):raw.slice(0,2)).toUpperCase()}
@@ -741,7 +877,7 @@ function renderComplaintTypeOptions(){
  if(list.some(x=>String(x.id)===String(prev)))el.value=prev;
 }
 function resetComplaintForm(){state.complaintCustomerPhone=null;state.complaintOrderId=null;state.complaintOrderSnapshot=null;state.complaintMode=null;$('saveComplaint').disabled=false;$('complaintCustomerSearch').value='';$('complaintCustomerResults').innerHTML='';$('complaintCustomerDetails').innerHTML='';$('complaintCustomerDetails').classList.add('hidden');$('complaintOrderMatches').innerHTML='';$('complaintOrderDetails').classList.add('hidden');$('complaintOrderDetailsEmpty')?.classList.remove('hidden');$('complaintOrderDate').value='';$('complaintOrderTime').value='';$('complaintOrderDate').disabled=false;$('complaintOrderTime').disabled=false;$('complaintBranch').disabled=false;$('complaintProblemItems').innerHTML='';$('complaintManualItems').value='';$('complaintManualItemsWrap').classList.add('hidden');$('complaintText').value='';$('complaintSaveMsg').textContent='';refreshBranchSelectors();renderComplaintTypeOptions();if($('complaintType'))$('complaintType').value=''}
-function openComplaintPage(){resetComplaintForm();showPage('complaint');setTimeout(()=>$('complaintCustomerSearch').focus(),30)}
+function openComplaintPage(){resetComplaintForm();showPage('complaint');void loadOnlineComplaints();setTimeout(()=>$('complaintCustomerSearch').focus(),30)}
 function complaintCustomerMatches(q){q=q.trim().toLowerCase();if(!q)return[];const digits=phoneNorm(q);return Object.values(customers()).filter(c=>{const full=((c.firstName||'')+' '+(c.lastName||'')).toLowerCase();return (digits.length>=4&&String(c.phone||'').includes(digits))||full.includes(q)}).slice(0,12)}
 function searchComplaintCustomer(){const q=$('complaintCustomerSearch').value.trim();if(!q)return alert('Enter customer phone number.');const found=complaintCustomerMatches(q);if(!found.length){$('complaintCustomerResults').innerHTML='<div class="helper">No saved customer found.</div>';return}const exactPhone=found.find(c=>phoneNorm(c.phone)===phoneNorm(q));if(exactPhone||found.length===1)return selectComplaintCustomer((exactPhone||found[0]).phone);$('complaintCustomerResults').innerHTML=found.map(c=>`<button class="complaint-customer-result" data-complaint-phone="${c.phone}"><b>${escapeHtml(c.firstName)} ${escapeHtml(c.lastName)}</b><br><span class="helper">${escapeHtml(c.phone)} · ${orderStats(c.phone).count} previous order(s)</span></button>`).join('');$('complaintCustomerResults').querySelectorAll('[data-complaint-phone]').forEach(b=>b.onclick=()=>selectComplaintCustomer(b.dataset.complaintPhone))}
 function selectComplaintCustomer(phone){const c=customers()[phone];if(!c)return;state.complaintCustomerPhone=phone;state.complaintOrderId=null;state.complaintOrderSnapshot=null;state.complaintMode=null;$('complaintCustomerSearch').value=c.phone;$('complaintCustomerResults').innerHTML='';const st=orderStats(phone);$('complaintCustomerDetails').classList.remove('hidden');$('complaintCustomerDetails').innerHTML=`<b>${escapeHtml(c.firstName)} ${escapeHtml(c.lastName)}</b><br>${escapeHtml(c.phone)}<br>Previous orders: <b data-complaint-stats>${st.count}</b>${c.vip?'<br><b>VIP</b>':''}${c.blacklist?'<br><b style="color:#b42318">BLACKLIST: '+escapeHtml(c.blacklistReason||'')+'</b>':''}`;renderComplaintOrderMatches()}

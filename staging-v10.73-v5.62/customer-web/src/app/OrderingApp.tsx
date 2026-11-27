@@ -301,8 +301,7 @@ export class OrderingApp extends React.Component<Props, State> {
   /* ----------------------------------------------------------------- navigation */
 
   componentDidMount() {
-    const { screen, itemKey } = parsePath(window.location.pathname);
-    if (screen !== 'menu') this.setState({ screen, itemKey: itemKey ?? null });
+    this.onPop();
     window.addEventListener('popstate', this.onPop);
     window.addEventListener('storage', this.onStorage);
     void this.restorePending();
@@ -341,6 +340,11 @@ export class OrderingApp extends React.Component<Props, State> {
 
   private onPop = () => {
     const { screen, itemKey } = parsePath(window.location.pathname);
+    if (['checkout', 'confirm', 'complaint'].includes(screen) && !readCustomerSession()?.user?.id) {
+      window.history.replaceState({ screen: 'signin' }, '', pathFor('signin'));
+      this.setState({ screen: 'signin', desiredAfterAuth: screen === 'confirm' ? 'orders' : screen, addressPickerOpen: false });
+      return;
+    }
     this.setState({ screen, itemKey: itemKey ?? this.state.itemKey, addressPickerOpen: false });
   };
 
@@ -357,7 +361,11 @@ export class OrderingApp extends React.Component<Props, State> {
   }
 
   private fail = (cause: unknown) => {
-    const error = cause instanceof Error ? cause.message : String(cause);
+    let error = cause instanceof Error ? cause.message : String(cause);
+    if (cause instanceof CustomerRequestError &&
+        /^(No customer-web branch (?:is )?available|Delivery channel is disabled|No customer delivery rule for this area)$/i.test(error)) {
+      error = this.t['checkout.unavailable'];
+    }
     this.setState({ error, busy: false });
   };
 
@@ -814,15 +822,22 @@ export class OrderingApp extends React.Component<Props, State> {
       const guest = this.scope === 'guest' ? { cart: this.state.cart, orderNote: this.state.orderNote, promo: this.state.promo } : null;
       this.scope = readCustomerSession()?.user?.id || 'guest';
       const draft = readDraft(this.scope);
-      const adopted = draft.cart.length ? draft : guest || draft;
+      const adopted = guest?.cart.length ? {
+        cart: guest.cart.reduce(mergeCartLine, draft.cart),
+        orderNote: guest.orderNote || draft.orderNote,
+        promo: guest.promo || draft.promo,
+      } : draft;
       saveDraft(this.scope, adopted);
       this.setState({ ...adopted, quote: null, pendingOrder: null });
       localStorage.removeItem(draftKey('guest'));
       await this.restorePending();
       const profile = await this.loadAccount();
       const target = this.state.desiredAfterAuth || 'menu';
-      this.setState({ signedIn: true, profile: profile || this.state.profile, busy: false, password: '', desiredAfterAuth: null, screen: target });
-      this.push(target);
+      const resume = target === 'checkout' ? 'cart' : target;
+      this.push(resume);
+      this.setState({ signedIn: true, profile: profile || this.state.profile, busy: false, password: '', desiredAfterAuth: null, screen: resume }, () => {
+        if (target === 'checkout') void this.reviewCheckout();
+      });
     } catch (cause) {
       this.setState({ authError: cause instanceof Error ? cause.message : String(cause), busy: false });
     }
@@ -1263,6 +1278,11 @@ export class OrderingApp extends React.Component<Props, State> {
       profileName: [s.profile?.firstName, s.profile?.lastName].filter(Boolean).join(' '),
       profileEdit: s.screen === 'profile' && s.signedIn,
       accountLanguage: s.screen === 'language',
+      complaintOpen: s.screen === 'complaint' && s.signedIn,
+      goComplaint: () => {
+        if (s.signedIn) this.go('complaint');
+        else { this.setState({ desiredAfterAuth: 'complaint' }); this.go('signin'); }
+      },
       profileEditName: s.profileEditName ?? [s.profile?.firstName, s.profile?.lastName].filter(Boolean).join(' '),
       profileEmail: s.signedIn ? readCustomerSession()?.user?.email ?? '' : '',
       openProfile: this.openProfile,

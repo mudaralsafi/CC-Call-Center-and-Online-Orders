@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { ComplaintError, submitComplaint } from "../_shared/customer-complaints.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const CUSTOMER_CHANNEL = "customer_web";
@@ -442,6 +443,8 @@ Deno.serve(async (req) => {
     const parts = new URL(req.url).pathname.split("/").filter(Boolean);
     const path = parts[parts.length - 1] || "profile";
     const action = path === "city-center-customer-api" ? "profile" : path;
+    if (action === "complaint-submit" && Number(req.headers.get("content-length")) > 3 * 1024 * 1024)
+      return json({ error: "Photo exceeds 2 MB." }, 413);
     const body = await req.json().catch(() => ({}));
     let customer = await ensureCustomer(auth, body.phone);
 
@@ -519,9 +522,12 @@ Deno.serve(async (req) => {
 
     if (action === "orders") return json({ orders: await orderHistory(customer.id) });
     if (action === "track") return json({ order: await trackedOrder(customer.id, body.orderNo) });
+    if (action === "complaint-submit")
+      return json(await submitComplaint(rest, customer, body, (orderNo) => trackedOrder(customer.id, orderNo)));
 
     return json({ error: "Not found" }, 404);
   } catch (error) {
+    if (error instanceof ComplaintError) return json({ error: error.message }, error.status);
     if (error instanceof CustomerCreateError) return json({ error: error.message }, error.status);
     console.error(error);
     const message = error instanceof Error ? error.message : String(error);

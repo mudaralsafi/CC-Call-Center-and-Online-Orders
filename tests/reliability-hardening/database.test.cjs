@@ -81,6 +81,23 @@ test('internal new RPCs are not executable by anon or authenticated',async()=>{
  const unsafe=await q("select to_jsonb(count(*)) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and proname in ("+names.map(lit).join(',')+") and (has_function_privilege('anon',p.oid,'execute') or has_function_privilege('authenticated',p.oid,'execute')); ");assert.equal(unsafe,0);
 });
 
+test('website complaints have one reference, one claiming agent, and no anonymous table access',async()=>{
+ const customer=randomUUID(),request=randomUUID(),otherAgent=randomUUID();
+ await q(`insert into cc_customers_core(id,phone,normalized_phone,first_name,last_name)
+   values(${lit(customer)},${lit('complaint-audit-'+customer)},${lit('complaint-audit-'+customer)},'QA','Customer');`);
+ const insert=`insert into cc_customer_complaints(customer_id,request_id,category,details,customer_name,contact_phone)
+   values(${lit(customer)},${lit(request)},'other','An example complaint','QA Customer','07000000000')
+   on conflict(customer_id,request_id) do nothing returning to_jsonb(id);`;
+ const attempts=await Promise.all([q(insert),q(insert)]);
+ assert.equal(attempts.filter(Boolean).length,1);
+ const complaint=attempts.find(Boolean);
+ const claim=(agent)=>q(`update cc_customer_complaints set status='in_progress',claimed_by=${lit(agent)},claimed_at=now()
+   where id=${lit(complaint)} and status='new' returning to_jsonb(claimed_by);`);
+ const claimed=await Promise.all([claim(actor),claim(otherAgent)]);
+ assert.equal(claimed.filter(Boolean).length,1);
+ assert.equal(await q("select to_jsonb(has_table_privilege('anon','public.cc_customer_complaints','SELECT') OR has_table_privilege('authenticated','public.cc_customer_complaints','SELECT'));"),false);
+});
+
 test('168 role/state/action rules still hold after the reliability migrations',async()=>{
  const states={};
  for(const status of ['waiting','accepted','dispatched','delivered','failed','cancelled']){
