@@ -368,6 +368,11 @@ export class OrderingApp extends React.Component<Props, State> {
         /^(No customer-web branch (?:is )?available|Delivery channel is disabled|No customer delivery rule for this area)$/i.test(error)) {
       error = this.t['checkout.unavailable'];
     }
+    if (cause instanceof CustomerRequestError && /^Checkout total changed\./.test(error)) {
+      error = this.props.locale === 'ar'
+        ? 'تغيّر إجمالي الطلب. راجع المبلغ الجديد قبل الإرسال.'
+        : 'The order total changed. Review the new total before sending.';
+    }
     this.setState({ error, busy: false });
   };
 
@@ -740,6 +745,7 @@ export class OrderingApp extends React.Component<Props, State> {
           platform: 'web', clientRequestId: crypto.randomUUID(), serviceType: 'delivery',
           addressId: this.state.selectedAddressId, items: this.orderItemsPayload(),
           promoCode: this.state.promo.trim(), deliveryWhen: 'now', generalNotes: this.state.orderNote.trim(),
+          expectedSubtotal: this.state.quote.subtotal, expectedTotal: this.state.quote.finalTotal,
         }, { cart: this.state.cart, orderNote: this.state.orderNote, promo: this.state.promo });
       }
       this.setState({ pendingOrder: pending });

@@ -2952,6 +2952,25 @@ html[dir="rtl"] .dashboard-kpi>strong{grid-column:2}
 .cc-admin-shortcuts button:hover strong { text-decoration: underline; }
 .cc-admin-shortcut-arrow { color: #526173; font-size: 23px; line-height: 1; }
 html[dir="rtl"] .cc-admin-shortcut-arrow { transform: scaleX(-1); }
+.cc-menu-online-pricing {
+  margin-block-start: 18px;
+  padding: 14px;
+  border: 1px solid #d9e0e8;
+  border-radius: 10px;
+  background: #f7f9fc;
+}
+.cc-menu-online-pricing h3 { margin: 0 0 11px; }
+.cc-menu-online-pricing-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.cc-menu-online-pricing-form > [data-pricing-override-row][hidden] { display: none !important; }
+.cc-menu-online-pricing-summary, .cc-menu-online-pricing-actions, .cc-menu-online-pricing-form > [role="status"] { grid-column: 1 / -1; }
+.cc-menu-online-pricing-summary, .cc-menu-online-pricing-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.cc-menu-online-pricing-summary output { color: #10233b; font-weight: 800; }
+.cc-menu-online-pricing-form > [role="status"] { margin: 0; }
+.cc-channel-price-link { display: grid; gap: 5px; justify-items: start; }
+.cc-channel-price-link small { color: #526173; }
+@media (max-width: 600px) {
+  .cc-menu-online-pricing-form { grid-template-columns: 1fr; }
+}
 @media (min-width: 980px) {
   #adminApp.cc-admin-portal .cc-admin-shell { display: grid !important; grid-template-columns: 258px minmax(0, 1fr) !important; align-items: stretch; }
   html[dir] #adminApp.cc-admin-portal .cc-admin-sidebar {

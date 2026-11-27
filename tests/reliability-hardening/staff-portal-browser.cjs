@@ -32,6 +32,9 @@ async function main() {
     let homeRequests = 0;
     let onlineActive = true;
     let hasDraft = true;
+    let item = { id: 'qa-online-item', sku: 'CC-1001', base_sku: 'CC-1001', base_price: 5000, price: 5000,
+      price_override: null, name_en: 'Synthetic Burger', name_ar: 'بركر تجريبي',
+      is_active: true, updated_at: '2026-11-27T12:00:00Z' };
 
     await context.addInitScript(() => localStorage.setItem('cc_ui_language', 'en'));
     await context.route('**/*', route => {
@@ -58,7 +61,18 @@ async function main() {
             draft_updated_at: hasDraft ? '2026-11-27T12:00:00Z' : '2026-11-26T12:00:00Z' }
         } });
       }
-      if (endpoint === 'bootstrap') return route.fulfill({ json: { user: users[token], state: {}, versions: {} } });
+      if (endpoint === 'item-pricing') {
+        assert.equal(token, 'qa-admin');
+        if (req.method() === 'POST') {
+          const body = req.postDataJSON();
+          assert.equal(body.updatedAt, item.updated_at);
+          item = { ...item, price_override: body.priceOverride, price: body.priceOverride ?? item.base_price,
+            name_ar: body.nameAr, updated_at: '2026-11-27T12:00:01Z' };
+        } else assert.equal(url.searchParams.get('sku'), 'CC-1001');
+        return route.fulfill({ json: { item } });
+      }
+      if (endpoint === 'bootstrap') return route.fulfill({ json: { user: users[token],
+        state: { cc74_menu: [{sku:'CC-1001',name:'Synthetic Burger',category:'Burgers',price:5000}] }, versions: {} } });
       return route.fulfill({ json: { state: {}, versions: {}, rows: [], orders: [], complaints: [], jobs: [] } });
     });
     const page = await context.newPage();
@@ -94,6 +108,26 @@ async function main() {
     await page.locator('#adminNavigation [data-atab="pos"]').click();
     await page.locator('#adminPos').waitFor();
     assert.equal(await page.locator('#adminNavigation [data-atab="pos"]').getAttribute('aria-current'), 'page');
+    await page.locator('[data-edit-menu="CC-1001"]').click();
+    const pricing = page.locator('#menuOnlinePricing');
+    await pricing.locator('form').waitFor();
+    assert.match(await pricing.locator('[data-pricing-effective]').textContent(), /5,000/);
+    await page.locator('#editItemPrice').fill('6250');
+    assert.match(await pricing.locator('[data-pricing-effective]').textContent(), /6,250/);
+    await pricing.locator('[data-field="override"]').check();
+    await pricing.locator('[data-field="overridePrice"]').fill('6750');
+    assert.match(await pricing.locator('[data-pricing-effective]').textContent(), /6,750/);
+    await pricing.locator('[data-field="nameAr"]').fill('بركر تجريبي معدل');
+    await pricing.getByRole('button', { name: 'Save Online Ordering' }).click();
+    await pricing.getByText('Online settings saved.').waitFor();
+    assert.equal(item.price_override, 6750);
+    await pricing.locator('[data-field="override"]').uncheck();
+    await pricing.getByRole('button', { name: 'Save Online Ordering' }).click();
+    await pricing.getByText('Online settings saved.').waitFor();
+    assert.equal(item.price_override, null);
+    await page.locator('#closeMenuEditor').click();
+    console.log('PASS the Admin item editor previews shared pricing and saves or clears an online override');
+
     await page.locator('#adminNavigation [data-atab="home"]').click();
     await page.locator('#adminHome').waitFor();
 

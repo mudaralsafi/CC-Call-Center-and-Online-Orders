@@ -260,7 +260,7 @@ async function adminBootstrap() {
     readRows(`cc_sales_channels?select=*&code=eq.${CHANNEL}&limit=1`),
     readRows(`cc_channel_delivery_providers?select=*&channel_code=eq.${CHANNEL}&order=name_en.asc`),
     readRows(`cc_channel_menu_categories?select=*&channel_code=eq.${CHANNEL}&order=sort_order.asc,name_en.asc`),
-    readRows(`cc_channel_menu_items?select=*&channel_code=eq.${CHANNEL}&order=sort_order.asc,name_en.asc`),
+    readRows(`cc_effective_channel_menu_items?select=*&channel_code=eq.${CHANNEL}&order=sort_order.asc,name_en.asc`),
     readRows(`cc_channel_modifier_groups?select=*&channel_code=eq.${CHANNEL}&order=sort_order.asc,name_en.asc`),
     readRows(`cc_channel_modifier_options?select=*&channel_code=eq.${CHANNEL}&order=sort_order.asc,name_en.asc`),
     readRows(`cc_channel_branches?select=*&channel_code=eq.${CHANNEL}&order=sort_order.asc`),
@@ -312,10 +312,19 @@ Deno.serve(async (req) => {
   try {
     const session = await sessionFromRequest(req);
     if (!session) return json(req, { error: "Admin permission required" }, 403);
-    const parts = new URL(req.url).pathname.split("/").filter(Boolean);
+    const url = new URL(req.url);
+    const parts = url.pathname.split("/").filter(Boolean);
     const slugIndex = parts.lastIndexOf("city-center-customer-admin-api");
     const action = slugIndex >= 0 ? (parts[slugIndex + 1] || "bootstrap") : (parts.at(-1) || "bootstrap");
     if (action === "bootstrap" && req.method === "GET") return json(req, await adminBootstrap());
+
+    if (action === "item-pricing" && req.method === "GET") {
+      const sku = text(url.searchParams.get("sku"), 80);
+      if (!sku) return json(req, { error: "SKU is required." }, 400);
+      const rows = await readRows(`cc_effective_channel_menu_items?select=*&channel_code=eq.${CHANNEL}&base_sku=eq.${encodeURIComponent(sku)}&limit=2`);
+      if (rows.length > 1) return json(req, { error: "More than one online listing is linked to this item." }, 409);
+      return json(req, { item: rows[0] || null });
+    }
 
     if (action === "card-image") {
       const form = await req.formData();
@@ -523,29 +532,81 @@ Deno.serve(async (req) => {
       return json(req, { category: saved });
     }
 
-    if (action === "item") {
-      const id = optionalUuid(body.id) || crypto.randomUUID();
-      const before = (await readRows(`cc_channel_menu_items?select=*&channel_code=eq.${CHANNEL}&id=eq.${id}&limit=1`))[0] || null;
-      const sku = text(body.sku || before?.sku, 80).toUpperCase();
-      const nameEn = text(body.nameEn, 200);
+    if (action === "item-pricing" && req.method === "POST") {
+      const id = optionalUuid(body.id);
+      const updatedAt = text(body.updatedAt, 80);
+      if (!id || !updatedAt) return json(req, { error: "Open the item again before changing online pricing." }, 400);
       const nameAr = text(body.nameAr, 200);
-      if (!sku || !nameEn || !hasArabicText(nameAr)) return json(req, { error: "SKU plus English and a valid Arabic product name are required" }, 400);
-      const saved = await writeRow("cc_channel_menu_items", {
-        channel_code: CHANNEL,
-        id,
-        source_item_id: before?.source_item_id || null,
-        sku,
-        category_id: optionalUuid(body.categoryId),
+      const nameEn = text(body.nameEn, 200);
+      if (!nameEn || !hasArabicText(nameAr) || typeof body.active !== "boolean") {
+        return json(req, { error: "Enter valid English and Arabic product names and online visibility." }, 400);
+      }
+      const override = body.priceOverride;
+      if (override !== null && (typeof override !== "number" || !Number.isFinite(override) || override < 0)) {
+        return json(req, { error: "Enter a valid online price." }, 400);
+      }
+      const filter = `channel_code=eq.${CHANNEL}&id=eq.${encodeURIComponent(id)}`;
+      const before = (await readRows(`cc_effective_channel_menu_items?select=*&${filter}&limit=1`))[0];
+      if (!before?.base_sku || !before.source_item_id) return json(req, { error: "Linked online item not found." }, 404);
+      const rows = await patchRows("cc_channel_menu_items", `${filter}&updated_at=eq.${encodeURIComponent(updatedAt)}&source_item_id=eq.${encodeURIComponent(before.source_item_id)}`, {
         name_en: nameEn,
         name_ar: nameAr,
-        description_en: text(body.descriptionEn, 1000) || null,
-        description_ar: text(body.descriptionAr, 1000) || null,
-        price: Math.max(0, number(body.price, 0)),
-        image_url: text(body.imageUrl, 1000) || null,
-        allow_item_notes: bool(body.allowItemNotes, true),
+        is_active: body.active,
+        price_override: override,
+      });
+      if (!rows.length) return json(req, { error: "Online item changed. Reopen it before saving again." }, 409);
+      const saved = (await readRows(`cc_effective_channel_menu_items?select=*&${filter}&limit=1`))[0];
+      await audit(session, "update", "item_pricing", id, before, saved);
+      return json(req, { item: saved });
+    }
+
+    if (action === "item") {
+      const id = optionalUuid(body.id) || crypto.randomUUID();
+      const filter = `channel_code=eq.${CHANNEL}&id=eq.${encodeURIComponent(id)}`;
+      const before = (await readRows(`cc_effective_channel_menu_items?select=*&${filter}&limit=1`))[0] || null;
+      const sku = text(body.sku || before?.sku, 80).toUpperCase();
+      const nameEn = text(body.nameEn ?? before?.name_en, 200);
+      const nameAr = text(body.nameAr ?? before?.name_ar, 200);
+      if (!sku || !nameEn || !hasArabicText(nameAr)) return json(req, { error: "SKU plus English and a valid Arabic product name are required" }, 400);
+      // A new online listing for an existing SKU adopts the shared price by default.
+      const shared = before ? null : (await readRows(
+        `cc_menu_items_core?select=id,price&sku=eq.${encodeURIComponent(sku)}&legacy_present=is.true&limit=1`,
+      ))[0];
+      if (!before && !shared && (body.price === "" || body.price == null ||
+        !Number.isFinite(Number(body.price)) || Number(body.price) < 0)) {
+        return json(req, { error: "Enter a price for an online-only item." }, 400);
+      }
+      const record: Record<string, unknown> = {
+        channel_code: CHANNEL,
+        id,
+        source_item_id: before?.source_item_id || shared?.id || null,
+        sku,
+        category_id: body.categoryId === undefined ? before?.category_id || null : optionalUuid(body.categoryId),
+        name_en: nameEn,
+        name_ar: nameAr,
+        description_en: text(body.descriptionEn ?? before?.description_en, 1000) || null,
+        description_ar: text(body.descriptionAr ?? before?.description_ar, 1000) || null,
+        image_url: text(body.imageUrl ?? before?.image_url, 1000) || null,
+        allow_item_notes: bool(body.allowItemNotes, before?.allow_item_notes ?? true),
         sort_order: Math.round(number(body.sortOrder, before?.sort_order || 0)),
-        is_active: bool(body.active, true),
-      }, "channel_code,id");
+        is_active: bool(body.active, before?.is_active ?? true),
+      };
+      if (shared) record.price = shared.price;
+      else if (!before?.source_item_id) record.price = Math.max(0, number(body.price ?? before?.price, 0));
+      else if (!before.base_sku && body.price !== undefined) {
+        // Retired base items keep their existing listing and can be managed as online-only.
+        record.price_override = Math.max(0, number(body.price, before.price));
+      } else if (before.base_sku && body.price !== undefined && Number(body.price) !== Number(before.price)) {
+        return json(req, { error: "Edit linked prices in the shared item editor." }, 409);
+      }
+      if (before) {
+        const expected = text(body.updatedAt, 80);
+        const rows = await patchRows("cc_channel_menu_items", expected ? `${filter}&updated_at=eq.${encodeURIComponent(expected)}` : filter, record);
+        if (!rows.length) return json(req, { error: "Online item changed. Reload it before saving again." }, 409);
+      } else {
+        await writeRow("cc_channel_menu_items", record, "channel_code,id");
+      }
+      const saved = (await readRows(`cc_effective_channel_menu_items?select=*&${filter}&limit=1`))[0];
       await audit(session, before ? "update" : "create", "item", id, before, saved);
       return json(req, { item: saved });
     }

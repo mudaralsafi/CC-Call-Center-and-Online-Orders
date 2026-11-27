@@ -21,6 +21,40 @@ test('core genuine missing session still rejects access',async()=>{
  const h=edge('city-center-live-api',async()=>Response.json([]));
  const r=await h.handler(new Request('https://synthetic.invalid/bootstrap',{headers:{Authorization:'Bearer synthetic'}}));assert.equal(r.status,401);
 });
+test('the shared item editor accepts inherited and zero online prices only for admins and rejects stale changes',async()=>{
+ const id='7d68e5fb-e157-49db-84fa-6a59d732ca5a',sourceId='61df1d20-67c7-4302-b663-9f4fd2da93f6';
+ let role='Call Center Agent',priceOverride=null,version='2026-11-27T14:00:00Z',patches=0;
+ const snapshot=()=>({id,source_item_id:sourceId,base_sku:'CC-1001',base_price:5500,price:priceOverride??5500,price_override:priceOverride,updated_at:version});
+ const h=edge('city-center-customer-admin-api',async(raw,options={})=>{
+  const url=new URL(raw),table=url.pathname.split('/').at(-1);
+  if(table==='cc_sessions')return Response.json([{user_id:'qa-user',token_hash:'synthetic-hash',expires_at:'2099-01-01T00:00:00Z'}]);
+  if(table==='cc_users')return Response.json([{id:'qa-user',role,active:true,username:'test',full_name:'Synthetic admin'}]);
+  if(table==='cc_effective_channel_menu_items')return Response.json([snapshot()]);
+  if(table==='cc_channel_menu_items'&&options.method==='PATCH'){
+   if(url.searchParams.get('updated_at')!=='eq.'+version)return Response.json([]);
+   assert.equal(url.searchParams.get('source_item_id'),'eq.'+sourceId);
+   const fields=JSON.parse(options.body);
+   assert.deepEqual(Object.keys(fields).sort(),['is_active','name_ar','name_en','price_override']);
+   priceOverride=fields.price_override;version='2026-11-27T14:00:0'+(++patches)+'Z';
+   return Response.json([snapshot()]);
+  }
+  if(table==='cc_channel_admin_audit')return Response.json([]);
+  throw new Error('Unexpected fixture request: '+table);
+ });
+ const headers={Authorization:'Bearer synthetic'};
+ const post=(updatedAt,priceOverride)=>h.handler(new Request('https://synthetic.invalid/item-pricing',{method:'POST',headers,
+  body:JSON.stringify({id,updatedAt,priceOverride,nameEn:'Example',nameAr:'صنف تجريبي',active:true})}));
+ assert.equal((await post(version,6500)).status,403);
+ role='Admin';
+ const readResponse=await h.handler(new Request('https://synthetic.invalid/item-pricing?sku=CC-1001',{headers}));
+ assert.equal((await readResponse.json()).item.price,5500);
+ assert.equal((await post(version,-1)).status,400);
+ const prior=version, overrideResponse=await post(prior,0);
+ assert.equal((await overrideResponse.json()).item.price,0);
+ assert.equal((await post(prior,6000)).status,409);
+ assert.equal((await (await post(version,null)).json()).item.price,5500);
+ assert.equal(patches,2);
+});
 test('visible late commit is returned even with timestamp before cursor',async()=>{
  let fingerprint='before',snapshots=0;
  const h=edge('city-center-live-api',async url=>{
