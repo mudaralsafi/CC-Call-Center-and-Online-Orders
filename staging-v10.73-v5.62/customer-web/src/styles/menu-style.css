@@ -136,6 +136,8 @@
   border-radius: var(--cc-card-radius);
   background: var(--color-surface);
   box-shadow: var(--cc-card-shadow);
+}
+.cc-root [data-cc-element="orders.div.005"] {
   display: flex;
   gap: 12px;
 }

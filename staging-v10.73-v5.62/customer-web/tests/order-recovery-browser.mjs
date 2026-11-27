@@ -89,6 +89,8 @@ try {
   await el('shared.button.004').click();
   const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('cc.customer.cart.v1:qa-user')));
   assert.deepEqual(saved.cart[0].optionIds,['salad','salad','salad','hummus']);assert.equal(saved.cart[0].note,'No salt');
+  assert.equal(await el('cart.div.015').evaluate(element=>getComputedStyle(element).display),'block');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true,'Filled cart fits the mobile viewport');
   await page.reload();await el('cart.button.088').waitFor();
   assert.match(await page.locator('body').innerText(),/Salad/);
   await el('cart.button.088').click();await el('checkout.button.058').click();
