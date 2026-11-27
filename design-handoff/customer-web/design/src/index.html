@@ -1,0 +1,1878 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ستي سنتر · بأسلوب المنيو</title>
+<script src="./vendor/react.production.min.js"></script>
+<script src="./vendor/react-dom.production.min.js"></script>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet data-dc-atomics><script src="./city-center-config.js"></script><link rel="stylesheet" href="_ds/modernist-007b6dbb-df2d-41fd-907e-84888ed5038f/styles.css"><script src="_ds/modernist-007b6dbb-df2d-41fd-907e-84888ed5038f/_ds_bundle.js"></script><script src="./image-slot.js"></script><link rel="stylesheet" href="./fonts/fonts.css"><style>:root{--font-heading:'IBM Plex Sans Arabic',system-ui,sans-serif;--font-body:'IBM Plex Sans Arabic',system-ui,sans-serif;--font-heading-weight:700;--color-bg:#f5f4f3;--color-surface:#ffffff;--color-text:#201e1d;--color-divider:#e8e4e3;--color-neutral-300:#e6e2e1;--color-neutral-400:#d7d3d3;--color-neutral-500:#a19c9b;--color-neutral-600:#605d5d;--color-neutral-700:#4a4746;--color-accent-100:#fff2ef;--color-accent-200:#fbd9ce;--color-accent-400:#f59a7f;--color-accent-700:#ae1800;--ink:#201e1d;--sh:0 1px 6px rgba(32,30,29,.08)}h1,h2,h3,h4,h5,h6{letter-spacing:0;font-family:var(--font-heading);font-weight:700;color:var(--ink)}h1,h2{font-family:'Noto Kufi Arabic',sans-serif;font-weight:800}body{margin:0;background:#e8e5e3;font-family:var(--font-body);color:var(--ink)}input,textarea,button{font-family:inherit;font-size:inherit;color:inherit}input:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid var(--color-accent);outline-offset:2px}input:focus,textarea:focus{outline:none;border-color:var(--color-accent)!important}.cc-x{-ms-overflow-style:none;scrollbar-width:none}.cc-x::-webkit-scrollbar{display:none}a{color:var(--color-accent-700)}.ph{background:#efecea;display:flex;align-items:center;justify-content:center}.clamp2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}@keyframes ccdot{0%,80%,100%{opacity:.35;transform:translateY(0)}40%{opacity:1;transform:translateY(-6px)}}.cc-dot{animation:ccdot 1.1s infinite ease-in-out}@media (prefers-reduced-motion:reduce){.cc-dot{animation:none}}.clamp1{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}</style></helmet>
+
+<div dir="rtl" lang="ar" style="max-width:430px;margin:0 auto;min-height:100vh;background:var(--color-bg);display:flex;flex-direction:column;position:relative">
+
+<template id="__bundler_thumbnail"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="24" fill="#f5f4f3"/><circle cx="50" cy="50" r="30" fill="#d42a10"/><text x="50" y="60" font-family="sans-serif" font-size="26" font-weight="700" fill="#ffffff" text-anchor="middle">CC</text></svg></template>
+
+<!-- ============ SPLASH / LOADING ============ -->
+<sc-if value="{{ isSplash }}" hint-placeholder-val="{{ false }}">
+<div data-screen-label="Loading" style="position:relative;flex:1;min-height:100vh;overflow:hidden;background:var(--color-accent);display:flex;flex-direction:column">
+
+<sc-if value="{{ splashHasMedia }}" hint-placeholder-val="{{ true }}">
+<div style="position:absolute;inset:0"><image-slot id="cc-warm-splash" shape="rect" placeholder="صورة شاشة التحميل — اسحب صورة هنا"></image-slot></div>
+</sc-if>
+<sc-if value="{{ splashShowVideo }}" hint-placeholder-val="{{ false }}">
+<video src="{{ splashVideo }}" autoPlay="{{ true }}" muted="{{ true }}" playsInline="{{ true }}" preload="auto" onEnded="{{ endSplash }}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"></video>
+</sc-if>
+<sc-if value="{{ splashPlain }}" hint-placeholder-val="{{ false }}">
+<span aria-hidden="true" style="position:absolute;left:-90px;top:-70px;width:300px;height:300px;border-radius:50%;background:rgba(255,255,255,.08)"></span>
+<span aria-hidden="true" style="position:absolute;right:-110px;bottom:120px;width:280px;height:280px;border-radius:50%;background:rgba(255,255,255,.07)"></span>
+</sc-if>
+
+<div aria-hidden="true" style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(32,30,29,.10) 0%,rgba(32,30,29,0) 35%,rgba(32,30,29,.45) 70%,rgba(32,30,29,.82) 100%);pointer-events:none"></div>
+
+<sc-if value="{{ splashShowSkip }}" hint-placeholder-val="{{ false }}">
+<button type="button" onClick="{{ endSplash }}" style="position:absolute;top:18px;left:16px;z-index:2;display:flex;align-items:center;gap:6px;height:38px;padding:0 14px;border:0;border-radius:999px;background:rgba(32,30,29,.55);backdrop-filter:blur(6px);color:#fff;cursor:pointer;font:600 13px var(--font-heading)">تخطّي<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="m15 18-6-6 6-6"></path></svg></button>
+</sc-if>
+
+<div style="position:relative;z-index:1;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:0 24px 54px;text-align:center">
+<span style="display:inline-flex;align-items:center;justify-content:center;width:132px;height:132px;border-radius:38px;background:#fff;box-shadow:0 18px 40px -16px rgba(0,0,0,.45)"><img src="assets/logo-tight.png" alt="ستي سنتر" style="width:100px;height:auto"></span>
+<h1 style="margin:22px 0 0;font-size:26px;line-height:1.5;color:#fff">أطيب أكل… يوصلك سخن</h1>
+<p style="margin:4px 0 0;font-size:13px;color:rgba(255,255,255,.85)">توصيل لكل مناطقنا</p>
+<div role="status" aria-label="جاري التحميل" style="display:flex;gap:7px;margin-top:30px;direction:ltr">
+<span class="cc-dot" style="width:9px;height:9px;border-radius:50%;background:#fff"></span>
+<span class="cc-dot" style="width:9px;height:9px;border-radius:50%;background:#fff;animation-delay:.18s"></span>
+<span class="cc-dot" style="width:9px;height:9px;border-radius:50%;background:#fff;animation-delay:.36s"></span>
+</div>
+</div>
+
+</div>
+</sc-if>
+
+<!-- ============ LANGUAGE (first open) ============ -->
+<sc-if value="{{ isLang }}" hint-placeholder-val="{{ false }}">
+<div data-screen-label="Language" style="position:relative;flex:1;min-height:100vh;overflow:hidden;background:var(--color-accent);display:flex;flex-direction:column">
+<div style="position:absolute;inset:0 0 40% 0"><image-slot id="cc-warm-splash" shape="rect" placeholder="صورة الخلفية"></image-slot></div>
+<div aria-hidden="true" style="position:absolute;inset:0;background:rgba(32,30,29,.38);pointer-events:none"></div>
+
+<div style="position:relative;z-index:1;margin-top:auto;background:var(--color-bg);border-radius:30px 30px 0 0;padding:10px 20px 26px;box-shadow:0 -12px 30px -12px rgba(0,0,0,.35)">
+<div aria-hidden="true" style="width:44px;height:5px;border-radius:999px;background:var(--color-neutral-400);margin:0 auto 18px"></div>
+<div style="text-align:center">
+<h1 style="margin:0;font-size:24px;line-height:1.4">اختر لغتك</h1>
+<p style="margin:4px 0 0;font-size:13px;color:var(--color-neutral-600)">تكدر تغيّرها بعدين من حسابي</p>
+<p lang="en" dir="ltr" style="margin:2px 0 0;font-size:12px;color:var(--color-neutral-600)">Choose your language</p>
+</div>
+
+<div role="radiogroup" aria-label="اللغة" style="display:flex;flex-direction:column;gap:10px;margin-top:22px">
+<sc-for list="{{ langOpts }}" as="lo" hint-placeholder-count="2">
+<button type="button" role="radio" aria-checked="{{ lo.on }}" onClick="{{ lo.pick }}" style="display:flex;align-items:center;gap:14px;width:100%;box-sizing:border-box;height:66px;padding:0 16px;border-radius:20px;cursor:pointer;text-align:right;border:2px solid {{ lo.bc }};background:{{ lo.bg }}">
+<sc-if value="{{ lo.isAr }}" hint-placeholder-val="{{ true }}">
+<svg aria-hidden="true" width="34" height="24" viewBox="0 0 30 20" style="flex:none;border-radius:4px;box-shadow:0 0 0 1px rgba(0,0,0,.08)"><rect width="30" height="20" fill="#fff"/><rect width="30" height="6.67" fill="#ce1126"/><rect y="13.33" width="30" height="6.67" fill="#000"/><text x="15" y="12.3" text-anchor="middle" font-size="4.6" font-weight="700" fill="#007a3d" font-family="sans-serif">الله أكبر</text></svg>
+</sc-if>
+<sc-if value="{{ lo.isEn }}" hint-placeholder-val="{{ false }}">
+<svg aria-hidden="true" width="34" height="24" viewBox="0 0 60 40" style="flex:none;border-radius:4px;box-shadow:0 0 0 1px rgba(0,0,0,.08)"><clipPath id="ukc"><rect width="60" height="40"/></clipPath><g clip-path="url(#ukc)"><rect width="60" height="40" fill="#012169"/><path d="M0 0l60 40M60 0L0 40" stroke="#fff" stroke-width="8"/><path d="M0 0l60 40M60 0L0 40" stroke="#c8102e" stroke-width="3"/><path d="M30 0v40M0 20h60" stroke="#fff" stroke-width="12"/><path d="M30 0v40M0 20h60" stroke="#c8102e" stroke-width="7"/></g></svg>
+</sc-if>
+<span lang="{{ lo.code }}" style="flex:1;min-width:0;font:600 16px var(--font-heading)">{{ lo.label }}</span>
+<span aria-hidden="true" style="flex:none;width:26px;height:26px;box-sizing:border-box;border-radius:50%;border:2px solid {{ lo.dotBc }};background:{{ lo.dotBg }};display:flex;align-items:center;justify-content:center"><span style="width:9px;height:9px;border-radius:50%;background:#fff;opacity:{{ lo.dotOp }}"></span></span>
+</button>
+</sc-for>
+</div>
+
+<button type="button" onClick="{{ confirmLang }}" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:56px;margin-top:28px;border:0;border-radius:14px;cursor:pointer;font:700 15px var(--font-heading);background:var(--color-accent);color:#fff;box-shadow:0 10px 24px -10px rgba(212,42,16,.6)">{{ langCta }}</button>
+</div>
+</div>
+</sc-if>
+
+<!-- ============ WELCOME (first open) ============ -->
+<sc-if value="{{ isWelcome }}" hint-placeholder-val="{{ false }}">
+<div data-screen-label="Welcome" style="flex:1;min-height:100vh;display:flex;flex-direction:column;background:var(--color-bg)">
+
+<div style="position:relative;flex:1;min-height:420px;border-radius:0 0 32px 32px;overflow:hidden;background:var(--color-accent)">
+<div class="cc-x" onScroll="{{ onWelcomeScroll }}" style="position:absolute;inset:0;display:flex;overflow-x:auto;scroll-snap-type:x mandatory">
+<sc-for list="{{ welcomeSlides }}" as="ws" hint-placeholder-count="3">
+<div style="position:relative;flex:none;width:100%;height:100%;scroll-snap-align:start">
+<image-slot id="{{ ws.slotId }}" shape="rect" placeholder="صورة الترحيب"></image-slot>
+<div aria-hidden="true" style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(32,30,29,0) 45%,rgba(32,30,29,.75) 100%);pointer-events:none"></div>
+<div style="position:absolute;inset-inline:22px;bottom:46px;color:#fff;pointer-events:none">
+<h2 style="margin:0;font-size:25px;line-height:1.45;color:#fff">{{ ws.title }}</h2>
+<p style="margin:4px 0 0;font-size:13px;color:rgba(255,255,255,.88)">{{ ws.sub }}</p>
+</div>
+</div>
+</sc-for>
+</div>
+<span style="position:absolute;top:16px;right:16px;display:inline-flex;align-items:center;justify-content:center;width:62px;height:62px;border-radius:20px;background:#fff;box-shadow:0 10px 24px -12px rgba(0,0,0,.4)"><img src="assets/logo-tight.png" alt="ستي سنتر" style="width:48px;height:auto"></span>
+<div aria-hidden="true" style="position:absolute;bottom:20px;inset-inline:0;display:flex;justify-content:center;gap:6px;direction:ltr">
+<sc-for list="{{ welcomeDots }}" as="d" hint-placeholder-count="3"><span style="height:7px;border-radius:999px;width:{{ d.w }};background:{{ d.bg }}"></span></sc-for>
+</div>
+</div>
+
+<div style="padding:24px 22px 26px">
+<button type="button" onClick="{{ goSignin }}" style="display:flex;align-items:center;justify-content:center;gap:10px;width:100%;height:56px;border:0;border-radius:14px;cursor:pointer;font:700 15px var(--font-heading);background:var(--color-accent);color:#fff;box-shadow:0 10px 24px -10px rgba(212,42,16,.6)"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="3"></rect><path d="M11 18h2"></path></svg>تسجيل الدخول برقم الهاتف</button>
+
+<button type="button" onClick="{{ skipSignin }}" style="display:block;margin:14px auto 0;border:0;background:none;cursor:pointer;font:500 14px var(--font-body);color:var(--ink);text-decoration:underline;text-underline-offset:5px;text-decoration-color:var(--color-neutral-400);padding:6px 10px">تخطّي تسجيل الدخول</button>
+</div>
+</div>
+</sc-if>
+
+<!-- ============ HOME ============ -->
+<sc-if value="{{ isHome }}" hint-placeholder-val="{{ true }}">
+<div data-screen-label="Home" style="flex:1">
+
+<div style="display:flex;align-items:center;gap:10px;padding:14px 16px 10px;position:sticky;top:0;z-index:5;background:var(--color-bg)">
+<img src="assets/logo-tight.png" alt="ستي سنتر" style="height:38px;width:auto;flex:none">
+<button type="button" onClick="{{ goArea }}" style="flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:44px;padding:0 12px;background:#fff;border:0;border-radius:999px;box-shadow:var(--sh);cursor:pointer;text-align:right">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0"></path><circle cx="12" cy="10" r="3"></circle></svg>
+<span style="flex:1;min-width:0"><span style="display:block;font:400 10px var(--font-body);color:var(--color-neutral-600)">التوصيل إلى · {{ areaMins }} دقيقة</span><span style="display:block;font:600 13px var(--font-heading);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ areaName }}</span></span>
+<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--color-neutral-600)" stroke-width="2.4" stroke-linecap="round" style="flex:none"><path d="m6 9 6 6 6-6"></path></svg>
+</button>
+<button type="button" onClick="{{ goCart }}" aria-label="السلة" style="position:relative;flex:none;width:44px;height:44px;border-radius:50%;border:0;background:var(--ink);cursor:pointer;display:flex;align-items:center;justify-content:center">
+<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"></path><path d="M3 6h18"></path><path d="M16 10a4 4 0 0 1-8 0"></path></svg>
+<sc-if value="{{ hasCart }}" hint-placeholder-val="{{ false }}"><span style="position:absolute;top:-3px;left:-3px;min-width:20px;height:20px;padding:0 5px;box-sizing:border-box;border-radius:999px;background:var(--color-accent);border:2px solid var(--color-bg);color:#fff;font:700 10.5px var(--font-heading);display:flex;align-items:center;justify-content:center">{{ cartQty }}</span></sc-if>
+</button>
+</div>
+
+<sc-if value="{{ showPoster }}" hint-placeholder-val="{{ true }}">
+<div style="display:flex;align-items:baseline;justify-content:space-between;padding:12px 16px 10px"><h2 style="margin:0;font-size:17px">العروض</h2><span style="font:500 11.5px var(--font-body);color:var(--color-neutral-600)">اسحب لتشوف المزيد</span></div>
+<div id="promoRail" class="cc-x" onScroll="{{ onPromoScroll }}" onPointerDown="{{ pausePromo }}" onTouchStart="{{ pausePromo }}" style="display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding:2px 16px 4px;scroll-padding-inline:16px">
+
+<!-- Promo 0 · offer of the week -->
+<sc-if value="{{ mOffer }}" hint-placeholder-val="{{ true }}">
+<div style="flex:none;width:86%;scroll-snap-align:start;position:relative;overflow:hidden;border-radius:18px;background:#b3200c;min-height:172px;box-sizing:border-box;padding:14px;display:flex;gap:12px;color:#fff">
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px">
+<span style="align-self:flex-start;background:#fff;color:#ae1800;font-size:11.5px;font-weight:700;padding:3px 11px;border-radius:12px">عرض الأسبوع</span>
+<h3 style="margin:2px 0 0;font-family:'Noto Kufi Arabic',sans-serif;font-weight:800;font-size:19px;line-height:1.45;color:#fff">{{ mOffer.n }}</h3>
+<p class="clamp2" style="margin:0;font-size:12px;line-height:1.7;color:rgba(255,255,255,.92)">{{ mOffer.d }}</p>
+<div style="margin-top:auto;display:flex;align-items:center;gap:8px">
+<span style="background:#fff;color:#ae1800;font-weight:700;font-size:15px;padding:4px 12px;border-radius:12px">{{ mOffer.price }}</span>
+<button type="button" onClick="{{ mOffer.plus }}" aria-label="أضف {{ mOffer.n }}" style="width:34px;height:34px;border-radius:17px;border:0;background:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#b3200c" stroke-width="3" stroke-linecap="round"><path d="M5 12h14M12 5v14"></path></svg></button>
+</div>
+</div>
+<button type="button" onClick="{{ mOffer.open }}" aria-label="تفاصيل {{ mOffer.n }}" style="flex:none;width:104px;border-radius:14px;background:#fff;overflow:hidden;display:flex;border:0;padding:0;cursor:pointer"><img src="{{ mOffer.img }}" alt="" style="width:100%;height:100%;object-fit:cover"></button>
+</div>
+</sc-if>
+
+<!-- Promo 1 · offer -->
+<div style="flex:none;width:86%;scroll-snap-align:start;position:relative;overflow:hidden;border-radius:18px;background:var(--color-accent);min-height:172px;box-sizing:border-box;padding:18px 18px 16px;display:flex;gap:12px">
+<span aria-hidden="true" style="position:absolute;left:-36px;bottom:-56px;width:170px;height:170px;border-radius:50%;background:rgba(255,255,255,.10)"></span>
+<div style="position:relative;flex:1;min-width:0;display:flex;flex-direction:column">
+<span style="align-self:flex-start;font:600 10.5px var(--font-heading);color:var(--color-accent-700);background:#fff;padding:4px 10px;border-radius:999px">عرض اليوم</span>
+<h3 style="margin:10px 0 0;font-size:21px;line-height:1.4;color:#fff">خصم 20% على كل البيتزا</h3>
+<p style="margin:4px 0 0;font-size:12px;color:rgba(255,255,255,.9)">لحد نهاية الأسبوع</p>
+<button type="button" onClick="{{ openPromoCat }}" style="margin-top:auto;align-self:flex-start;display:flex;align-items:center;gap:6px;border:0;border-radius:999px;background:#fff;color:var(--color-accent-700);cursor:pointer;font:700 12.5px var(--font-heading);padding:9px 14px">اطلب الآن<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="m15 18-6-6 6-6"></path></svg></button>
+</div>
+<div style="position:relative;flex:none;width:112px;height:112px;align-self:center;border-radius:50%;overflow:hidden;background:rgba(255,255,255,.18)"><image-slot id="cc-warm-promo-1" shape="circle" placeholder="صورة العرض"></image-slot></div>
+</div>
+
+<!-- Promo 2 · code -->
+<div style="flex:none;width:86%;scroll-snap-align:start;position:relative;overflow:hidden;border-radius:18px;background:var(--ink);min-height:172px;box-sizing:border-box;padding:18px 18px 16px;display:flex;flex-direction:column">
+<span aria-hidden="true" style="position:absolute;left:-30px;top:-50px;width:150px;height:150px;border-radius:50%;background:rgba(255,255,255,.06)"></span>
+<span style="position:relative;align-self:flex-start;font:600 10.5px var(--font-heading);color:var(--ink);background:#fff;padding:4px 10px;border-radius:999px">كود خصم</span>
+<h3 style="position:relative;margin:10px 0 0;font-size:21px;line-height:1.4;color:#fff">خصم {{ promoPercent }}% على طلبك</h3>
+<div style="position:relative;display:flex;align-items:center;gap:8px;margin-top:auto;padding:5px;border-radius:16px;border:1.5px dashed rgba(255,255,255,.4)">
+<span style="flex:1;min-width:0;padding:0 10px;font:700 17px var(--font-heading);color:#fff;letter-spacing:2px;direction:ltr;text-align:right">{{ promoCode }}</span>
+<button type="button" onClick="{{ copyPromo }}" style="flex:none;display:flex;align-items:center;gap:6px;border:0;border-radius:12px;background:{{ copyBg }};color:{{ copyFg }};cursor:pointer;font:700 12.5px var(--font-heading);padding:9px 14px"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h10"></path></svg>{{ copyLabel }}</button>
+</div>
+<p style="position:relative;margin:8px 0 0;font-size:11.5px;color:#a1a1aa">{{ copyHint }}</p>
+</div>
+
+<!-- Promo 3 · offer -->
+<div style="flex:none;width:86%;scroll-snap-align:start;position:relative;overflow:hidden;border-radius:18px;background:#fff;box-shadow:var(--sh);min-height:172px;box-sizing:border-box;padding:18px 18px 16px;display:flex;gap:12px">
+<span aria-hidden="true" style="position:absolute;left:-40px;top:-40px;width:160px;height:160px;border-radius:50%;background:rgba(255,255,255,.22)"></span>
+<div style="position:relative;flex:1;min-width:0;display:flex;flex-direction:column">
+<span style="align-self:flex-start;font:600 10.5px var(--font-heading);color:#fff;background:var(--ink);padding:4px 10px;border-radius:999px">عروض الويكند</span>
+<h3 style="margin:10px 0 0;font-size:21px;line-height:1.4;color:var(--ink)">وجبات العائلة بسعر خاص</h3>
+<p style="margin:4px 0 0;font-size:12px;color:var(--color-neutral-700)">كل خميس وجمعة</p>
+<button type="button" onClick="{{ goMenu }}" style="margin-top:auto;align-self:flex-start;display:flex;align-items:center;gap:6px;border:0;border-radius:999px;background:var(--ink);color:#fff;cursor:pointer;font:700 12.5px var(--font-heading);padding:9px 14px">تصفّح القائمة<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="m15 18-6-6 6-6"></path></svg></button>
+</div>
+<div style="position:relative;flex:none;width:112px;height:112px;align-self:center;border-radius:50%;overflow:hidden;background:var(--color-bg)"><image-slot id="cc-warm-promo-3" shape="circle" placeholder="صورة العرض"></image-slot></div>
+</div>
+
+</div>
+<div aria-hidden="true" style="display:flex;justify-content:center;gap:6px;padding:10px 0 0">
+<sc-for list="{{ promoDots }}" as="d" hint-placeholder-count="4"><span style="height:7px;border-radius:999px;width:{{ d.w }};background:{{ d.bg }}"></span></sc-for>
+</div>
+</sc-if>
+
+<sc-for list="{{ mRowsTop }}" as="row" hint-placeholder-count="1">
+<section style="padding:16px 0 2px">
+<div style="padding:0 16px"><h2 style="margin:0;font-size:17px;line-height:1.5">{{ row.title }}</h2>
+<sc-if value="{{ row.sub }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px;color:var(--color-neutral-600)">{{ row.sub }}</div></sc-if></div>
+<div class="cc-x" style="display:flex;align-items:stretch;gap:12px;padding:10px 16px 14px;overflow-x:auto">
+<sc-for list="{{ row.items }}" as="f" hint-placeholder-count="3">
+<div style="flex:none;width:160px;background:{{ row.bg }};border:1px solid {{ row.bc }};border-radius:16px;overflow:hidden;box-shadow:0 2px 10px rgba(32,30,29,.07);display:flex;flex-direction:column">
+<button type="button" onClick="{{ f.open }}" style="position:relative;display:block;height:100px;padding:0;border:0;background:#efecea;cursor:pointer"><img src="{{ f.img }}" alt="" style="display:block;width:100%;height:100px;object-fit:cover"><span style="position:absolute;top:8px;right:8px;background:var(--color-accent);color:#fff;font-size:10.5px;font-weight:700;padding:2px 9px;border-radius:10px">{{ row.badge }}</span></button>
+<div style="position:relative;padding:9px 11px 11px;display:flex;flex-direction:column;gap:2px;flex:1">
+<button type="button" onClick="{{ f.plus }}" aria-label="أضف {{ f.n }}" style="position:absolute;top:-18px;left:10px;width:34px;height:34px;border-radius:17px;border:2px solid #fff;background:{{ f.plusBg }};color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font:700 13px var(--font-body);box-shadow:0 2px 6px rgba(32,30,29,.2)"><sc-if value="{{ f.inCart }}" hint-placeholder-val="{{ false }}">{{ f.qtyLabel }}</sc-if><sc-if value="{{ f.notInCart }}" hint-placeholder-val="{{ true }}"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M5 12h14M12 5v14"></path></svg></sc-if></button>
+<div style="font-weight:700;font-size:13.5px;line-height:1.4;padding-left:30px">{{ f.n }}</div>
+<sc-if value="{{ f.note }}" hint-placeholder-val="{{ false }}"><div style="font-size:11.5px;color:var(--color-neutral-600)">{{ f.note }}</div></sc-if>
+<div style="margin-top:auto;font-weight:700;font-size:13px;color:var(--color-accent-700)">{{ f.price }}</div>
+</div>
+</div>
+</sc-for>
+</div>
+</section>
+</sc-for>
+<div style="padding:22px 16px 10px"><h2 style="margin:0;font-size:17px">شنو تحب اليوم؟</h2><p style="margin:3px 0 0;font-size:12.5px;color:var(--color-neutral-600)">اختر القسم وتصفّح أصنافه</p></div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:0 16px">
+<sc-for list="{{ catTiles }}" as="c" hint-placeholder-count="13">
+<div style="display:flex;flex-direction:column;background:#fff;border-radius:16px;padding:6px;box-shadow:var(--sh);grid-column:{{ c.span }}">
+<div class="ph" style="position:relative;display:block;height:{{ c.h }};border-radius:17px;overflow:hidden"><image-slot id="{{ c.slotId }}" shape="rect" placeholder="صورة القسم"></image-slot></div>
+<button type="button" onClick="{{ c.pick }}" style="display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;text-align:right;border:0;background:none;cursor:pointer;padding:10px 8px 6px">
+<span style="flex:1;min-width:0;font:600 13.5px/1.4 var(--font-heading)">{{ c.full }}</span>
+<span aria-hidden="true" style="flex:none;width:28px;height:28px;border-radius:50%;background:var(--color-accent-100);display:flex;align-items:center;justify-content:center"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent-700)" stroke-width="2.8" stroke-linecap="round"><path d="m15 18-6-6 6-6"></path></svg></span>
+</button>
+</div>
+</sc-for>
+</div>
+
+<sc-for list="{{ mRowsBottom }}" as="row" hint-placeholder-count="2">
+<section style="padding:16px 0 2px">
+<div style="padding:0 16px"><h2 style="margin:0;font-size:17px;line-height:1.5">{{ row.title }}</h2>
+<sc-if value="{{ row.sub }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px;color:var(--color-neutral-600)">{{ row.sub }}</div></sc-if></div>
+<div class="cc-x" style="display:flex;align-items:stretch;gap:12px;padding:10px 16px 14px;overflow-x:auto">
+<sc-for list="{{ row.items }}" as="f" hint-placeholder-count="3">
+<div style="flex:none;width:160px;background:{{ row.bg }};border:1px solid {{ row.bc }};border-radius:16px;overflow:hidden;box-shadow:0 2px 10px rgba(32,30,29,.07);display:flex;flex-direction:column">
+<button type="button" onClick="{{ f.open }}" style="position:relative;display:block;height:100px;padding:0;border:0;background:#efecea;cursor:pointer"><img src="{{ f.img }}" alt="" style="display:block;width:100%;height:100px;object-fit:cover"><span style="position:absolute;top:8px;right:8px;background:var(--color-accent);color:#fff;font-size:10.5px;font-weight:700;padding:2px 9px;border-radius:10px">{{ row.badge }}</span></button>
+<div style="position:relative;padding:9px 11px 11px;display:flex;flex-direction:column;gap:2px;flex:1">
+<button type="button" onClick="{{ f.plus }}" aria-label="أضف {{ f.n }}" style="position:absolute;top:-18px;left:10px;width:34px;height:34px;border-radius:17px;border:2px solid #fff;background:{{ f.plusBg }};color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font:700 13px var(--font-body);box-shadow:0 2px 6px rgba(32,30,29,.2)"><sc-if value="{{ f.inCart }}" hint-placeholder-val="{{ false }}">{{ f.qtyLabel }}</sc-if><sc-if value="{{ f.notInCart }}" hint-placeholder-val="{{ true }}"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M5 12h14M12 5v14"></path></svg></sc-if></button>
+<div style="font-weight:700;font-size:13.5px;line-height:1.4;padding-left:30px">{{ f.n }}</div>
+<sc-if value="{{ f.note }}" hint-placeholder-val="{{ false }}"><div style="font-size:11.5px;color:var(--color-neutral-600)">{{ f.note }}</div></sc-if>
+<div style="margin-top:auto;font-weight:700;font-size:13px;color:var(--color-accent-700)">{{ f.price }}</div>
+</div>
+</div>
+</sc-for>
+</div>
+</section>
+</sc-for>
+<div style="height:28px"></div>
+</div>
+</sc-if>
+
+<!-- ============ MENU-FIRST HOME ============ -->
+<sc-if value="{{ isMenu }}" hint-placeholder-val="{{ false }}">
+<div data-screen-label="Menu" style="flex:1">
+
+<div id="mhdr" style="position:sticky;top:0;z-index:5;background:#fff;box-shadow:0 1px 0 #d7d3d3,0 6px 16px rgba(32,30,29,.07)">
+<header style="padding:10px 16px 8px;display:flex;align-items:center;justify-content:space-between;gap:12px">
+<h1 style="margin:0;font-size:19px;line-height:1.5">قائمة الطعام</h1>
+<span style="flex:none;background:#fff;border-radius:12px;padding:3px 6px;display:flex"><img src="assets/logo-tight.png" alt="ستي سنتر" style="height:42px;width:auto"></span>
+</header>
+<nav id="mpills" class="cc-x" aria-label="الأقسام" style="display:flex;gap:12px;padding:2px 16px 10px;overflow-x:auto;overflow-y:hidden">
+<sc-for list="{{ mPills }}" as="c" hint-placeholder-count="5">
+<button type="button" id="{{ c.id }}" onClick="{{ c.pick }}" aria-current="{{ c.cur }}" style="flex:none;width:66px;padding:0;border:0;background:transparent;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:5px;font:{{ c.w }} 12px/1.4 var(--font-body);color:{{ c.labelFg }}">
+<span style="display:block;width:62px;height:62px;box-sizing:border-box;border-radius:50%;padding:2px;border:2.5px solid {{ c.ring }};background:#fff;transition:border-color .25s"><img src="{{ c.img }}" alt="" style="display:block;width:100%;height:100%;border-radius:50%;object-fit:cover;background:#efecea"></span>
+<span style="max-width:72px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:color .25s">{{ c.s }}</span>
+</button>
+</sc-for>
+</nav>
+</div>
+
+<sc-for list="{{ mSections }}" as="sec" hint-placeholder-count="2">
+<section id="{{ sec.id }}" data-msec="{{ sec.idx }}" style="padding:0 16px">
+<div style="position:sticky;top:{{ secTop }};z-index:4;background:var(--color-bg);padding:14px 0 8px;display:flex;justify-content:space-between;align-items:baseline">
+<h2 style="margin:0;font-size:17px">{{ sec.title }}</h2>
+<span style="font-size:12px;color:#7d7979">{{ sec.count }}</span>
+</div>
+<div style="display:flex;flex-direction:column;gap:10px">
+<sc-for list="{{ sec.items }}" as="it" hint-placeholder-count="3">
+<article style="padding:12px;display:flex;gap:12px;background:#fff;border:1px solid transparent;border-radius:16px;box-shadow:0 1px 6px rgba(32,30,29,.07)">
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px">
+<sc-if value="{{ it.hasTags }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;flex-wrap:wrap;gap:6px">
+<sc-if value="{{ it.best }}" hint-placeholder-val="{{ false }}"><span style="display:inline-flex;align-items:center;gap:3px;background:#fff2ef;color:#ae1800;font-size:10.5px;font-weight:700;padding:2px 9px;border-radius:10px">الأكثر طلباً</span></sc-if>
+<sc-if value="{{ it.tag }}" hint-placeholder-val="{{ false }}"><span style="display:inline-flex;align-items:center;gap:3px;background:#fff1e0;color:#8a4300;font-size:10.5px;font-weight:700;padding:2px 9px;border-radius:10px">{{ it.tag }}</span></sc-if>
+<sc-if value="{{ it.spicy }}" hint-placeholder-val="{{ false }}"><span style="display:inline-flex;align-items:center;gap:3px;background:#fff2ef;color:#ae1800;font-size:10.5px;font-weight:700;padding:2px 9px;border-radius:10px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 9c0 7 4 11 11 11-1-5-3-9-7-11"></path><path d="M8 9c1-2 3-3 4-2M10 4c0 2-1 3-2 5"></path></svg>حار</span></sc-if>
+<sc-if value="{{ it.veg }}" hint-placeholder-val="{{ false }}"><span style="display:inline-flex;align-items:center;gap:3px;background:#ecf5e9;color:#2f6b2a;font-size:10.5px;font-weight:700;padding:2px 9px;border-radius:10px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19c0-8 5-14 15-14 0 10-6 15-14 15"></path><path d="M5 19l8-8"></path></svg>نباتي</span></sc-if>
+</div>
+</sc-if>
+<button type="button" onClick="{{ it.open }}" style="border:0;background:none;padding:0;cursor:pointer;text-align:right;font-weight:700;font-size:15px;line-height:1.45;color:var(--ink)">{{ it.n }}</button>
+<sc-if value="{{ it.meal }}" hint-placeholder-val="{{ false }}"><div style="font-size:11.5px;font-weight:700;color:#ae1800">يشمل:</div></sc-if>
+<sc-if value="{{ it.d }}" hint-placeholder-val="{{ true }}"><div style="font-size:12.5px;color:var(--color-neutral-600);line-height:1.65;{{ it.descClamp }}">{{ it.d }}</div></sc-if>
+<sc-if value="{{ it.long }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ it.toggle }}" aria-expanded="{{ it.descOpen }}" style="align-self:flex-start;padding:2px 0;border:0;background:transparent;color:#ae1800;font:700 12.5px var(--font-body);cursor:pointer">{{ it.moreLabel }}</button></sc-if>
+<div style="margin-top:auto;padding-top:4px;display:flex;flex-wrap:wrap;gap:4px 10px">
+<sc-for list="{{ it.sizes }}" as="sz" hint-placeholder-count="1">
+<span style="font-weight:700;font-size:14px;color:#ae1800;white-space:nowrap"><sc-if value="{{ sz.label }}" hint-placeholder-val="{{ false }}"><em style="font-style:normal;font-weight:600;font-size:12px;color:var(--color-neutral-600);margin-left:3px">{{ sz.label }}</em></sc-if>{{ sz.price }}</span>
+</sc-for>
+</div>
+</div>
+<div style="position:relative;flex:none;width:96px;height:96px">
+<button type="button" onClick="{{ it.open }}" aria-label="تفاصيل {{ it.n }}" style="display:block;width:96px;height:96px;padding:0;border:0;border-radius:12px;overflow:hidden;background:#efecea;cursor:pointer"><img src="{{ it.img }}" alt="" style="width:96px;height:96px;object-fit:cover"></button>
+<button type="button" onClick="{{ it.plus }}" aria-label="أضف {{ it.n }}" style="position:absolute;bottom:-8px;left:-8px;width:36px;height:36px;border-radius:18px;border:2px solid #fff;background:{{ it.plusBg }};color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font:700 13px var(--font-body);box-shadow:0 2px 6px rgba(32,30,29,.2)"><sc-if value="{{ it.inCart }}" hint-placeholder-val="{{ false }}">{{ it.qtyLabel }}</sc-if><sc-if value="{{ it.notInCart }}" hint-placeholder-val="{{ true }}"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M5 12h14M12 5v14"></path></svg></sc-if></button>
+</div>
+</article>
+</sc-for>
+</div>
+</section>
+</sc-for>
+
+<footer style="padding:26px 16px 22px;text-align:center;font-size:12px;color:#7d7979">ستي سنتر · جميع الأسعار بالدينار العراقي</footer>
+</div>
+</sc-if>
+
+<!-- ============ ITEM ============ -->
+<sc-if value="{{ isItem }}" hint-placeholder-val="{{ false }}">
+<div data-screen-label="Item" style="flex:1;display:flex;flex-direction:column;background:var(--color-bg)">
+
+<div class="ph" style="position:relative;height:290px;overflow:hidden">
+<img src="{{ itemImg }}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">
+<button type="button" onClick="{{ itemBack }}" aria-label="رجوع" style="position:absolute;top:14px;right:14px;width:42px;height:42px;border-radius:50%;background:#fff;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:var(--sh)"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2.4" stroke-linecap="round"><path d="m12 19 7-7-7-7"></path><path d="M5 12h14"></path></svg></button>
+</div>
+
+<div style="position:relative;margin-top:-28px;border-radius:28px 28px 0 0;background:var(--color-bg);padding:22px 16px 4px">
+<h1 style="margin:0;font-size:23px;line-height:1.4">{{ itemName }}</h1>
+<p style="margin:8px 0 0;font-size:13px;color:var(--color-neutral-600);line-height:1.8">{{ itemDesc }}</p>
+<div style="display:inline-flex;align-items:baseline;gap:4px;margin-top:12px;background:#fff;border-radius:999px;padding:7px 14px;box-shadow:var(--sh)"><span style="font:700 18px var(--font-heading);color:var(--color-accent-700)">{{ itemBase }}</span><span style="font-size:11px;color:var(--color-neutral-600)">د.ع · السعر الأساسي</span></div>
+</div>
+
+<sc-if value="{{ hasSizes }}" hint-placeholder-val="{{ false }}">
+<div style="background:#fff;margin:14px 16px 0;border-radius:16px;padding:14px 14px 16px;box-shadow:var(--sh)">
+<div style="display:flex;align-items:center;justify-content:space-between"><h3 style="margin:0;font-size:15px">الحجم</h3><span style="font:700 10.5px var(--font-body);padding:4px 10px;border-radius:999px;background:var(--color-accent-100);color:var(--color-accent-700)">مطلوب</span></div>
+<div role="radiogroup" aria-label="الحجم" style="display:flex;gap:8px;margin-top:12px">
+<sc-for list="{{ sizeOptsView }}" as="z" hint-placeholder-count="3">
+<button type="button" role="radio" aria-checked="{{ z.on }}" onClick="{{ z.pick }}" style="flex:1;min-width:0;cursor:pointer;border-radius:14px;padding:10px 6px;text-align:center;border:2px solid {{ z.bc }};background:{{ z.bg }}"><span style="display:block;font:{{ z.w }} 14px var(--font-body)">{{ z.label }}</span><span style="display:block;font:700 12.5px var(--font-body);color:var(--color-accent-700);margin-top:2px">{{ z.price }}</span></button>
+</sc-for>
+</div>
+</div>
+</sc-if>
+
+<div style="padding:18px 16px 0"><h2 style="margin:0;font-size:13px;font-weight:600;color:var(--color-neutral-600)">اختر اختياراتك</h2></div>
+
+<sc-for list="{{ groups }}" as="g" hint-placeholder-count="2">
+<div style="background:#fff;margin:10px 16px 0;border-radius:16px;overflow:hidden;box-shadow:var(--sh)">
+<div style="display:flex;align-items:flex-start;gap:12px;padding:16px 16px 12px">
+<span style="flex:1;min-width:0"><span style="display:block;font:700 15px/1.4 var(--font-heading)">{{ g.name }}</span><span style="display:block;font-size:12px;color:var(--color-neutral-600);margin-top:3px">{{ g.hint }}</span></span>
+<span style="flex:none;font:600 10.5px var(--font-heading);padding:5px 10px;border-radius:999px;background:{{ g.badgeBg }};color:{{ g.badgeFg }};border:1.5px solid {{ g.badgeBc }}">{{ g.badge }}</span>
+</div>
+
+<sc-if value="{{ g.isQuota }}" hint-placeholder-val="{{ false }}">
+<div style="margin:0 12px 10px;border-radius:16px;background:var(--ink);color:#f5f5f5;padding:12px 14px">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><span style="font:600 12.5px var(--font-heading)">{{ g.quotaLabel }}</span><span style="font-size:11px;color:#a1a1aa">{{ g.quotaLeft }}</span></div>
+<div style="display:flex;gap:4px;margin-top:10px;height:7px"><sc-for list="{{ g.bars }}" as="b" hint-placeholder-count="4"><span style="flex:1;border-radius:999px;background:{{ b.bg }}"></span></sc-for></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ g.isPick }}" hint-placeholder-val="{{ true }}">
+<sc-for list="{{ g.opts }}" as="o" hint-placeholder-count="3">
+<button type="button" onClick="{{ o.pick }}" style="display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;text-align:right;background:none;border:0;border-top:1px solid var(--color-divider);padding:14px 16px;cursor:pointer">
+<span style="position:relative;flex:none;width:22px;height:22px;box-sizing:border-box;border:2px solid {{ o.dotBc }};border-radius:{{ o.dotRadius }};display:flex;align-items:center;justify-content:center;background:{{ o.boxBg }}">
+<span style="width:10px;height:10px;border-radius:{{ o.dotRadius }};background:{{ o.dotBg }};opacity:{{ o.dotOp }}"></span>
+<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" style="position:absolute;opacity:{{ o.tick }}"><path d="M20 6 9 17l-5-5"></path></svg>
+</span>
+<span style="flex:1;min-width:0;font-size:13.5px;line-height:1.45;font-weight:{{ o.w }};color:{{ o.fg }};text-decoration:{{ o.deco }}">{{ o.n }}</span>
+<span style="flex:none;font:500 12px var(--font-heading);color:{{ o.priceFg }};white-space:nowrap">{{ o.plus }}</span>
+</button>
+</sc-for>
+</sc-if>
+
+<sc-if value="{{ g.isCount }}" hint-placeholder-val="{{ false }}">
+<sc-for list="{{ g.opts }}" as="o" hint-placeholder-count="3">
+<div style="display:flex;align-items:center;gap:12px;border-top:1px solid var(--color-divider);padding:11px 16px">
+<span style="flex:1;min-width:0"><span style="display:block;font-size:13.5px;line-height:1.45;font-weight:{{ o.w }};color:{{ o.fg }}">{{ o.n }}</span><span style="display:block;font:500 11px var(--font-heading);color:{{ o.priceFg }};margin-top:2px">{{ o.plus }}</span></span>
+<span style="flex:none;display:flex;align-items:center;gap:4px;padding:3px;border-radius:999px;background:var(--color-bg);border:1.5px solid {{ o.bc }}">
+<button type="button" onClick="{{ o.dec }}" aria-label="إنقاص" style="width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#fff;border:0;cursor:pointer;opacity:{{ o.decOp }}"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linecap="round"><path d="M5 12h14"></path></svg></button>
+<span style="font:700 13px var(--font-heading);width:22px;text-align:center">{{ o.count }}</span>
+<button type="button" onClick="{{ o.inc }}" aria-label="زيادة" style="width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:0;cursor:pointer;background:{{ o.incBg }};opacity:{{ o.incOp }}"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="{{ o.incFg }}" stroke-width="3" stroke-linecap="round"><path d="M5 12h14M12 5v14"></path></svg></button>
+</span>
+</div>
+</sc-for>
+</sc-if>
+
+</div>
+</sc-for>
+
+<div style="background:#fff;margin:10px 16px 0;border-radius:16px;padding:16px;box-shadow:var(--sh)">
+<h3 style="margin:0;font-size:15px">{{ itemNotesTitle }}</h3>
+<p style="margin:4px 0 11px;font-size:12px;color:var(--color-neutral-600);line-height:1.7">{{ itemNotesHint }}</p>
+<label><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">ملاحظات الصنف</span><textarea value="{{ notes }}" onChange="{{ onNotes }}" placeholder="مثال: بدون بصل، الصلصة على جانب" rows="3" maxlength="{{ itemNoteMax }}" style="width:100%;box-sizing:border-box;border:1.5px solid var(--color-divider);border-radius:16px;background:var(--color-bg);padding:12px 14px;font-size:13px;line-height:1.6;resize:none"></textarea></label>
+<div style="font:500 11px var(--font-heading);color:var(--color-neutral-600);margin-top:6px">{{ notesCount }}</div>
+</div>
+
+<div style="height:18px"></div>
+
+<div style="position:sticky;bottom:0;z-index:6;margin-top:auto;display:flex;align-items:center;gap:10px;background:#fff;border-radius:20px 20px 0 0;box-shadow:0 -8px 28px -14px rgba(32,30,29,.28);padding:14px 16px 16px">
+<div style="flex:none;display:flex;align-items:center;gap:4px;padding:4px;border-radius:999px;background:var(--color-bg)">
+<button type="button" onClick="{{ qtyDown }}" aria-label="إنقاص الكمية" style="position:relative;width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#fff;border:0;cursor:pointer"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="opacity:{{ trashOp }}"><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M19 6l-1 14H6L5 6"></path></svg><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linecap="round" style="position:absolute;opacity:{{ minusOp }}"><path d="M5 12h14"></path></svg></button>
+<span style="font:700 15px var(--font-heading);width:26px;text-align:center">{{ qty }}</span>
+<button type="button" onClick="{{ qtyUp }}" aria-label="زيادة الكمية" style="width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--ink);border:0;cursor:pointer"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M5 12h14M12 5v14"></path></svg></button>
+</div>
+<button type="button" onClick="{{ addToCart }}" style="flex:1;min-width:0;height:52px;display:flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:14px;cursor:pointer;font-family:var(--font-heading);font-size:14px;font-weight:700;padding:0 16px;background:{{ addBg }};color:{{ addFg }}"><span>{{ addLabel }}</span><span style="opacity:{{ addPriceOp }};font-weight:500">· {{ itemTotal }} د.ع</span></button>
+</div>
+
+</div>
+</sc-if>
+
+<!-- ============ CATEGORIES ============ -->
+<sc-if value="{{ isCats }}" hint-placeholder-val="{{ false }}">
+<div data-screen-label="Categories" style="flex:1">
+<div style="display:flex;align-items:center;gap:12px;padding:14px 16px">
+<button type="button" onClick="{{ goMenu }}" aria-label="رجوع" style="flex:none;width:42px;height:42px;border-radius:50%;background:#fff;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:var(--sh)"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2.4" stroke-linecap="round"><path d="m12 19 7-7-7-7"></path><path d="M5 12h14"></path></svg></button>
+<span style="font:700 15px var(--font-heading)">الأقسام</span>
+</div>
+<div style="padding:6px 16px 16px">
+<h1 style="margin:0;font-size:24px;line-height:1.4">شنو تحب اليوم؟</h1>
+<p style="margin:6px 0 0;font-size:13px;color:var(--color-neutral-600);line-height:1.6">من الشاورما للبيتزا للكنتاكي — كلها توصل سخنة.</p>
+</div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:0 16px 24px">
+<sc-for list="{{ catTiles }}" as="c" hint-placeholder-count="13">
+<button type="button" onClick="{{ c.pick }}" style="position:relative;display:block;padding:0;border:0;border-radius:16px;cursor:pointer;background:none;grid-column:{{ c.span }};overflow:hidden;box-shadow:var(--sh)">
+<span class="ph" style="display:flex;height:{{ c.h }}"><svg aria-hidden="true" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="rgba(32,30,29,.3)" stroke-width="1.5" stroke-linecap="round"><path d="M4 14a8 8 0 0 1 16 0"></path><path d="M2 14h20"></path><path d="M6 18h12"></path></svg></span>
+<span style="position:absolute;top:10px;left:10px;font:400 9.5px var(--font-body);color:var(--color-neutral-700);background:rgba(255,255,255,.7);padding:2px 7px;border-radius:999px">صورة القسم</span>
+<span style="position:absolute;right:10px;bottom:10px;max-width:calc(100% - 20px);box-sizing:border-box;text-align:right;padding:7px 12px;border-radius:999px;font-family:var(--font-heading);font-size:13px;font-weight:600;line-height:1.35;background:{{ c.plateBg }};color:{{ c.plateFg }}">{{ c.full }}</span>
+</button>
+</sc-for>
+</div>
+</div>
+</sc-if>
+
+<!-- ============ CART ============ -->
+<sc-if value="{{ isCart }}" hint-placeholder-val="{{ false }}">
+<div data-screen-label="Cart" style="flex:1;display:flex;flex-direction:column;background:var(--color-bg)">
+
+<div style="display:flex;align-items:center;gap:12px;padding:14px 16px;position:sticky;top:0;z-index:5;background:var(--color-bg)">
+<button type="button" onClick="{{ goMenu }}" aria-label="رجوع" style="flex:none;width:42px;height:42px;border-radius:50%;background:#fff;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:var(--sh)"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2.4" stroke-linecap="round"><path d="m12 19 7-7-7-7"></path><path d="M5 12h14"></path></svg></button>
+<span style="flex:1;min-width:0"><span style="display:block;font:700 16px var(--font-heading)">سلتك</span><span style="display:block;font:400 11.5px var(--font-body);color:var(--color-neutral-600);margin-top:1px">{{ brandName }} · {{ areaName }} · {{ areaMins }} دقيقة</span></span>
+<img src="assets/logo-tight.png" alt="" style="height:28px;width:auto;flex:none">
+</div>
+
+<sc-if value="{{ cartEmpty }}" hint-placeholder-val="{{ false }}">
+<div style="flex:1;padding:50px 28px 40px;text-align:center">
+<span aria-hidden="true" style="display:inline-flex;width:96px;height:96px;border-radius:50%;background:#fff;box-shadow:var(--sh);align-items:center;justify-content:center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"></path><path d="M3 6h18"></path><path d="M16 10a4 4 0 0 1-8 0"></path></svg></span>
+<h1 style="margin:20px 0 0;font-size:21px;line-height:1.4">{{ emptyCartTitle }}</h1>
+<p style="margin:8px 0 24px;font-size:13px;color:var(--color-neutral-600);line-height:1.7">{{ emptyCartBody }}</p>
+<button type="button" onClick="{{ goMenu }}" style="display:inline-flex;align-items:center;justify-content:center;gap:8px;height:50px;padding:0 26px;border:0;border-radius:14px;cursor:pointer;font:700 14px var(--font-heading);background:var(--color-accent);color:#fff">تصفّح قائمة الطعام<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="m15 18-6-6 6-6"></path></svg></button>
+</div>
+</sc-if>
+
+<sc-if value="{{ cartFull }}" hint-placeholder-val="{{ false }}">
+<div>
+
+<div style="background:#fff;margin:4px 16px 0;border-radius:16px;overflow:hidden;box-shadow:var(--sh)">
+<div style="display:flex;align-items:center;gap:12px;padding:14px 16px 10px">
+<span style="flex:1;font:500 12.5px var(--font-body);color:var(--color-neutral-600)">{{ cartCount }}</span>
+<button type="button" onClick="{{ goMenu }}" style="flex:none;display:flex;align-items:center;gap:5px;background:var(--color-accent-100);border:0;border-radius:999px;padding:7px 12px;cursor:pointer;font:600 12px var(--font-heading);color:var(--color-accent-700)"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M5 12h14M12 5v14"></path></svg>أضف المزيد</button>
+</div>
+<sc-for list="{{ lines }}" as="l" hint-placeholder-count="2">
+<div style="display:flex;gap:12px;padding:12px 16px;border-top:1px solid var(--color-divider)">
+<img src="{{ l.img }}" alt="" style="flex:none;width:64px;height:64px;border-radius:12px;object-fit:cover;background:#efecea">
+<span style="flex:1;min-width:0">
+<span style="display:flex;align-items:baseline;gap:10px"><span style="flex:1;font:600 14px/1.45 var(--font-heading)">{{ l.n }}</span><span style="font:700 13.5px var(--font-heading);white-space:nowrap">{{ l.total }} <span style="font-size:10px;font-weight:500;color:var(--color-neutral-600)">د.ع</span></span></span>
+<sc-for list="{{ l.notes }}" as="note" hint-placeholder-count="1">
+<span style="display:block;font-size:11.5px;color:var(--color-neutral-600);line-height:1.6;margin-top:2px">{{ note }}</span>
+</sc-for>
+<span style="display:inline-flex;align-items:center;gap:3px;margin-top:9px;padding:3px;border-radius:999px;background:var(--color-bg)">
+<button type="button" onClick="{{ l.dec }}" aria-label="إنقاص" style="position:relative;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#fff;border:0;cursor:pointer"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="opacity:{{ l.trashOp }}"><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M19 6l-1 14H6L5 6"></path></svg><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linecap="round" style="position:absolute;opacity:{{ l.minusOp }}"><path d="M5 12h14"></path></svg></button>
+<span style="font:700 13px var(--font-heading);width:24px;text-align:center">{{ l.qty }}</span>
+<button type="button" onClick="{{ l.inc }}" aria-label="زيادة" style="width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--ink);border:0;cursor:pointer"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M5 12h14M12 5v14"></path></svg></button>
+</span>
+</span>
+</div>
+</sc-for>
+<button type="button" onClick="{{ toggleKitchenNote }}" style="display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;text-align:right;background:none;border:0;border-top:1px solid var(--color-divider);padding:14px 16px;cursor:pointer">
+<span aria-hidden="true" style="flex:none;width:34px;height:34px;border-radius:50%;background:var(--color-bg);display:flex;align-items:center;justify-content:center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3h16v18l-3-2-3 2-3-2-3 2z"></path><path d="M8 8h8"></path><path d="M8 12h5"></path></svg></span>
+<span style="flex:1;min-width:0;font-size:13.5px">{{ kitchenNoteLabel }}</span>
+<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--color-neutral-600)" stroke-width="2.4" stroke-linecap="round" style="flex:none"><path d="m15 18-6-6 6-6"></path></svg>
+</button>
+<sc-if value="{{ kitchenNoteOpen }}" hint-placeholder-val="{{ false }}">
+<div style="padding:0 16px 14px">
+<label><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">ملاحظة للمطعم</span><textarea value="{{ orderNote }}" onChange="{{ onOrderNote }}" placeholder="مثال: اتصل قبل الوصول" rows="2" maxlength="{{ orderNoteMax }}" style="width:100%;box-sizing:border-box;border:1.5px solid var(--color-divider);border-radius:16px;background:var(--color-bg);padding:12px 14px;font-size:13px;line-height:1.6;resize:none"></textarea></label>
+</div>
+</sc-if>
+</div>
+
+<sc-if value="{{ showUpsell }}" hint-placeholder-val="{{ true }}">
+<div style="margin:22px 0 0">
+<div style="padding:0 16px 10px"><h2 style="margin:0;font-size:16px">{{ upsellTitle }}</h2><span style="display:block;font-size:12px;color:var(--color-neutral-600);margin-top:3px">{{ upsellHint }}</span></div>
+<div style="display:flex;gap:4px;margin:0 16px 12px;padding:4px;border-radius:999px;background:#fff;box-shadow:var(--sh)">
+<sc-for list="{{ upsellTabs }}" as="t" hint-placeholder-count="2">
+<button type="button" onClick="{{ t.pick }}" style="flex:1;min-width:0;box-sizing:border-box;cursor:pointer;padding:9px 8px;border-radius:999px;border:0;background:{{ t.bg }};color:{{ t.fg }};font-family:var(--font-heading);font-size:13px;font-weight:{{ t.w }}">{{ t.label }}</button>
+</sc-for>
+</div>
+<div class="cc-x" style="display:flex;gap:10px;overflow-x:auto;padding:2px 16px 8px">
+<sc-for list="{{ upsell }}" as="u" hint-placeholder-count="4">
+<div style="flex:none;width:128px;border-radius:20px;background:#fff;padding:6px 6px 10px;box-shadow:var(--sh)">
+<div class="ph" style="position:relative;height:92px;border-radius:15px">
+<button type="button" onClick="{{ u.add }}" aria-label="أضف {{ u.n }}" style="position:absolute;bottom:6px;left:6px;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--color-accent);border:2px solid #fff;cursor:pointer"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M5 12h14M12 5v14"></path></svg></button>
+</div>
+<div class="clamp2" style="font:600 12px/1.45 var(--font-heading);height:35px;margin:8px 4px 0">{{ u.n }}</div>
+<div style="font:700 12.5px var(--font-heading);margin:4px 4px 0">{{ u.price }} <span style="font-size:9.5px;font-weight:500;color:var(--color-neutral-600)">د.ع</span></div>
+</div>
+</sc-for>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ showPromo }}" hint-placeholder-val="{{ true }}">
+<div style="background:#fff;margin:14px 16px 0;border-radius:16px;padding:16px;box-shadow:var(--sh)">
+<h2 style="margin:0;font-size:15px">{{ promoTitle }}</h2>
+<div style="display:flex;gap:6px;margin-top:11px;padding:4px;border-radius:999px;background:var(--color-bg)">
+<label style="flex:1;min-width:0;display:flex"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">رمز الخصم</span><input value="{{ promo }}" onChange="{{ onPromo }}" placeholder="{{ promoPlaceholder }}" style="flex:1;min-width:0;box-sizing:border-box;border:0;background:none;padding:0 12px;font-size:13px;outline:none" /></label>
+<button type="button" onClick="{{ applyPromo }}" style="flex:none;border:0;border-radius:999px;background:var(--ink);color:#fff;cursor:pointer;font:600 12.5px var(--font-heading);padding:10px 18px">تطبيق</button>
+</div>
+<sc-if value="{{ promoOn }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;align-items:center;gap:6px;margin-top:10px;font-size:12px;color:var(--color-accent-700);font-weight:600"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M20 6 9 17l-5-5"></path></svg>تم تطبيق {{ promoCode }} — خصم {{ promoPercent }}%</div>
+</sc-if>
+</div>
+</sc-if>
+
+<div style="background:#fff;margin:14px 16px 0;border-radius:16px;padding:6px 16px 4px;box-shadow:var(--sh)">
+<h2 style="margin:10px 0 6px;font-size:15px">ملخص الدفع</h2>
+<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 0;font-size:13px"><span style="color:var(--color-neutral-600)">إجمالي السلة</span><span style="font-weight:600">{{ cartSubtotal }} د.ع</span></div>
+<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 0;font-size:13px"><span style="color:var(--color-neutral-600)">أجرة التوصيل · {{ areaName }}</span><span style="font-weight:600;color:{{ feeFg }}">{{ feeLabel }}</span></div>
+<sc-if value="{{ showFreeHint }}" hint-placeholder-val="{{ false }}">
+<div style="margin:4px 0;padding:9px 12px;border-radius:12px;background:var(--color-accent-100);font-size:12px;color:var(--color-accent-700);font-weight:600">{{ freeHint }}</div>
+</sc-if>
+<sc-if value="{{ promoOn }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 0;font-size:13px"><span style="color:var(--color-accent-700)">خصم {{ promoCode }}</span><span style="font-weight:600;color:var(--color-accent-700)">−{{ discount }} د.ع</span></div>
+</sc-if>
+<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;margin-top:4px;border-top:1.5px dashed var(--color-divider)"><span style="font:700 15px var(--font-heading)">إجمالي الطلب</span><span style="font:700 20px var(--font-heading)">{{ total }} <span style="font-size:11px;font-weight:500;color:var(--color-neutral-600)">د.ع</span></span></div>
+</div>
+
+<div style="height:18px"></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ cartFull }}" hint-placeholder-val="{{ false }}">
+<div style="position:sticky;bottom:0;z-index:6;margin-top:auto;display:flex;align-items:center;gap:10px;background:#fff;border-radius:20px 20px 0 0;box-shadow:0 -8px 28px -14px rgba(32,30,29,.28);padding:14px 16px 16px">
+<div style="flex:none;display:flex;align-items:center;gap:8px;height:52px;padding:0 14px;border-radius:14px;background:var(--color-bg)">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"></rect><circle cx="12" cy="12" r="2.5"></circle></svg>
+<span><span style="display:block;font:400 9.5px var(--font-body);color:var(--color-neutral-600)">الدفع</span><span style="display:block;font:600 12px var(--font-heading)">نقداً</span></span>
+</div>
+<button type="button" onClick="{{ goCheckout }}" style="flex:1;min-width:0;height:52px;display:flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:14px;cursor:pointer;font-family:var(--font-heading);font-size:14px;font-weight:700;padding:0 16px;background:{{ checkoutBg }};color:{{ checkoutFg }}">{{ checkoutLabel }}<span style="opacity:{{ checkoutPriceOp }};font-weight:500">· {{ total }} د.ع</span></button>
+</div>
+</sc-if>
+
+</div>
+</sc-if>
+
+<!-- ============ CHECKOUT ============ -->
+<sc-if value="{{ isCheckout }}" hint-placeholder-val="{{ false }}">
+<div data-screen-label="Checkout" style="flex:1">
+<div style="display:flex;align-items:center;gap:12px;padding:14px 16px">
+<button type="button" onClick="{{ goCart }}" aria-label="رجوع" style="flex:none;width:42px;height:42px;border-radius:50%;background:#fff;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:var(--sh)"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2.4" stroke-linecap="round"><path d="m12 19 7-7-7-7"></path><path d="M5 12h14"></path></svg></button>
+<span style="font:700 16px var(--font-heading)">إتمام الطلب</span>
+</div>
+
+<div style="margin:2px 16px 0;border-radius:16px;background:var(--ink);color:#f5f5f5;padding:16px;display:flex;align-items:center;gap:12px">
+<span aria-hidden="true" style="flex:none;width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent-400)" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3.5 2"></path></svg></span>
+<div style="flex:1"><div style="font:600 14px var(--font-heading)">{{ areaName }} · التوصيل بعد {{ areaMins }} دقيقة</div><div style="font-size:12px;color:#a1a1aa;margin-top:3px">أجرة التوصيل لمنطقتك {{ areaFee }} د.ع</div></div>
+</div>
+
+<div style="background:#fff;margin:12px 16px 0;border-radius:16px;padding:14px 16px;box-shadow:var(--sh);display:flex;gap:12px;align-items:flex-start">
+<span aria-hidden="true" style="flex:none;width:38px;height:38px;border-radius:50%;background:var(--color-accent-100);display:flex;align-items:center;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0"></path><circle cx="12" cy="10" r="3"></circle></svg></span>
+<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;justify-content:space-between"><h2 style="margin:0;font-size:12px;font-weight:500;color:var(--color-neutral-600)">العنوان</h2><button type="button" onClick="{{ goAddress }}" style="background:none;border:0;padding:2px 0;cursor:pointer;font:600 12px var(--font-heading);color:var(--color-accent-700)">تعديل</button></div>
+<div style="font-size:13.5px;font-weight:600;line-height:1.7;margin-top:2px">{{ addrStreet }}<br><span style="font-weight:400;color:var(--color-neutral-600);font-size:12px">{{ addrLandmark }} · <span dir="ltr" style="unicode-bidi:isolate">{{ addrPhone }}</span></span></div></div>
+</div>
+
+<div style="padding:18px 16px 0">
+<h2 style="margin:0 0 9px;font-size:13px;font-weight:600;color:var(--color-neutral-600)">وقت التوصيل</h2>
+<div style="display:flex;gap:4px;padding:4px;border-radius:999px;background:#fff;box-shadow:var(--sh)">
+<button type="button" onClick="{{ pickAsap }}" style="flex:1;cursor:pointer;font-family:var(--font-heading);font-size:13px;padding:11px 10px;border-radius:999px;font-weight:{{ asapW }};border:0;background:{{ asapBg }};color:{{ asapFg }}">في أسرع وقت</button>
+<div style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;font-family:var(--font-heading);font-size:13px;padding:11px 10px;font-weight:500;color:var(--color-neutral-600)">حدّد وقتاً<span style="font:600 9.5px var(--font-heading);background:var(--color-bg);border-radius:999px;padding:3px 8px">قريباً</span></div>
+</div>
+</div>
+
+<div style="padding:18px 16px 0">
+<h2 style="margin:0 0 9px;font-size:13px;font-weight:600;color:var(--color-neutral-600)">طريقة الدفع</h2>
+<div style="display:flex;align-items:center;gap:12px;border:2px solid var(--color-accent);background:#fff;border-radius:20px;padding:14px">
+<span aria-hidden="true" style="width:22px;height:22px;box-sizing:border-box;border:2px solid var(--color-accent);border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none"><span style="width:10px;height:10px;background:var(--color-accent);border-radius:50%"></span></span>
+<span style="flex:1"><span style="display:block;font:600 14px var(--font-heading)">نقداً عند التوصيل</span><span style="display:block;font-size:12px;color:var(--color-neutral-600);margin-top:2px">جهّز {{ total }} د.ع للسائق</span></span>
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"></rect><circle cx="12" cy="12" r="2.5"></circle></svg>
+</div>
+<div style="display:flex;align-items:center;gap:12px;margin-top:8px;background:#fff;border:2px solid transparent;border-radius:20px;padding:14px;opacity:{{ cardOpacity }}">
+<span aria-hidden="true" style="width:22px;height:22px;box-sizing:border-box;border:2px solid var(--color-neutral-500);border-radius:50%;flex:none"></span>
+<span style="flex:1;font:600 14px var(--font-heading)">الدفع بالبطاقة</span>
+<span style="font:600 10px var(--font-heading);background:var(--color-accent-100);color:var(--color-accent-700);border-radius:999px;padding:4px 10px">{{ cardTag }}</span>
+</div>
+</div>
+
+<div style="background:#fff;margin:18px 16px 0;border-radius:16px;padding:4px 16px;box-shadow:var(--sh)">
+<h2 style="margin:12px 0 4px;font-size:13px;font-weight:600;color:var(--color-neutral-600)">الطلب · {{ cartCount }}</h2>
+<sc-for list="{{ lines }}" as="l" hint-placeholder-count="2">
+<div style="display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--color-divider);font-size:13px">
+<span style="flex:none;min-width:28px;height:24px;border-radius:999px;background:var(--color-accent-100);color:var(--color-accent-700);font:700 12px var(--font-heading);display:flex;align-items:center;justify-content:center">{{ l.qty }}×</span>
+<span style="flex:1;line-height:1.6">{{ l.n }}<br><span style="font-size:11.5px;color:var(--color-neutral-600)">{{ l.noteLine }}</span></span>
+<span style="font:700 13px var(--font-heading);white-space:nowrap">{{ l.total }}</span>
+</div>
+</sc-for>
+<div style="padding:10px 0 4px;display:flex;flex-direction:column;gap:8px;font-size:13px">
+<div style="display:flex;justify-content:space-between"><span style="color:var(--color-neutral-600)">المجموع</span><span style="font-weight:600">{{ cartSubtotal }} د.ع</span></div>
+<div style="display:flex;justify-content:space-between"><span style="color:var(--color-neutral-600)">أجرة التوصيل · {{ areaName }}</span><span style="font-weight:600">{{ areaFee }} د.ع</span></div>
+<sc-if value="{{ promoOn }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;justify-content:space-between"><span style="color:var(--color-accent-700)">خصم {{ promoCode }}</span><span style="font-weight:600;color:var(--color-accent-700)">−{{ discount }} د.ع</span></div>
+</sc-if>
+</div>
+<div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;margin-top:6px;border-top:1.5px dashed var(--color-divider)"><span style="font:700 15px var(--font-heading)">الإجمالي</span><span style="font:700 20px var(--font-heading)">{{ total }} <span style="font-size:11px;font-weight:500;color:var(--color-neutral-600)">د.ع</span></span></div>
+</div>
+
+<div style="padding:18px 16px 26px"><button type="button" onClick="{{ placeOrder }}" style="display:flex;align-items:center;justify-content:center;gap:10px;width:100%;height:56px;border:0;border-radius:14px;cursor:pointer;font:700 15px var(--font-heading);background:var(--color-accent);color:#fff;box-shadow:0 10px 24px -10px rgba(212,42,16,.6)">أرسل الطلب<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="m15 18-6-6 6-6"></path></svg></button></div>
+</div>
+</sc-if>
+
+<!-- ============ CONFIRMATION ============ -->
+<sc-if value="{{ isConfirm }}" hint-placeholder-val="{{ false }}">
+<div data-screen-label="Confirmation" style="flex:1">
+<div style="padding:40px 20px 8px;text-align:center">
+<span aria-hidden="true" style="display:inline-flex;width:104px;height:104px;border-radius:50%;background:var(--color-accent-100);align-items:center;justify-content:center"><span style="width:72px;height:72px;border-radius:50%;background:var(--color-accent);display:flex;align-items:center;justify-content:center"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></span></span>
+<div style="display:table;margin:18px auto 0;font:600 12.5px var(--font-heading);color:var(--color-neutral-700);background:#fff;border-radius:999px;padding:6px 14px;box-shadow:var(--sh)">رقم الطلب <span dir="ltr" style="unicode-bidi:isolate;color:var(--ink)">{{ orderNo }}</span></div>
+<h1 style="margin:12px 0 0;font-size:28px;line-height:1.45">وصلنا طلبك.<br>جاي إلك.</h1>
+</div>
+
+<div style="display:flex;gap:10px;padding:16px 16px 0">
+<div style="flex:1;background:#fff;border-radius:20px;padding:14px;box-shadow:var(--sh)"><div style="font:400 11px var(--font-body);color:var(--color-neutral-600)">الوصول المتوقع</div><div style="font:700 17px var(--font-heading);margin-top:3px">{{ areaMins }} دقيقة</div></div>
+<div style="flex:1;background:#fff;border-radius:20px;padding:14px;box-shadow:var(--sh)"><div style="font:400 11px var(--font-body);color:var(--color-neutral-600)">تدفع نقداً</div><div style="font:700 17px var(--font-heading);margin-top:3px">{{ orderTotal }} د.ع</div></div>
+</div>
+
+<div style="background:#fff;margin:12px 16px 0;border-radius:16px;padding:16px;box-shadow:var(--sh)">
+<div style="display:flex;align-items:center;gap:10px">
+<span aria-hidden="true" style="flex:none;width:30px;height:30px;border-radius:50%;background:var(--color-accent);display:flex;align-items:center;justify-content:center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M20 6 9 17l-5-5"></path></svg></span>
+<span style="flex:1;font:600 13.5px var(--font-heading)">استلمنا الطلب</span></div>
+<div aria-hidden="true" style="width:2px;height:14px;background:var(--color-accent);margin-inline-start:14px"></div>
+<div style="display:flex;align-items:center;gap:10px">
+<span aria-hidden="true" style="flex:none;width:30px;height:30px;box-sizing:border-box;border-radius:50%;border:2px solid var(--color-accent);background:var(--color-accent-100);display:flex;align-items:center;justify-content:center"><span style="width:10px;height:10px;border-radius:50%;background:var(--color-accent)"></span></span>
+<span style="flex:1;font:600 13.5px var(--font-heading)">نحضّر طلبك</span><span style="font-size:11.5px;color:var(--color-accent-700);font-weight:600">الآن</span></div>
+<div aria-hidden="true" style="width:2px;height:14px;background:var(--color-divider);margin-inline-start:14px"></div>
+<div style="display:flex;align-items:center;gap:10px">
+<span aria-hidden="true" style="flex:none;width:30px;height:30px;box-sizing:border-box;border-radius:50%;border:2px solid var(--color-divider)"></span>
+<span style="flex:1;font:500 13.5px var(--font-heading);color:var(--color-neutral-600)">بالطريق إلك</span></div>
+</div>
+
+<div style="background:#fff;margin:12px 16px 0;border-radius:16px;padding:16px;box-shadow:var(--sh)">
+<h2 style="margin:0 0 6px;font-size:12px;font-weight:500;color:var(--color-neutral-600)">التوصيل إلى</h2>
+<div style="font-size:13.5px;font-weight:600;line-height:1.7">{{ addrStreet }}<br><span style="font-weight:400;color:var(--color-neutral-600);font-size:12px">{{ areaName }} · <span dir="ltr" style="unicode-bidi:isolate">{{ addrPhone }}</span></span></div>
+<h2 style="margin:14px 0 2px;font-size:12px;font-weight:500;color:var(--color-neutral-600)">الأصناف</h2>
+<sc-for list="{{ orderLines }}" as="ol" hint-placeholder-count="2">
+<div style="padding:8px 0;border-bottom:1px solid var(--color-divider);font-size:13px">{{ ol }}</div>
+</sc-for>
+</div>
+
+<div style="padding:18px 16px 26px;display:flex;flex-direction:column;gap:8px">
+<button type="button" onClick="{{ goOrders }}" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:54px;border:0;border-radius:14px;cursor:pointer;font:700 14px var(--font-heading);background:var(--color-accent);color:#fff">تابع طلباتي<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="m15 18-6-6 6-6"></path></svg></button>
+<button type="button" onClick="{{ goMenu }}" style="width:100%;height:54px;border:0;border-radius:14px;background:#fff;cursor:pointer;font:600 14px var(--font-heading);box-shadow:var(--sh)">رجوع لقائمة الطعام</button>
+</div>
+</div>
+</sc-if>
+
+<!-- ============ ADDRESS · MAP (step 1) ============ -->
+<sc-if value="{{ isAddrMap }}" hint-placeholder-val="{{ false }}">
+<div data-screen-label="Address map" style="position:relative;flex:1;min-height:100vh;display:flex;flex-direction:column;background:#e9e4dc">
+<button type="button" onClick="{{ mapTap }}" aria-label="حرّك الخريطة لتحديد الموقع" style="position:absolute;inset:0;border:0;padding:0;margin:0;background:#ece7df;cursor:grab;overflow:hidden">
+<svg aria-hidden="true" width="100%" height="100%" viewBox="0 0 430 900" preserveAspectRatio="xMidYMid slice" style="position:absolute;inset:0;transform:translate({{ mapShiftX }},{{ mapShiftY }});transition:transform .45s ease">
+<rect x="-200" y="-200" width="830" height="1300" fill="#ece7df"/>
+<rect x="30" y="90" width="120" height="90" rx="10" fill="#e1dacf"/><rect x="250" y="60" width="140" height="110" rx="10" fill="#e1dacf"/><rect x="40" y="300" width="110" height="140" rx="10" fill="#dfe8d4"/><rect x="260" y="330" width="130" height="100" rx="10" fill="#e1dacf"/><rect x="30" y="560" width="150" height="110" rx="10" fill="#e1dacf"/><rect x="250" y="600" width="140" height="150" rx="10" fill="#dfe8d4"/>
+<path d="M-50 230 Q160 200 230 260 T480 240" stroke="#fff" stroke-width="22" fill="none"/><path d="M190 -50 L210 950" stroke="#fff" stroke-width="18" fill="none"/><path d="M-50 500 L480 470" stroke="#fff" stroke-width="16" fill="none"/><path d="M-50 760 Q200 720 480 790" stroke="#fff" stroke-width="14" fill="none"/><path d="M340 -50 Q300 400 360 950" stroke="#f7f3ee" stroke-width="10" fill="none"/>
+<path d="M-50 640 Q120 600 160 520 T260 300 T420 120" stroke="#bcd5e6" stroke-width="12" fill="none" opacity=".8"/>
+</svg>
+</button>
+<span aria-hidden="true" style="position:absolute;left:50%;top:42%;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;pointer-events:none">
+<span style="background:var(--ink);color:#fff;font:700 11.5px var(--font-body);padding:5px 10px;border-radius:10px;margin-bottom:6px;white-space:nowrap">{{ mapPinLabel }}</span>
+<svg width="44" height="54" viewBox="0 0 44 54"><path d="M22 0C10 0 0 9.6 0 21.5 0 37.6 22 54 22 54s22-16.4 22-32.5C44 9.6 34 0 22 0z" fill="#d42a10"/><circle cx="22" cy="21" r="8" fill="#fff"/></svg>
+<span style="width:12px;height:5px;border-radius:50%;background:rgba(32,30,29,.3);margin-top:2px"></span>
+</span>
+
+<div style="position:relative;z-index:2;display:flex;align-items:center;gap:10px;padding:14px 16px;pointer-events:none">
+<button type="button" onClick="{{ mapBack }}" aria-label="رجوع" style="pointer-events:auto;flex:none;width:42px;height:42px;border-radius:50%;background:#fff;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 10px rgba(32,30,29,.18)"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2.4" stroke-linecap="round"><path d="m12 19 7-7-7-7"></path><path d="M5 12h14"></path></svg></button>
+<span style="pointer-events:auto;flex:1;background:#fff;border-radius:12px;padding:10px 12px;font:600 13px var(--font-body);color:var(--color-neutral-600);box-shadow:0 2px 10px rgba(32,30,29,.18)">حرّك الخريطة وضع الدبوس على بابك</span>
+</div>
+
+<div style="position:relative;z-index:2;margin-top:auto;pointer-events:none">
+<div style="display:flex;justify-content:flex-end;padding:0 16px 12px">
+<button type="button" onClick="{{ useMyLocation }}" style="pointer-events:auto;display:flex;align-items:center;gap:7px;height:44px;padding:0 14px;border:0;border-radius:14px;background:#fff;cursor:pointer;font:700 13px var(--font-body);color:var(--color-accent-700);box-shadow:0 2px 10px rgba(32,30,29,.18)"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="3"></circle><circle cx="12" cy="12" r="8"></circle><path d="M12 1v3M12 20v3M1 12h3M20 12h3"></path></svg>استخدم موقعي</button>
+</div>
+<div style="pointer-events:auto;background:#fff;border-radius:20px 20px 0 0;box-shadow:0 -8px 24px -10px rgba(32,30,29,.3);padding:18px 16px 20px">
+<sc-if value="{{ mapInside }}" hint-placeholder-val="{{ true }}">
+<div style="display:flex;align-items:center;gap:12px">
+<span aria-hidden="true" style="flex:none;width:42px;height:42px;border-radius:21px;background:var(--color-accent-100);display:flex;align-items:center;justify-content:center"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent-700)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0"></path><circle cx="12" cy="10" r="3"></circle></svg></span>
+<span style="flex:1;min-width:0"><span style="display:block;font-size:12px;color:var(--color-neutral-600)">منطقة التوصيل</span><span style="display:block;font:700 16px var(--font-body)">{{ mapAreaName }}</span></span>
+<span style="flex:none;text-align:left"><span style="display:block;font:700 13px var(--font-body);color:var(--color-accent-700)">{{ mapFee }} د.ع</span><span style="display:block;font-size:11.5px;color:var(--color-neutral-600)">{{ mapMins }} دقيقة</span></span>
+</div>
+</sc-if>
+<sc-if value="{{ mapOutside }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;align-items:center;gap:12px">
+<span aria-hidden="true" style="flex:none;width:42px;height:42px;border-radius:21px;background:#ecebea;display:flex;align-items:center;justify-content:center"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M5.6 5.6l12.8 12.8"></path></svg></span>
+<span style="flex:1;min-width:0"><span style="display:block;font:700 15px var(--font-body)">هذا الموقع خارج نطاق التوصيل</span><span style="display:block;font-size:12px;color:var(--color-neutral-600);line-height:1.6">حرّك الدبوس لمكان ضمن مناطقنا</span></span>
+</div>
+</sc-if>
+<button type="button" onClick="{{ confirmMap }}" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:54px;margin-top:16px;border:0;border-radius:14px;cursor:pointer;font:700 15px var(--font-body);background:{{ mapBtnBg }};color:{{ mapBtnFg }}">{{ mapBtnLabel }}</button>
+</div>
+</div>
+</div>
+</sc-if>
+
+<!-- ============ ADDRESS · DETAILS (step 2) ============ -->
+<sc-if value="{{ isAddrDetails }}" hint-placeholder-val="{{ false }}">
+<div data-screen-label="Address details" style="flex:1;display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:12px;padding:14px 16px">
+<button type="button" onClick="{{ backToMap }}" aria-label="رجوع" style="flex:none;width:42px;height:42px;border-radius:50%;background:#fff;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:var(--sh)"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2.4" stroke-linecap="round"><path d="m12 19 7-7-7-7"></path><path d="M5 12h14"></path></svg></button>
+<span style="font:700 16px var(--font-body)">{{ detailsTitle }}</span>
+</div>
+
+<div style="margin:2px 16px 0;display:flex;align-items:center;gap:12px;background:#fff;border-radius:16px;padding:10px;box-shadow:var(--sh)">
+<span aria-hidden="true" style="flex:none;width:64px;height:64px;border-radius:12px;background:#ece7df;position:relative;overflow:hidden"><svg width="64" height="64" viewBox="0 0 64 64"><path d="M-5 26 Q30 20 70 30" stroke="#fff" stroke-width="7" fill="none"/><path d="M30 -5 L34 70" stroke="#fff" stroke-width="6" fill="none"/><path d="M32 14C26 14 21 18.7 21 24.5 21 32 32 41 32 41s11-9 11-16.5C43 18.7 38 14 32 14z" fill="#d42a10"/><circle cx="32" cy="24.5" r="4" fill="#fff"/></svg></span>
+<span style="flex:1;min-width:0"><span style="display:block;font-size:12px;color:var(--color-neutral-600)">الموقع على الخريطة</span><span style="display:block;font:700 15px var(--font-body)">{{ mapAreaName }}</span><span style="display:block;font-size:11.5px;color:var(--color-neutral-600)">التوصيل {{ mapFee }} د.ع · {{ mapMins }} دقيقة</span></span>
+<button type="button" onClick="{{ backToMap }}" style="flex:none;border:0;background:var(--color-accent-100);color:var(--color-accent-700);border-radius:10px;padding:8px 12px;cursor:pointer;font:700 12px var(--font-body)">تغيير</button>
+</div>
+
+<div style="padding:18px 16px 0;display:flex;flex-direction:column;gap:14px">
+<label style="display:block"><span style="display:block;margin:0 4px 6px;font:600 12.5px var(--font-body);color:var(--color-neutral-600)">الشارع والبناية أو البيت <span style="color:var(--color-accent-700)">*</span></span><input value="{{ dStreet }}" onChange="{{ onDStreet }}" placeholder="مثال: شارع الجامعة، بناية 42" style="width:100%;box-sizing:border-box;height:50px;border:1.5px solid var(--color-divider);border-radius:14px;background:#fff;padding:0 14px;font-size:14px;font-weight:500" /></label>
+<div style="display:flex;gap:10px">
+<label style="flex:1;min-width:0;display:block"><span style="display:block;margin:0 4px 6px;font:600 12.5px var(--font-body);color:var(--color-neutral-600)">الطابق / الشقة</span><input value="{{ dFloor }}" onChange="{{ onDFloor }}" placeholder="مثال: الطابق 3" style="width:100%;box-sizing:border-box;height:50px;border:1.5px solid var(--color-divider);border-radius:14px;background:#fff;padding:0 14px;font-size:14px" /></label>
+<label style="flex:1;min-width:0;display:block"><span style="display:block;margin:0 4px 6px;font:600 12.5px var(--font-body);color:var(--color-neutral-600)">أقرب نقطة دالة</span><input value="{{ dLandmark }}" onChange="{{ onDLandmark }}" placeholder="قرب صيدلية النور" style="width:100%;box-sizing:border-box;height:50px;border:1.5px solid var(--color-divider);border-radius:14px;background:#fff;padding:0 14px;font-size:14px" /></label>
+</div>
+<div><span style="display:block;margin:0 4px 6px;font:600 12.5px var(--font-body);color:var(--color-neutral-600)">تسمية العنوان</span>
+<div style="display:flex;gap:8px">
+<sc-for list="{{ dLabels }}" as="lb" hint-placeholder-count="3">
+<button type="button" onClick="{{ lb.pick }}" aria-pressed="{{ lb.on }}" style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;height:44px;cursor:pointer;border-radius:12px;font:{{ lb.w }} 13px var(--font-body);border:1.5px solid {{ lb.bc }};background:{{ lb.bg }};color:{{ lb.fg }}">{{ lb.n }}</button>
+</sc-for>
+</div></div>
+<label style="display:block"><span style="display:block;margin:0 4px 6px;font:600 12.5px var(--font-body);color:var(--color-neutral-600)">رقم الهاتف للتوصيل</span><span dir="ltr" style="display:flex;align-items:center;height:50px;border:1.5px solid var(--color-divider);border-radius:14px;background:#fff;overflow:hidden"><span style="flex:none;height:100%;display:flex;align-items:center;padding:0 12px;background:var(--color-bg);font:600 13.5px var(--font-body)">+964</span><input value="{{ addrPhone }}" onChange="{{ onPhone }}" inputmode="tel" style="flex:1;min-width:0;box-sizing:border-box;border:0;background:none;padding:0 14px;font-size:14px;font-weight:500;outline:none;direction:ltr;text-align:left" /></span></label>
+</div>
+
+<div style="padding:22px 16px 26px;margin-top:auto"><button type="button" onClick="{{ saveAddress }}" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:54px;border:0;border-radius:14px;cursor:pointer;font:700 15px var(--font-body);background:{{ saveAddrBg }};color:{{ saveAddrFg }}">{{ saveAddrLabel }}</button></div>
+</div>
+</sc-if>
+
+<!-- ============ ORDERS ============ -->
+<sc-if value="{{ isOrders }}" hint-placeholder-val="{{ false }}">
+<div data-screen-label="Orders" style="flex:1">
+<div style="padding:22px 16px 12px"><h1 style="margin:0;font-size:24px;line-height:1.4">طلباتي</h1><p style="margin:3px 0 0;font-size:12.5px;color:var(--color-neutral-600)">{{ historyCount }}</p></div>
+<sc-for list="{{ history }}" as="o" hint-placeholder-count="2">
+<div style="background:#fff;margin:0 16px 12px;border-radius:16px;padding:14px;box-shadow:var(--sh);display:flex;gap:12px">
+<span class="ph" style="flex:none;width:58px;height:58px;border-radius:16px"></span>
+<div style="flex:1;min-width:0">
+<div style="display:flex;align-items:baseline;gap:10px">
+<span style="flex:1;font:700 14px var(--font-heading)">{{ o.no }}</span>
+<span style="font-size:11.5px;color:var(--color-neutral-600)">{{ o.when }}</span>
+</div>
+<div class="clamp2" style="font-size:12px;color:var(--color-neutral-600);line-height:1.7;margin-top:3px">{{ o.summary }}</div>
+<div style="display:flex;align-items:center;gap:10px;margin-top:10px">
+<span style="flex:1;font:700 14.5px var(--font-heading)">{{ o.total }} <span style="font-size:10px;font-weight:500;color:var(--color-neutral-600)">د.ع</span></span>
+<button type="button" onClick="{{ o.reorder }}" style="display:flex;align-items:center;gap:6px;border:0;border-radius:999px;background:var(--color-accent-100);color:var(--color-accent-700);cursor:pointer;font:600 12.5px var(--font-heading);padding:8px 14px"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path></svg>أعد الطلب</button>
+</div>
+</div>
+</div>
+</sc-for>
+<div style="height:22px"></div>
+</div>
+</sc-if>
+
+<!-- ============ ACCOUNT ============ -->
+<sc-if value="{{ isAccount }}" hint-placeholder-val="{{ false }}">
+<div data-screen-label="Account" style="flex:1">
+<div style="padding:22px 16px 12px"><h1 style="margin:0;font-size:24px;line-height:1.4">حسابي</h1></div>
+
+<sc-if value="{{ signedIn }}" hint-placeholder-val="{{ true }}">
+<div style="margin:0 16px;background:#fff;border-radius:18px;padding:16px;box-shadow:var(--sh);display:flex;align-items:center;gap:14px">
+<span aria-hidden="true" style="flex:none;width:60px;height:60px;border-radius:50%;background:var(--color-accent);color:#fff;display:flex;align-items:center;justify-content:center;font:700 22px var(--font-heading)">{{ initials }}</span>
+<span style="flex:1;min-width:0"><span style="display:block;font:700 18px var(--font-heading);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ profileName }}</span><span dir="ltr" style="display:block;text-align:right;font:500 13px var(--font-body);color:var(--color-neutral-600);margin-top:2px">+964 {{ profilePhone }}</span></span>
+<button type="button" onClick="{{ goEditProfile }}" style="flex:none;display:flex;align-items:center;gap:6px;border:0;border-radius:999px;background:var(--color-bg);cursor:pointer;font:600 12.5px var(--font-heading);padding:9px 14px"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>تعديل</button>
+</div>
+</sc-if>
+<sc-if value="{{ isGuest }}" hint-placeholder-val="{{ false }}">
+<div style="margin:0 16px;background:var(--ink);border-radius:18px;padding:18px;display:flex;align-items:center;gap:14px">
+<span aria-hidden="true" style="flex:none;width:56px;height:56px;border-radius:50%;background:rgba(255,255,255,.12);display:flex;align-items:center;justify-content:center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg></span>
+<span style="flex:1;min-width:0"><span style="display:block;font:700 16px var(--font-heading);color:#fff">سجّل دخولك</span><span style="display:block;font-size:12px;color:#a1a1aa;margin-top:2px">حتى تحفظ عناوينك وتتابع طلباتك</span></span>
+<button type="button" onClick="{{ goSignin }}" style="flex:none;border:0;border-radius:999px;background:var(--color-accent);color:#fff;cursor:pointer;font:700 13px var(--font-heading);padding:10px 16px">دخول</button>
+</div>
+</sc-if>
+
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 16px 0">
+<button type="button" onClick="{{ goOrders }}" style="display:flex;flex-direction:column;align-items:flex-start;gap:8px;border:0;border-radius:20px;background:#fff;box-shadow:var(--sh);cursor:pointer;padding:14px 12px;text-align:right">
+<span aria-hidden="true" style="width:36px;height:36px;border-radius:50%;background:var(--color-accent-100);display:flex;align-items:center;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent-700)" stroke-width="2.2" stroke-linecap="round"><path d="M12 7v5l3 2"></path><circle cx="12" cy="12" r="9"></circle></svg></span>
+<span><span style="display:block;font:600 13px var(--font-heading)">طلباتي</span><span style="display:block;font-size:11.5px;color:var(--color-neutral-600);margin-top:1px">{{ ordersShort }}</span></span>
+</button>
+<button type="button" onClick="{{ goArea }}" style="display:flex;flex-direction:column;align-items:flex-start;gap:8px;border:0;border-radius:20px;background:#fff;box-shadow:var(--sh);cursor:pointer;padding:14px 12px;text-align:right">
+<span aria-hidden="true" style="width:36px;height:36px;border-radius:50%;background:var(--color-accent-100);display:flex;align-items:center;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent-700)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0"></path><circle cx="12" cy="10" r="3"></circle></svg></span>
+<span><span style="display:block;font:600 13px var(--font-heading)">عناويني</span><span style="display:block;font-size:11.5px;color:var(--color-neutral-600);margin-top:1px">{{ addressesShort }}</span></span>
+</button>
+<button type="button" onClick="{{ goHome }}" style="display:flex;flex-direction:column;align-items:flex-start;gap:8px;border:0;border-radius:20px;background:#fff;box-shadow:var(--sh);cursor:pointer;padding:14px 12px;text-align:right">
+<span aria-hidden="true" style="width:36px;height:36px;border-radius:50%;background:var(--color-accent-100);display:flex;align-items:center;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent-700)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z"></path><circle cx="7.5" cy="7.5" r="1.5"></circle></svg></span>
+<span><span style="display:block;font:600 13px var(--font-heading)">العروض</span><span style="display:block;font-size:11.5px;color:var(--color-neutral-600);margin-top:1px">3 عروض</span></span>
+</button>
+</div>
+
+<h2 style="margin:22px 20px 8px;font-size:13px;font-weight:600;color:var(--color-neutral-600)">الإعدادات</h2>
+<div style="background:#fff;margin:0 16px;border-radius:16px;overflow:hidden;box-shadow:var(--sh)">
+<div style="display:flex;align-items:center;gap:12px;padding:13px 16px;border-bottom:1px solid var(--color-divider)">
+<span aria-hidden="true" style="flex:none;width:38px;height:38px;border-radius:50%;background:var(--color-bg);display:flex;align-items:center;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg></span>
+<span style="flex:1"><span style="display:block;font:600 14px var(--font-heading)">إشعارات الطلب</span><span style="display:block;font-size:12px;color:var(--color-neutral-600);margin-top:1px">حالة طلبك والعروض الجديدة</span></span>
+<button type="button" role="switch" aria-checked="{{ notifOn }}" onClick="{{ toggleNotif }}" aria-label="إشعارات الطلب" style="flex:none;width:50px;height:30px;border:0;border-radius:999px;background:{{ notifBg }};cursor:pointer;padding:0 3px;display:flex;align-items:center;justify-content:{{ notifJustify }}"><span style="width:24px;height:24px;border-radius:50%;background:{{ notifKnob }};box-shadow:0 1px 3px rgba(0,0,0,.2)"></span></button>
+</div>
+<button type="button" onClick="{{ openLangFromAccount }}" style="display:flex;align-items:center;gap:12px;width:100%;text-align:right;background:none;border:0;border-bottom:1px solid var(--color-divider);padding:13px 16px;cursor:pointer">
+<span aria-hidden="true" style="flex:none;width:38px;height:38px;border-radius:50%;background:var(--color-bg);display:flex;align-items:center;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"></path></svg></span>
+<span style="flex:1;font:600 14px var(--font-heading)">اللغة</span>
+<sc-if value="{{ langIsAr }}" hint-placeholder-val="{{ true }}"><svg aria-hidden="true" width="24" height="16" viewBox="0 0 30 20" style="flex:none;border-radius:3px;box-shadow:0 0 0 1px rgba(0,0,0,.08)"><rect width="30" height="20" fill="#fff"/><rect width="30" height="6.67" fill="#ce1126"/><rect y="13.33" width="30" height="6.67" fill="#000"/><text x="15" y="12.3" text-anchor="middle" font-size="4.6" font-weight="700" fill="#007a3d" font-family="sans-serif">الله أكبر</text></svg></sc-if>
+<sc-if value="{{ langIsEn }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="24" height="16" viewBox="0 0 60 40" style="flex:none;border-radius:3px;box-shadow:0 0 0 1px rgba(0,0,0,.08)"><clipPath id="ukc2"><rect width="60" height="40"/></clipPath><g clip-path="url(#ukc2)"><rect width="60" height="40" fill="#012169"/><path d="M0 0l60 40M60 0L0 40" stroke="#fff" stroke-width="8"/><path d="M0 0l60 40M60 0L0 40" stroke="#c8102e" stroke-width="3"/><path d="M30 0v40M0 20h60" stroke="#fff" stroke-width="12"/><path d="M30 0v40M0 20h60" stroke="#c8102e" stroke-width="7"/></g></svg></sc-if>
+<span style="font-size:13px;color:var(--color-neutral-600)">{{ langName }}</span>
+<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--color-neutral-600)" stroke-width="2.4" stroke-linecap="round"><path d="m15 18-6-6 6-6"></path></svg>
+</button>
+<div style="display:flex;align-items:center;gap:12px;padding:13px 16px">
+<span aria-hidden="true" style="flex:none;width:38px;height:38px;border-radius:50%;background:var(--color-bg);display:flex;align-items:center;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"></rect><circle cx="12" cy="12" r="2.5"></circle></svg></span>
+<span style="flex:1"><span style="display:block;font:600 14px var(--font-heading)">طريقة الدفع</span><span style="display:block;font-size:12px;color:var(--color-neutral-600);margin-top:1px">نقداً عند التوصيل</span></span>
+<span style="font:600 10px var(--font-heading);background:var(--color-accent-100);color:var(--color-accent-700);border-radius:999px;padding:4px 10px">البطاقة {{ cardTag }}</span>
+</div>
+</div>
+
+<h2 style="margin:22px 20px 8px;font-size:13px;font-weight:600;color:var(--color-neutral-600)">المساعدة</h2>
+<div style="background:#fff;margin:0 16px;border-radius:16px;overflow:hidden;box-shadow:var(--sh)">
+<button type="button" onClick="{{ toggleContact }}" aria-expanded="{{ contactOpen }}" style="display:flex;align-items:center;gap:12px;width:100%;text-align:right;background:none;border:0;border-bottom:1px solid var(--color-divider);padding:13px 16px;cursor:pointer">
+<span aria-hidden="true" style="flex:none;width:38px;height:38px;border-radius:50%;background:var(--color-bg);display:flex;align-items:center;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg></span>
+<span style="flex:1"><span style="display:block;font:600 14px var(--font-heading)">تواصل معنا</span><span style="display:block;font-size:12px;color:var(--color-neutral-600);margin-top:1px">واتساب أو اتصال مباشر</span></span>
+<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--color-neutral-600)" stroke-width="2.4" stroke-linecap="round" style="transform:rotate({{ contactRot }})"><path d="m15 18-6-6 6-6"></path></svg>
+</button>
+<sc-if value="{{ contactOpen }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;gap:8px;padding:12px 16px;border-bottom:1px solid var(--color-divider);background:var(--color-bg)">
+<a href="https://wa.me/9647700000000" style="flex:1;display:flex;align-items:center;justify-content:center;gap:7px;height:44px;border-radius:999px;background:#1f8a4c;color:#fff;text-decoration:none;font:600 13px var(--font-heading)"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21l1.7-5A8.5 8.5 0 1 1 8 19.3z"></path></svg>واتساب</a>
+<a href="tel:+9647700000000" style="flex:1;display:flex;align-items:center;justify-content:center;gap:7px;height:44px;border-radius:999px;background:var(--ink);color:#fff;text-decoration:none;font:600 13px var(--font-heading)"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"></path></svg>اتصال</a>
+</div>
+</sc-if>
+<button type="button" onClick="{{ goComplaint }}" style="display:flex;align-items:center;gap:12px;width:100%;text-align:right;background:none;border:0;border-bottom:1px solid var(--color-divider);padding:13px 16px;cursor:pointer">
+<span aria-hidden="true" style="flex:none;width:38px;height:38px;border-radius:50%;background:var(--color-accent-100);display:flex;align-items:center;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent-700)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"></path><path d="M12 17h.01"></path><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path></svg></span>
+<span style="flex:1"><span style="display:block;font:600 14px var(--font-heading)">الشكاوى</span><span style="display:block;font-size:12px;color:var(--color-neutral-600);margin-top:1px">صار شي مو تمام؟ خبّرنا</span></span>
+<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--color-neutral-600)" stroke-width="2.4" stroke-linecap="round"><path d="m15 18-6-6 6-6"></path></svg>
+</button>
+<button type="button" style="display:flex;align-items:center;gap:12px;width:100%;text-align:right;background:none;border:0;border-bottom:1px solid var(--color-divider);padding:13px 16px;cursor:pointer">
+<span aria-hidden="true" style="flex:none;width:38px;height:38px;border-radius:50%;background:var(--color-bg);display:flex;align-items:center;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"></path><path d="M12 17h.01"></path></svg></span>
+<span style="flex:1;font:600 14px var(--font-heading)">الأسئلة الشائعة</span>
+<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--color-neutral-600)" stroke-width="2.4" stroke-linecap="round"><path d="m15 18-6-6 6-6"></path></svg>
+</button>
+<button type="button" style="display:flex;align-items:center;gap:12px;width:100%;text-align:right;background:none;border:0;padding:13px 16px;cursor:pointer">
+<span aria-hidden="true" style="flex:none;width:38px;height:38px;border-radius:50%;background:var(--color-bg);display:flex;align-items:center;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg></span>
+<span style="flex:1;font:600 14px var(--font-heading)">الشروط والخصوصية</span>
+<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--color-neutral-600)" stroke-width="2.4" stroke-linecap="round"><path d="m15 18-6-6 6-6"></path></svg>
+</button>
+</div>
+
+<sc-if value="{{ signedIn }}" hint-placeholder-val="{{ true }}">
+<div style="padding:20px 16px 0"><button type="button" onClick="{{ logout }}" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:52px;border:0;border-radius:14px;background:#fff;cursor:pointer;font:600 14px var(--font-heading);color:var(--color-accent-700);box-shadow:var(--sh)"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><path d="m16 17 5-5-5-5"></path><path d="M21 12H9"></path></svg>تسجيل الخروج</button></div>
+</sc-if>
+<p style="margin:14px 0 26px;text-align:center;font-size:11.5px;color:var(--color-neutral-600)">ستي سنتر · الإصدار <span dir="ltr">1.0.0</span></p>
+</div>
+</sc-if>
+
+<!-- ============ EDIT PROFILE ============ -->
+<sc-if value="{{ isEditProfile }}" hint-placeholder-val="{{ false }}">
+<div data-screen-label="Edit profile" style="flex:1;display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:12px;padding:14px 16px">
+<button type="button" onClick="{{ goAccount }}" aria-label="رجوع" style="flex:none;width:42px;height:42px;border-radius:50%;background:#fff;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:var(--sh)"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2.4" stroke-linecap="round"><path d="m12 19 7-7-7-7"></path><path d="M5 12h14"></path></svg></button>
+<span style="font:700 16px var(--font-heading)">معلوماتي</span>
+</div>
+<div style="text-align:center;padding:10px 0 6px"><span aria-hidden="true" style="display:inline-flex;width:86px;height:86px;border-radius:50%;background:var(--color-accent);color:#fff;align-items:center;justify-content:center;font:700 30px var(--font-heading)">{{ draftInitials }}</span></div>
+<div style="padding:16px 16px 0;display:flex;flex-direction:column;gap:14px">
+<label style="display:block"><span style="display:block;margin:0 4px 6px;font:600 12.5px var(--font-heading);color:var(--color-neutral-600)">الاسم</span><input value="{{ draftName }}" onChange="{{ onDraftName }}" placeholder="اسمك الكامل" style="width:100%;box-sizing:border-box;height:52px;border:1.5px solid var(--color-divider);border-radius:16px;background:#fff;padding:0 14px;font-size:14px;font-weight:500" /></label>
+<label style="display:block"><span style="display:block;margin:0 4px 6px;font:600 12.5px var(--font-heading);color:var(--color-neutral-600)">رقم الهاتف</span><span dir="ltr" style="display:flex;align-items:center;height:52px;border:1.5px solid var(--color-divider);border-radius:16px;background:#fff;overflow:hidden"><span style="flex:none;height:100%;display:flex;align-items:center;gap:7px;padding:0 12px;background:var(--color-bg);font:600 13.5px var(--font-heading)"><svg aria-hidden="true" width="24" height="16" viewBox="0 0 30 20" style="flex:none;border-radius:3px;box-shadow:0 0 0 1px rgba(0,0,0,.08)"><rect width="30" height="20" fill="#fff"/><rect width="30" height="6.67" fill="#ce1126"/><rect y="13.33" width="30" height="6.67" fill="#000"/><text x="15" y="12.3" text-anchor="middle" font-size="4.6" font-weight="700" fill="#007a3d" font-family="sans-serif">الله أكبر</text></svg>+964</span><input value="{{ draftPhone }}" onChange="{{ onDraftPhone }}" inputmode="tel" style="flex:1;min-width:0;box-sizing:border-box;border:0;background:none;padding:0 14px;font-size:14px;font-weight:500;outline:none;direction:ltr;text-align:left" /></span><span style="display:block;margin:6px 4px 0;font-size:11.5px;color:var(--color-neutral-600)">إذا غيّرت الرقم نرسل رمز تحقق للرقم الجديد</span></label>
+<label style="display:block"><span style="display:block;margin:0 4px 6px;font:600 12.5px var(--font-heading);color:var(--color-neutral-600)">البريد الإلكتروني <span style="font-weight:400">(اختياري)</span></span><input value="{{ draftEmail }}" onChange="{{ onDraftEmail }}" placeholder="name@example.com" style="width:100%;box-sizing:border-box;height:52px;border:1.5px solid var(--color-divider);border-radius:16px;background:#fff;padding:0 14px;font-size:14px;direction:ltr;text-align:right" /></label>
+</div>
+<div style="padding:24px 16px 28px;margin-top:auto"><button type="button" onClick="{{ saveProfile }}" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:54px;border:0;border-radius:14px;cursor:pointer;font:700 14px var(--font-heading);background:var(--color-accent);color:#fff">احفظ التغييرات<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="M20 6 9 17l-5-5"></path></svg></button></div>
+</div>
+</sc-if>
+
+<!-- ============ COMPLAINT ============ -->
+<sc-if value="{{ isComplaint }}" hint-placeholder-val="{{ false }}">
+<div data-screen-label="Complaint" style="flex:1;display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:12px;padding:14px 16px">
+<button type="button" onClick="{{ goAccount }}" aria-label="رجوع" style="flex:none;width:42px;height:42px;border-radius:50%;background:#fff;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:var(--sh)"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2.4" stroke-linecap="round"><path d="m12 19 7-7-7-7"></path><path d="M5 12h14"></path></svg></button>
+<span style="font:700 16px var(--font-heading)">الشكاوى</span>
+</div>
+
+<sc-if value="{{ complaintForm }}" hint-placeholder-val="{{ true }}">
+<div style="padding:4px 16px 0"><h1 style="margin:0;font-size:22px;line-height:1.45">نعتذر إذا صار شي مو تمام</h1><p style="margin:5px 0 0;font-size:13px;color:var(--color-neutral-600);line-height:1.7">اكتب لنا شنو صار وفريقنا يرد عليك خلال 24 ساعة.</p></div>
+
+<h2 style="margin:20px 20px 8px;font-size:13px;font-weight:600;color:var(--color-neutral-600)">نوع الشكوى <span style="color:var(--color-accent-700)">*</span></h2>
+<div style="display:flex;flex-wrap:wrap;gap:8px;padding:0 16px">
+<sc-for list="{{ complaintTypes }}" as="ct" hint-placeholder-count="6">
+<button type="button" onClick="{{ ct.pick }}" aria-pressed="{{ ct.on }}" style="cursor:pointer;font-family:var(--font-heading);font-size:13px;padding:10px 15px;border-radius:999px;font-weight:{{ ct.w }};border:1.5px solid {{ ct.bc }};background:{{ ct.bg }};color:{{ ct.fg }}">{{ ct.label }}</button>
+</sc-for>
+</div>
+
+<h2 style="margin:20px 20px 8px;font-size:13px;font-weight:600;color:var(--color-neutral-600)">الطلب المتعلّق <span style="font-weight:400">(اختياري)</span></h2>
+<div class="cc-x" style="display:flex;gap:8px;overflow-x:auto;padding:2px 16px 6px">
+<sc-for list="{{ complaintOrders }}" as="co" hint-placeholder-count="3">
+<button type="button" onClick="{{ co.pick }}" aria-pressed="{{ co.on }}" style="flex:none;min-width:130px;text-align:right;cursor:pointer;border-radius:18px;padding:11px 14px;border:1.5px solid {{ co.bc }};background:{{ co.bg }}">
+<span dir="ltr" style="display:block;text-align:right;font:700 13px var(--font-heading)">{{ co.no }}</span>
+<span style="display:block;font-size:11.5px;color:var(--color-neutral-600);margin-top:2px">{{ co.when }}</span>
+</button>
+</sc-for>
+</div>
+
+<div style="padding:16px 16px 0">
+<label style="display:block"><span style="display:block;margin:0 4px 6px;font:600 13px var(--font-heading);color:var(--color-neutral-600)">التفاصيل <span style="color:var(--color-accent-700)">*</span></span>
+<textarea value="{{ complaintText }}" onChange="{{ onComplaintText }}" placeholder="مثال: الطلب وصل بارد وناقص علبة بطاطا" rows="5" maxlength="500" style="width:100%;box-sizing:border-box;border:1.5px solid var(--color-divider);border-radius:18px;background:#fff;padding:12px 14px;font-size:13.5px;line-height:1.7;resize:none"></textarea></label>
+<div style="display:flex;justify-content:space-between;margin:5px 4px 0;font-size:11.5px;color:var(--color-neutral-600)"><span>اكتب 10 أحرف على الأقل</span><span dir="ltr">{{ complaintCount }}</span></div>
+</div>
+
+<div style="padding:16px 16px 0">
+<span style="display:block;margin:0 4px 6px;font:600 13px var(--font-heading);color:var(--color-neutral-600)">صورة <span style="font-weight:400">(اختياري)</span></span>
+<div style="position:relative;height:110px;border-radius:18px;border:1.5px dashed var(--color-neutral-400);background:#fff;overflow:hidden"><image-slot id="cc-warm-complaint-photo" shape="rect" placeholder="أضف صورة — مثلاً للطلب الواصل"></image-slot></div>
+</div>
+
+<div style="padding:16px 16px 0">
+<span style="display:block;margin:0 4px 6px;font:600 13px var(--font-heading);color:var(--color-neutral-600)">نتواصل وياك على</span>
+<div style="display:flex;align-items:center;gap:10px;height:50px;padding:0 14px;border-radius:16px;background:var(--color-bg);border:1.5px solid var(--color-divider)"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--color-neutral-600)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="3"></rect><path d="M11 18h2"></path></svg><span dir="ltr" style="flex:1;text-align:right;font:600 14px var(--font-heading)">+964 {{ profilePhone }}</span></div>
+</div>
+
+<div style="padding:24px 16px 28px;margin-top:auto"><button type="button" onClick="{{ sendComplaint }}" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:56px;border:0;border-radius:14px;cursor:pointer;font:700 15px var(--font-heading);background:{{ complaintBtnBg }};color:{{ complaintBtnFg }}">{{ complaintBtnLabel }}</button></div>
+</sc-if>
+
+<sc-if value="{{ complaintSent }}" hint-placeholder-val="{{ false }}">
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;text-align:center;padding:40px 24px 28px">
+<span aria-hidden="true" style="display:inline-flex;width:100px;height:100px;border-radius:50%;background:var(--color-accent-100);align-items:center;justify-content:center"><span style="width:68px;height:68px;border-radius:50%;background:var(--color-accent);display:flex;align-items:center;justify-content:center"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></span></span>
+<h1 style="margin:20px 0 0;font-size:24px;line-height:1.45">وصلتنا شكواك</h1>
+<p style="margin:6px 0 0;font-size:13.5px;color:var(--color-neutral-600);line-height:1.7">شكراً لأنك خبّرتنا. فريقنا راح يتواصل وياك<br>خلال 24 ساعة على رقمك.</p>
+<div style="margin-top:18px;background:#fff;border-radius:999px;padding:7px 16px;box-shadow:var(--sh);font:600 13px var(--font-heading)">رقم الشكوى <span dir="ltr" style="unicode-bidi:isolate;color:var(--color-accent-700)">{{ complaintRef }}</span></div>
+<div style="width:100%;margin-top:auto;padding-top:30px;display:flex;flex-direction:column;gap:8px">
+<button type="button" onClick="{{ goAccount }}" style="width:100%;height:54px;border:0;border-radius:14px;cursor:pointer;font:700 14px var(--font-heading);background:var(--color-accent);color:#fff">رجوع لحسابي</button>
+<button type="button" onClick="{{ goHome }}" style="width:100%;height:54px;border:0;border-radius:14px;cursor:pointer;font:600 14px var(--font-heading);background:#fff;box-shadow:var(--sh)">الرئيسية</button>
+</div>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+<!-- ============ SIGN IN ============ -->
+<sc-if value="{{ isSignin }}" hint-placeholder-val="{{ false }}">
+<div data-screen-label="Sign in" style="position:relative;flex:1;display:flex;flex-direction:column">
+<button type="button" onClick="{{ goWelcome }}" aria-label="رجوع" style="position:absolute;top:14px;right:16px;width:42px;height:42px;border-radius:50%;background:#fff;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:var(--sh)"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2.4" stroke-linecap="round"><path d="m12 19 7-7-7-7"></path><path d="M5 12h14"></path></svg></button>
+<div style="padding:64px 20px 0;text-align:center">
+<span style="display:inline-flex;align-items:center;justify-content:center;width:112px;height:112px;border-radius:32px;background:#fff;box-shadow:var(--sh)"><img src="assets/logo-tight.png" alt="ستي سنتر" style="width:84px;height:auto"></span>
+<h1 style="margin:22px 0 0;font-size:27px;line-height:1.45">سجّل برقمك<br>وخلّينا نبدأ.</h1>
+<p style="margin:6px 0 0;font-size:13px;color:var(--color-neutral-600)">نرسل لك رمز تحقق من 4 أرقام</p>
+</div>
+<div style="padding:28px 16px 0">
+<label style="display:block"><span style="display:block;margin:0 4px 7px;font:600 12.5px var(--font-heading);color:var(--color-neutral-600)">رقم الهاتف</span>
+<span dir="ltr" style="display:flex;align-items:center;height:58px;border-radius:20px;background:#fff;box-shadow:var(--sh);overflow:hidden"><span style="flex:none;height:100%;display:flex;align-items:center;gap:8px;padding:0 14px;border-right:1.5px solid var(--color-divider);font:600 15px var(--font-heading)"><svg aria-hidden="true" width="24" height="16" viewBox="0 0 30 20" style="flex:none;border-radius:3px;box-shadow:0 0 0 1px rgba(0,0,0,.08)"><rect width="30" height="20" fill="#fff"/><rect width="30" height="6.67" fill="#ce1126"/><rect y="13.33" width="30" height="6.67" fill="#000"/><text x="15" y="12.3" text-anchor="middle" font-size="4.6" font-weight="700" fill="#007a3d" font-family="sans-serif">الله أكبر</text></svg>+964</span><input value="{{ phone }}" onChange="{{ onSignPhone }}" placeholder="770 123 4567" inputmode="tel" style="flex:1;min-width:0;box-sizing:border-box;border:0;background:none;padding:0 16px;font-size:16px;font-weight:500;outline:none;direction:ltr;text-align:left" /></span></label>
+</div>
+<div style="padding:22px 16px 0"><button type="button" onClick="{{ sendOtp }}" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:56px;border:0;border-radius:14px;cursor:pointer;font:700 15px var(--font-heading);background:{{ otpSendBg }};color:{{ otpSendFg }}">أرسل الرمز<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m15 18-6-6 6-6"></path></svg></button></div>
+<p style="margin:16px 24px 28px;text-align:center;font-size:12px;color:var(--color-neutral-600);line-height:1.8">باستخدامك التطبيق أنت موافق على <button type="button" style="border:0;background:none;padding:0;cursor:pointer;font:600 12px var(--font-body);color:var(--color-accent-700);text-decoration:underline;text-underline-offset:3px">الشروط والأحكام</button> و<button type="button" style="border:0;background:none;padding:0;cursor:pointer;font:600 12px var(--font-body);color:var(--color-accent-700);text-decoration:underline;text-underline-offset:3px">سياسة الخصوصية</button></p>
+</div>
+</sc-if>
+
+<!-- ============ OTP ============ -->
+<sc-if value="{{ isOtp }}" hint-placeholder-val="{{ false }}">
+<div data-screen-label="OTP" style="flex:1;display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:12px;padding:14px 16px">
+<button type="button" onClick="{{ goSignin }}" aria-label="رجوع" style="flex:none;width:42px;height:42px;border-radius:50%;background:#fff;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:var(--sh)"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2.4" stroke-linecap="round"><path d="m12 19 7-7-7-7"></path><path d="M5 12h14"></path></svg></button>
+<span style="font:700 16px var(--font-heading)">رمز التحقق</span>
+</div>
+<div style="padding:16px 16px 0">
+<h1 style="margin:0;font-size:24px;line-height:1.4">أدخل الرمز</h1>
+<p style="margin:6px 0 0;font-size:13px;color:var(--color-neutral-600);line-height:1.7">أرسلناه إلى <span style="direction:ltr;unicode-bidi:isolate;font-weight:600;color:var(--ink)">+964 {{ phoneShown }}</span></p>
+<div style="display:flex;gap:10px;margin-top:22px;direction:ltr">
+<sc-for list="{{ otpBoxes }}" as="b" hint-placeholder-count="4">
+<div style="flex:1;height:66px;border-radius:20px;display:flex;align-items:center;justify-content:center;font:700 26px var(--font-heading);box-sizing:border-box;border:2px solid {{ b.bc }};background:{{ b.bg }};box-shadow:var(--sh)">{{ b.ch }}</div>
+</sc-for>
+</div>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:22px">
+<sc-for list="{{ keys }}" as="k" hint-placeholder-count="12">
+<button type="button" onClick="{{ k.press }}" style="border:0;border-radius:18px;background:{{ k.bg }};cursor:pointer;height:56px;font:600 20px var(--font-heading);color:{{ k.fg }}">{{ k.label }}</button>
+</sc-for>
+</div>
+<p style="margin:16px 0 0;font-size:12.5px;color:var(--color-neutral-600);text-align:center">ما وصلك الرمز؟ <span style="color:var(--color-accent-700);font-weight:600">إعادة الإرسال بعد 30 ثانية</span></p>
+</div>
+<div style="padding:20px 16px 28px;margin-top:auto"><button type="button" onClick="{{ verifyOtp }}" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:56px;border:0;border-radius:14px;cursor:pointer;font:700 15px var(--font-heading);background:{{ verifyBg }};color:{{ verifyFg }}">تحقّق وابدأ<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m15 18-6-6 6-6"></path></svg></button></div>
+</div>
+</sc-if>
+
+<!-- ============ ADDRESS PICKER SHEET ============ -->
+<sc-if value="{{ addrSheetOpen }}" hint-placeholder-val="{{ false }}">
+<div style="position:fixed;inset:0;z-index:40;display:flex;justify-content:center">
+<button type="button" onClick="{{ closeAddrSheet }}" aria-label="إغلاق" style="position:absolute;inset:0;border:0;padding:0;background:rgba(32,30,29,.45);cursor:pointer"></button>
+<div role="dialog" aria-label="اختر عنوان التوصيل" dir="rtl" style="position:relative;align-self:flex-end;width:100%;max-width:430px;max-height:85vh;overflow-y:auto;box-sizing:border-box;background:var(--color-bg);border-radius:22px 22px 0 0;padding:10px 16px 22px;box-shadow:0 -10px 30px rgba(32,30,29,.25)">
+<div aria-hidden="true" style="width:44px;height:5px;border-radius:3px;background:#d7d3d3;margin:0 auto 14px"></div>
+<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+<h2 style="margin:0;font-size:18px">التوصيل إلى</h2>
+<button type="button" onClick="{{ closeAddrSheet }}" aria-label="إغلاق" style="width:34px;height:34px;border-radius:17px;border:0;background:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2.6" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+</div>
+<div style="display:flex;flex-direction:column;gap:10px">
+<sc-for list="{{ sheetSaved }}" as="sa" hint-placeholder-count="2">
+<div style="display:flex;align-items:stretch;background:#fff;border-radius:16px;border:2px solid {{ sa.bc }};box-shadow:0 1px 6px rgba(32,30,29,.07);overflow:hidden">
+<button type="button" onClick="{{ sa.pick }}" aria-pressed="{{ sa.on }}" style="flex:1;min-width:0;display:flex;align-items:flex-start;gap:12px;border:0;background:none;padding:13px 12px;cursor:pointer;text-align:right">
+<span aria-hidden="true" style="flex:none;width:40px;height:40px;border-radius:20px;background:{{ sa.iconBg }};display:flex;align-items:center;justify-content:center">
+<sc-if value="{{ sa.isHome }}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="{{ sa.iconFg }}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9v11h14V9"></path></svg></sc-if>
+<sc-if value="{{ sa.isWork }}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="{{ sa.iconFg }}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"></rect><path d="M9 7V5h6v2"></path></svg></sc-if>
+<sc-if value="{{ sa.isOther }}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="{{ sa.iconFg }}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0"></path><circle cx="12" cy="10" r="3"></circle></svg></sc-if>
+</span>
+<span style="flex:1;min-width:0">
+<span style="display:flex;align-items:center;gap:7px"><span style="font:700 14.5px var(--font-body)">{{ sa.label }}</span><span style="font:600 11px var(--font-body);background:var(--color-bg);border-radius:8px;padding:2px 8px;color:var(--color-neutral-700)">{{ sa.area }}</span></span>
+<span class="clamp2" style="display:block;font-size:12.5px;color:var(--color-neutral-600);line-height:1.6;margin-top:3px">{{ sa.street }}</span>
+<span style="display:block;font-size:11.5px;color:var(--color-accent-700);font-weight:700;margin-top:3px">التوصيل {{ sa.fee }} د.ع · {{ sa.mins }} دقيقة</span>
+</span>
+<span aria-hidden="true" style="flex:none;margin-top:10px;width:22px;height:22px;box-sizing:border-box;border-radius:50%;border:2px solid {{ sa.dotBc }};background:{{ sa.dotBg }};display:flex;align-items:center;justify-content:center"><span style="width:8px;height:8px;border-radius:50%;background:#fff;opacity:{{ sa.dotOp }}"></span></span>
+</button>
+<button type="button" onClick="{{ sa.edit }}" aria-label="تعديل {{ sa.label }}" style="flex:none;width:48px;border:0;border-right:1px solid var(--color-divider);background:none;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--color-neutral-600)"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg></button>
+</div>
+</sc-for>
+</div>
+<button type="button" onClick="{{ addNewAddress }}" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:52px;margin-top:14px;border:1.5px dashed #ffb9a8;border-radius:14px;background:#fff;cursor:pointer;font:700 14px var(--font-body);color:var(--color-accent-700)"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M5 12h14M12 5v14"></path></svg>أضف عنوان جديد</button>
+</div>
+</div>
+</sc-if>
+
+<!-- ============ FLOATING CART + NAV ============ -->
+<div style="position:sticky;bottom:0;z-index:6;margin-top:auto">
+<sc-if value="{{ showTopBtn }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;justify-content:flex-end;padding:0 16px 10px;pointer-events:none">
+<button type="button" onClick="{{ toTop }}" aria-label="العودة إلى الأعلى" style="pointer-events:auto;width:48px;height:48px;border:0;border-radius:24px;background:var(--color-accent);box-shadow:0 6px 16px rgba(32,30,29,.3);display:flex;align-items:center;justify-content:center;cursor:pointer"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"></path></svg></button>
+</div>
+</sc-if>
+<sc-if value="{{ showCartBar }}" hint-placeholder-val="{{ false }}">
+<div style="padding:0 12px 10px">
+<button type="button" onClick="{{ goCart }}" style="display:flex;align-items:center;gap:12px;width:100%;text-align:right;border:0;border-radius:18px;background:var(--ink);padding:10px 12px;cursor:pointer;box-shadow:0 10px 24px -8px rgba(32,30,29,.55)">
+<span aria-hidden="true" style="flex:none;min-width:34px;height:34px;padding:0 6px;box-sizing:border-box;border-radius:17px;background:var(--color-accent);display:flex;align-items:center;justify-content:center;font:700 14px var(--font-body);color:#fff">{{ cartQty }}</span>
+<span style="flex:1;min-width:0;font:700 15px var(--font-body);color:#fff">عرض السلة</span>
+<span style="flex:none;font:700 15px var(--font-body);color:#fff">{{ cartSubtotal }} د.ع</span>
+</button>
+</div>
+</sc-if>
+<sc-if value="{{ showNav }}" hint-placeholder-val="{{ true }}">
+<nav aria-label="التنقل" style="display:flex;gap:4px;background:#fff;border-radius:20px 20px 0 0;box-shadow:0 -8px 28px -14px rgba(32,30,29,.28);padding:8px 6px 12px">
+<button type="button" onClick="{{ goHome }}" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;border:0;padding:4px 2px;cursor:pointer;background:none;color:{{ tabHomeFg }}">
+<span style="display:flex;align-items:center;justify-content:center;width:52px;height:32px;border-radius:999px;background:{{ tabHomeBar }}"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ tabHomeSw }}" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9v11h14V9"></path><path d="M10 20v-6h4v6"></path></svg></span>
+<span style="font-family:var(--font-heading);font-size:11px;font-weight:{{ tabHomeW }}">الرئيسية</span>
+</button>
+<button type="button" onClick="{{ goMenu }}" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;border:0;padding:4px 2px;cursor:pointer;background:none;color:{{ tabMenuFg }}">
+<span style="display:flex;align-items:center;justify-content:center;width:52px;height:32px;border-radius:999px;background:{{ tabMenuBar }}"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ tabMenuSw }}" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a8 8 0 0 1 16 0"></path><path d="M2 14h20"></path><path d="M6 18h12"></path></svg></span>
+<span style="font-family:var(--font-heading);font-size:11px;font-weight:{{ tabMenuW }}">قائمة الطعام</span>
+</button>
+<button type="button" onClick="{{ goCart }}" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;border:0;padding:4px 2px;cursor:pointer;background:none;color:{{ tabCartFg }}">
+<span style="position:relative;display:flex;align-items:center;justify-content:center;width:52px;height:32px;border-radius:999px;background:{{ tabCartBar }}">
+<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ tabCartSw }}" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"></path><path d="M3 6h18"></path><path d="M16 10a4 4 0 0 1-8 0"></path></svg>
+<sc-if value="{{ hasCart }}" hint-placeholder-val="{{ false }}"><span style="position:absolute;top:-4px;left:6px;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:999px;border:2px solid #fff;background:var(--color-accent);color:#fff;font:700 9.5px var(--font-heading);display:flex;align-items:center;justify-content:center">{{ cartQty }}</span></sc-if>
+</span>
+<span style="font-family:var(--font-heading);font-size:11px;font-weight:{{ tabCartW }}">السلة</span>
+</button>
+<button type="button" onClick="{{ goOrders }}" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;border:0;padding:4px 2px;cursor:pointer;background:none;color:{{ tabOrdersFg }}">
+<span style="display:flex;align-items:center;justify-content:center;width:52px;height:32px;border-radius:999px;background:{{ tabOrdersBar }}"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ tabOrdersSw }}" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v5l3 2"></path><circle cx="12" cy="12" r="9"></circle></svg></span>
+<span style="font-family:var(--font-heading);font-size:11px;font-weight:{{ tabOrdersW }}">طلباتي</span>
+</button>
+<button type="button" onClick="{{ goAccount }}" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;border:0;padding:4px 2px;cursor:pointer;background:none;color:{{ tabAccountFg }}">
+<span style="display:flex;align-items:center;justify-content:center;width:52px;height:32px;border-radius:999px;background:{{ tabAccountBar }}"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ tabAccountSw }}" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg></span>
+<span style="font-family:var(--font-heading);font-size:11px;font-weight:{{ tabAccountW }}">حسابي</span>
+</button>
+</nav>
+</sc-if>
+</div>
+
+</div>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:430,&quot;height&quot;:900},&quot;brandName&quot;:{&quot;editor&quot;:&quot;text&quot;,&quot;default&quot;:&quot;&quot;,&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;العلامة&quot;},&quot;accentColor&quot;:{&quot;editor&quot;:&quot;color&quot;,&quot;default&quot;:&quot;&quot;,&quot;tsType&quot;:&quot;string&quot;,&quot;options&quot;:[&quot;#d42a10&quot;,&quot;#ec3013&quot;,&quot;#c1121f&quot;,&quot;#1d4ed8&quot;,&quot;#15803d&quot;],&quot;section&quot;:&quot;العلامة&quot;},&quot;showPoster&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;default&quot;:&quot;من الإعدادات&quot;,&quot;options&quot;:[&quot;من الإعدادات&quot;,&quot;ظاهر&quot;,&quot;مخفي&quot;],&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;الصفحة الرئيسية&quot;},&quot;posterLine1&quot;:{&quot;editor&quot;:&quot;text&quot;,&quot;default&quot;:&quot;&quot;,&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;الصفحة الرئيسية&quot;},&quot;posterLine2&quot;:{&quot;editor&quot;:&quot;text&quot;,&quot;default&quot;:&quot;&quot;,&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;الصفحة الرئيسية&quot;},&quot;showFeatured&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;default&quot;:&quot;من الإعدادات&quot;,&quot;options&quot;:[&quot;من الإعدادات&quot;,&quot;ظاهر&quot;,&quot;مخفي&quot;],&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;الصفحة الرئيسية&quot;},&quot;showSearch&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;default&quot;:&quot;من الإعدادات&quot;,&quot;options&quot;:[&quot;من الإعدادات&quot;,&quot;ظاهر&quot;,&quot;مخفي&quot;],&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;الصفحة الرئيسية&quot;},&quot;showUpsell&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;default&quot;:&quot;من الإعدادات&quot;,&quot;options&quot;:[&quot;من الإعدادات&quot;,&quot;ظاهر&quot;,&quot;مخفي&quot;],&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;السلة&quot;},&quot;showPromo&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;default&quot;:&quot;من الإعدادات&quot;,&quot;options&quot;:[&quot;من الإعدادات&quot;,&quot;ظاهر&quot;,&quot;مخفي&quot;],&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;السلة&quot;},&quot;hasSavedAddresses&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;default&quot;:&quot;من الإعدادات&quot;,&quot;options&quot;:[&quot;من الإعدادات&quot;,&quot;ظاهر&quot;,&quot;مخفي&quot;],&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;التوصيل&quot;},&quot;minOrder&quot;:{&quot;editor&quot;:&quot;text&quot;,&quot;default&quot;:&quot;&quot;,&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;التوصيل&quot;},&quot;freeDeliveryOver&quot;:{&quot;editor&quot;:&quot;text&quot;,&quot;default&quot;:&quot;&quot;,&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;التوصيل&quot;},&quot;splashMedia&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;default&quot;:&quot;صورة&quot;,&quot;options&quot;:[&quot;صورة&quot;,&quot;فيديو&quot;,&quot;بدون صورة&quot;],&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;شاشة التحميل&quot;},&quot;splashVideoUrl&quot;:{&quot;editor&quot;:&quot;text&quot;,&quot;default&quot;:&quot;&quot;,&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;شاشة التحميل&quot;},&quot;splashHold&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;شاشة التحميل&quot;},&quot;firstOpen&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;شاشة التحميل&quot;}}">
+class Component extends DCLogic {
+  _MEZZE = ['حمص','تبولة','فتة','بيتنجانية','سلطة روسية','معكرونة','لهانة حلوة','لهانة حمراء','زيتون','ورق عنب'];
+  _AREAS = [
+    {n:'حي الجامعة',fee:1000,mins:30},
+    {n:'الحي العصري',fee:1500,mins:40},
+    {n:'المجموعة الثقافية',fee:2000,mins:45},
+    {n:'حي الضباط',fee:1500,mins:35},
+    {n:'الزهور',fee:2000,mins:50}
+  ];
+  _CATS = [
+    {n:'ريزو سنتر',s:'ريزو'},
+    {n:'كنتاكي سنتر',s:'كنتاكي'},
+    {n:'الساندويتشات سنتر',s:'ساندويتش'},
+    {n:'برجر سنتر',s:'برجر'},
+    {n:'شاورما سنتر',s:'شاورما'},
+    {n:'سكالوب سنتر',s:'سكالوب'},
+    {n:'ايطالي سنتر',s:'إيطالي'},
+    {n:'هوت دوج سنتر',s:'هوت دوج'},
+    {n:'اطباق سنتر',s:'أطباق'},
+    {n:'المقبلات سنتر',s:'المقبلات'},
+    {n:'اطفال سنتر',s:'أطفال'},
+    {n:'الاضافات سنتر',s:'إضافات'},
+    {n:'المشروبات الباردة سنتر',s:'مشروبات'}
+  ];
+  _ITEMS = [
+    {c:0,n:'ريزو كلاسيك',p:6000,d:'رز، قطع ستربس، صلصة باردة',m:['ssauce']},
+    {c:0,n:'ريزو سبايسي',p:6000,d:'رز، قطع ستربس، صلصة حارة',m:['ssauce']},
+    {c:0,n:'ريزو شاورما لحم',p:7000,d:'رز، شاورما لحم'},
+    {c:0,n:'ريزو شاورما دجاج',p:6000,d:'رز، شاورما دجاج'},
+
+    {c:1,n:'كنتاكي 3 قطع',p:9750,d:'3 قطع دجاج مقرمش، بطاطا مقلية، مشروب غازي، ثومية، كولسلو و 3 صمون كنتاكي',m:['spicy','kfc']},
+    {c:1,n:'كنتاكي 5 قطع',p:14750,d:'5 قطع دجاج مقرمش، بطاطا مقلية، 2 مشروب غازي، 2 ثومية، كولسلو و 5 صمون كنتاكي',m:['spicy','kfc'],t:'الأكثر طلباً'},
+    {c:1,n:'كنتاكي 10 قطع',p:27500,d:'10 قطع دجاج مقرمش، بطاطا حجم عائلي، بطل مشروب غازي، 3 ثومية، 2 كولسلو و 10 صمون كنتاكي',m:['spicy','kfc']},
+    {c:1,n:'ستربس 4 قطع',p:8750,d:'4 قطع ستربس، بطاطا مقلية، صلصة باردة، نوع مقبلات من اختيارك و 2 صمون فرنسي',m:['mz1','kfc']},
+    {c:1,n:'ستربس 6 قطع',p:10750,d:'6 قطع ستربس، بطاطا مقلية، صلصة باردة، نوع مقبلات من اختيارك و 3 صمون فرنسي',m:['mz1','kfc']},
+    {c:1,n:'أجنحة بصلصة الباربيكيو',p:7750,d:'10 قطع أجنحة دجاج مشوية بصلصة الباربيكيو، تقدم مع صلصة باربيكيو وبطاطا مقلية',m:['bbq']},
+
+    {c:2,n:'تويستر',p:5500,d:'خبز صاج، دجاج مقرمش، جبن، خس، طماطم وصلصة',r:['طماطم','الصلصة']},
+    {c:2,n:'ساندويتش ستربس',p:7000,d:'صمون فرنسي، ستربس، حبش، جبنة، خس، صلصة ستربس وطماطم',r:['جبن','خس','صلصة ستربس','طماطم']},
+    {c:2,n:'ساندويتش زنجر',p:7000,d:'صمون فرنسي، زنجر، حبش، خس، صلصة زنكر وطماطم',r:['جبن','خس','صلصة زنكر','طماطم']},
+    {c:2,n:'ساندويتش فاهيتا لحم',p:7750,d:'صمون فرنسي، لحم مشوي، فطر، ذرة، جبنة، فلفل، مايونيز وخس',r:['خس','جبن']},
+    {c:2,n:'ساندويتش فاهيتا دجاج',p:6500,d:'صمون فرنسي، دجاج مشوي، ذرة، فطر، جبنة، فلفل، مايونيز وخس',r:['خس','جبن']},
+    {c:2,n:'ساندويتش ستيك لحم',p:7750,d:'صمون فرنسي، ستيك لحم، صلصة ستيك، بطاطا مقلية، طماطم وخس',m:['egg'],r:['بطاطا مقلية','طماطم','خس']},
+    {c:2,n:'ساندويتش ستيك دجاج',p:6750,d:'صمون فرنسي، ستيك دجاج، صلصة ستيك، بطاطا مقلية، طماطم وخس',m:['egg'],r:['بطاطا مقلية','طماطم','خس']},
+
+    {c:3,n:'بيف بركر',p:6000,d:'صمون فرنسي، شريحة لحم، كاتشب، مايونيز، طماطم وبطاطا مقلية',m:['egg'],r:['مايونيز','طماطم','بطاطا مقلية']},
+    {c:3,n:'دبل بيف بركر',p:7000,d:'صمون فرنسي، 2 شريحة لحم، كاتشب، مايونيز، طماطم وبطاطا مقلية',m:['egg'],r:['مايونيز','طماطم','بطاطا مقلية']},
+    {c:3,n:'بيف بركر سبايسي',p:6000,d:'صمون فرنسي، شريحة لحم، سبايسي كاتشب، مايونيز، طماطم وهالبينو',m:['egg'],r:['مايونيز','طماطم','هالبينو']},
+    {c:3,n:'بيف برجر بالفطر',p:7000,d:'صمون فرنسي، شريحة لحم، فطر، جبن، كاتشب، مايونيز وطماطم',r:['كاتشب','مايونيز','طماطم']},
+    {c:3,n:'وجبة بركر ستي',p:8250,d:'صمون فرنسي، برجر لحم، جبنة، طماطم، بطاطا مقلية، خس، مايونيز وكاتشب. تقدم مع بطاطا مقلية ومشروب غازي',m:['drink','egg'],r:['كاتشب','مايونيز','طماطم'],t:'وجبة كاملة'},
+
+    {c:4,n:'ساندويتش شاورما لحم',p:7000,d:'صمون فرنسي، شاورما لحم، بطاطا مقلية، طماطم وصوص طرطور',r:['طماطم','صوص طرطور']},
+    {c:4,n:'ساندويتش شاورما دجاج',p:7000,d:'صمون فرنسي، شاورما دجاج، بطاطا مقلية، طماطم، مايونيز ومخلل',r:['طماطم','مايونيز','مخلل']},
+    {c:4,n:'صاج عربي لحم',p:8250,d:'خبز صاج، شاورما لحم، ثومية، تقدم مع بطاطا مقلية'},
+    {c:4,n:'صاج عربي دجاج',p:7750,d:'خبز صاج، شاورما دجاج، مايونيز، تقدم مع بطاطا مقلية'},
+    {c:4,n:'طبق شاورما لحم',p:14500,d:'300 غرام شاورما لحم، بطاطا مقلية، 3 صمون فرنسي'},
+    {c:4,n:'طبق شاورما دجاج',p:13250,d:'300 غرام شاورما دجاج، بطاطا مقلية، 3 صمون فرنسي'},
+    {c:4,n:'نصف كيلو شاورما لحم',p:20000,d:'500 غرام شاورما لحم، بطاطا مقلية، 4 صمون فرنسي'},
+    {c:4,n:'نصف كيلو شاورما دجاج',p:18000,d:'500 غرام شاورما دجاج، بطاطا مقلية، 4 صمون فرنسي'},
+    {c:4,n:'كيلو شاورما لحم',p:37500,d:'1 كيلو شاورما لحم، بطاطا مقلية، 8 صمون فرنسي'},
+    {c:4,n:'كيلو شاورما دجاج',p:33000,d:'1 كيلو شاورما دجاج، بطاطا مقلية، 8 صمون فرنسي'},
+
+    {c:5,n:'ساندويتش سكالوب دجاج',p:6750,d:'صمون فرنسي، قطع إسكالوب دجاج، طماطم، بطاطا مقلية، كاتشب ومايونيز',m:['egg'],r:['بطاطا مقلية','كاتشب','مايونيز']},
+    {c:5,n:'ساندويتش سكالوب لحم',p:8750,d:'صمون فرنسي، قطع إسكالوب لحم، طماطم، بطاطا مقلية وصاص',m:['egg'],r:['بطاطا مقلية','كاتشب','مايونيز']},
+    {c:5,n:'وجبة سكالوب 5 قطع',p:14000,d:'5 قطع سكالوب دجاج، نوع مقبلات، بطاطا مقلية وصمون فرنسي',m:['mz1']},
+    {c:5,n:'وجبة سكالوب 10 قطع',p:26500,d:'10 قطع سكالوب دجاج، مقبلات وسط، بطاطا مقلية، 4 مشروب غازي وصمون فرنسي',m:['q4']},
+
+    {c:6,n:'بيتزا كت (مشكل) وسط',p:12000,d:'عجينة، صوص بيتزا، موزاريلا، لحم مفروم، دجاج مفروم، زيتون، شرائح طماطم وفلفل',m:['chzm']},
+    {c:6,n:'بيتزا كت (مشكل) كبير',p:16500,d:'عجينة، صوص بيتزا، موزاريلا، لحم مفروم، دجاج مفروم، زيتون، شرائح طماطم وفلفل',m:['chzl']},
+    {c:6,n:'بيتزا خضراوات وسط',p:10000,d:'عجينة، صوص بيتزا، موزاريلا، زيتون، شرائح طماطم وفلفل',m:['chzm']},
+    {c:6,n:'بيتزا خضراوات كبير',p:14500,d:'عجينة، صوص بيتزا، موزاريلا، زيتون، شرائح طماطم وفلفل',m:['chzl']},
+    {c:6,n:'بيتزا ماركريتا (جبن) وسط',p:10000,d:'عجينة، صوص بيتزا، جبنة موزاريلا',m:['chzm']},
+    {c:6,n:'بيتزا ماركريتا (جبن) كبير',p:14500,d:'عجينة، صوص بيتزا، جبنة موزاريلا',m:['chzl']},
+    {c:6,n:'بيتزا بيبروني وسط',p:14500,d:'عجينة، صوص بيتزا، موزاريلا، شرائح بيبروني',m:['chzm'],t:'الأكثر طلباً'},
+    {c:6,n:'بيتزا بيبروني كبير',p:17750,d:'عجينة، صوص بيتزا، موزاريلا، شرائح بيبروني',m:['chzl']},
+    {c:6,n:'بيتزا شاورما لحم وسط',p:17750,d:'عجينة، صوص بيتزا، موزاريلا، شاورما لحم، زيتون، شرائح طماطم وفلفل',m:['chzm'],r:['شرائح طماطم','فلفل أخضر']},
+    {c:6,n:'بيتزا شاورما لحم كبير',p:20750,d:'عجينة، صوص بيتزا، موزاريلا، شاورما لحم، زيتون، شرائح طماطم وفلفل',m:['chzl'],r:['شرائح طماطم','فلفل أخضر']},
+    {c:6,n:'بيتزا شاورما دجاج وسط',p:17750,d:'عجينة، صوص بيتزا، موزاريلا، شاورما دجاج، زيتون، شرائح طماطم وفلفل',m:['chzm'],r:['شرائح طماطم','فلفل أخضر']},
+    {c:6,n:'بيتزا شاورما دجاج كبير',p:20750,d:'عجينة، صوص بيتزا، موزاريلا، شاورما دجاج، زيتون، شرائح طماطم وفلفل',m:['chzl'],r:['شرائح طماطم','فلفل أخضر']},
+    {c:6,n:'بيتزا شاورما مكس وسط',p:17750,d:'عجينة، صوص بيتزا، موزاريلا، شاورما دجاج ولحم، زيتون، شرائح طماطم وفلفل',m:['chzm'],r:['شرائح طماطم','فلفل أخضر']},
+    {c:6,n:'بيتزا شاورما مكس كبير',p:20750,d:'عجينة، صوص بيتزا، موزاريلا، شاورما دجاج ولحم، زيتون، شرائح طماطم وفلفل',m:['chzl'],r:['شرائح طماطم','فلفل أخضر']},
+    {c:6,n:'صاج إيطالي دجاج',p:8750,d:'عجينة محشوة شاورما دجاج، بطاطا مقلية وجبن'},
+    {c:6,n:'صاج إيطالي لحم',p:8750,d:'عجينة محشوة شاورما لحم، بطاطا مقلية وجبن'},
+    {c:6,n:'لازانيا باللحم',p:11000,d:'شرائح لازانيا، لحم، جبنة وصوص بشاميل'},
+    {c:6,n:'خبز بالثوم',p:5000,d:'عجينة، صوص بيتزا، موزاريلا، اوريكانو وثوم'},
+
+    {c:7,n:'هوت دوغ',p:4500,d:'صمون فرنسي، هوت دوج، بطاطا مقلية، كاتشب ومايونيز',r:['مايونيز','كاتشب']},
+    {c:7,n:'هوت دوغ بالجبن',p:5000,d:'صمون فرنسي، هوت دوج، جبن، بطاطا مقلية، كاتشب ومايونيز',m:['egg'],r:['مايونيز','جبن']},
+    {c:7,n:'هوت دوغ بالبيض',p:5000,d:'صمون فرنسي، هوت دوج، بيض، بطاطا مقلية، كاتشب ومايونيز',r:['مايونيز','بيض']},
+
+    {c:8,n:'طبق ستي سنتر',p:27500,d:'2 كنتاكي، 2 ستربس، 2 زنكر، 2 سكالوب دجاج، شاورما لحم ودجاج، ريزو، مقبلات وسط، بطاطا، ثومية، كول سلو، صلصة باردة وسبايسي وبطل بيبسي',t:'عرض الأسبوع'},
+    {c:8,n:'وجبة صحية',p:5000,d:'2 قطع ستيك دجاج، رز أبيض، صلصة باربيكيو وخضار سوتيه'},
+
+    {c:9,n:'مقبلات صغير',p:3000,d:'نوعان مقبلات مشكلة فريش، عدد 2 لكل خانة',m:['q2']},
+    {c:9,n:'مقبلات وسط',p:5000,d:'4 أنواع مقبلات مشكلة فريش، عدد 2 لكل خانة',m:['q4']},
+    {c:9,n:'مقبلات كبير',p:7000,d:'5 أنواع مقبلات مشكلة فريش، عدد 2 لكل خانة',m:['q5']},
+
+    {c:10,n:'وجبة بيف بركر أطفال',p:7250,d:'ساندويتش بيف بركر، كاتشب ومايونيز. تقدم مع بطاطا مقلية، عصير ولعبة',r:['كاتشب','مايونيز','طماطم']},
+    {c:10,n:'وجبة كنتاكي أطفال',p:7250,d:'2 قطع كنتاكي. تقدم مع بطاطا مقلية، عصير، 2 صمون كنتاكي ولعبة'},
+    {c:10,n:'وجبة ستربس أطفال',p:7250,d:'2 قطع ستربس. تقدم مع بطاطا مقلية، عصير، 2 صمون كنتاكي ولعبة'},
+
+    {c:11,n:'بطاطا صغير',p:2000,d:'أصابع البطاطا المقلية، الحجم الصغير'},
+    {c:11,n:'بطاطا كبير',p:2500,d:'أصابع البطاطا المقلية، الحجم الكبير'},
+    {c:11,n:'بطاطا بالجبن',p:3000,d:'أصابع البطاطا المقلية بالجبنة'},
+    {c:11,n:'سلطة سيزر',p:4500,d:'قطع دجاج، خس، جبنة بارميزان، خبز مقرمش وصلصة سيزر'},
+    {c:11,n:'2 صمون فرنسي',p:500,d:'2 قطع صمون فرنسي إضافي'},
+    {c:11,n:'5 صمون كنتاكي',p:500,d:'5 قطع صمون كنتاكي إضافي'},
+
+    {c:12,n:'بيبسي',p:1000,d:'مشروب غازي'},
+    {c:12,n:'بيبسي دايت',p:1000,d:'مشروب غازي'},
+    {c:12,n:'سفن اب',p:1000,d:'مشروب غازي'},
+    {c:12,n:'ميرندا',p:1000,d:'مشروب غازي'},
+    {c:12,n:'ماء',p:500,d:'مياه معدنية'},
+    {c:12,n:'عصير أطفال',p:500,d:'عصير يومي برتقال'}
+  ];
+
+  state = {
+    screen:'splash', lang:'ar', welcomeIdx:0, menuCompact:false, activeCat:-1, showTop:false, openDesc:{}, secTop:'158px', langReturn:null,
+    profile:{name:'علي حسن', email:''}, draft:{name:'',phone:'',email:''}, contactOpen:false,
+    complaint:{type:null, order:null, text:''}, complaintRef:null, cat:1, promoIdx:0, copied:false, q:'', itemIdx:null, sel:{}, qty:1, notes:'',
+    cart:[], areaIdx:0, promo:'', promoOn:false,
+    signedIn:true, phone:'', otp:'', lastOrder:null,
+    timeMode:'asap', slot:0, notif:true,
+    upsellTab:0, orderNote:'', kitchenNoteOpen:false, dropInstr:null,
+    areaQuery:'', savedId:1, addrSheet:false, mapArea:0, addrRet:'home', draftAddr:{id:null,label:'البيت',street:'',floor:'',landmark:''},
+    saved:[
+      {id:1, label:'البيت', street:'شارع الجامعة، بناية 42', floor:'الطابق 3', landmark:'قرب صيدلية النور', areaIdx:0},
+      {id:2, label:'العمل', street:'شارع فلسطين، مجمع النور', floor:'مكتب 12', landmark:'', areaIdx:1}
+    ],
+    addr:{street:'شارع الجامعة، بناية 42، الطابق 3', landmark:'قرب صيدلية النور', phone:'0770 123 4567', label:'البيت'},
+    history:[
+      {no:'CC-4471', when:'12 آذار', total:24625, lines:['كنتاكي 5 قطع','ساندويتش شاورما لحم','2× بيبسي']},
+      {no:'CC-4318', when:'5 آذار', total:19750, lines:['بيتزا بيبروني كبير','بطاطا بالجبن']}
+    ]
+  };
+
+  get CFG(){ return (typeof window!=='undefined' && window.CITY_CENTER_CONFIG) || {}; }
+  cfg(path, fallback){
+    const parts = path.split('.');
+    let v = this.CFG;
+    for(const p of parts){ if(v==null) return fallback; v = v[p]; }
+    return v==null ? fallback : v;
+  }
+  FLAG_PROP = {search:'showSearch', poster:'showPoster', featuredBanner:'showFeatured',
+    upsell:'showUpsell', promoCodes:'showPromo', savedAddresses:'hasSavedAddresses'};
+  flag(name, fallback){
+    const p = this.props[this.FLAG_PROP[name] || name];
+    if(p==='ظاهر' || p===true) return true;
+    if(p==='مخفي' || p===false) return false;
+    return this.cfg('features.'+name, fallback);
+  }
+  txt(key, fallback){
+    const p = this.props[key];
+    if(typeof p==='string' && p.trim()!=='') return p;
+    return this.cfg('copy.'+key, fallback);
+  }
+  num(propName, cfgPath, fallback){
+    const p = this.props[propName];
+    if(p!==undefined && p!==null && String(p).trim()!=='' && !isNaN(Number(p))) return Number(p);
+    return Number(this.cfg(cfgPath, fallback));
+  }
+  get MEZZE(){ return this.cfg('mezze', this._MEZZE); }
+  get AREAS(){ return this.cfg('areas', this._AREAS); }
+  get CATS(){ return this.cfg('categories', this._CATS); }
+  get ITEMS(){ return (this.cfg('items', this._ITEMS)||[]).filter(i=>!i.hidden); }
+
+  get MODS(){
+    const fromCfg = this.CFG.modifierGroups;
+    if(typeof fromCfg === 'function') return fromCfg(this.MEZZE);
+    const mz = this.MEZZE.map(n=>({n,p:0}));
+    return {
+      spicy:{id:'spicy',name:'النوع',type:'one',required:true,opts:[{n:'عادي',p:0},{n:'سبايسي',p:0}]},
+      kfc:{id:'kfc',name:'الإضافات',type:'many',opts:[{n:'قطعة كنتاكي',p:2500},{n:'قطعة ستربس',p:2000},{n:'ثومية',p:500},{n:'كولسلو',p:500},{n:'صلصة باردة',p:500},{n:'صلصة سبايسي',p:500},{n:'صمون كنتاكي 5 قطع',p:500}]},
+      drink:{id:'drink',name:'المشروب',type:'one',required:true,opts:[{n:'بيبسي',p:0},{n:'بيبسي دايت',p:0},{n:'سفن اب',p:0},{n:'ميراندا',p:0},{n:'مياه',p:0}]},
+      egg:{id:'egg',name:'الإضافات',type:'many',opts:[{n:'بيض',p:500},{n:'جبن',p:500}]},
+      ssauce:{id:'ssauce',name:'الإضافات',type:'many',opts:[{n:'صلصة سبايسي',p:500},{n:'صلصة باردة',p:500}]},
+      bbq:{id:'bbq',name:'الإضافات',type:'many',opts:[{n:'صلصة باربيكيو إضافية',p:500}]},
+      chzm:{id:'chzm',name:'الإضافات',type:'many',opts:[{n:'جبنة إضافية',p:2000}]},
+      chzl:{id:'chzl',name:'الإضافات',type:'many',opts:[{n:'جبنة إضافية',p:3000}]},
+      mz1:{id:'mz1',name:'اختر نوع المقبلات',type:'one',required:true,opts:mz},
+      q2:{id:'q2',name:'اختر نوعين',type:'quota',required:true,max:2,opts:mz},
+      q4:{id:'q4',name:'اختر 4 أنواع',type:'quota',required:true,max:4,opts:mz},
+      q5:{id:'q5',name:'اختر 5 أنواع',type:'quota',required:true,max:5,opts:mz}
+    };
+  }
+
+  fmt(n){ return Number(n||0).toLocaleString('en-US'); }
+
+  groupsFor(it){
+    if(!it) return [];
+    const M=this.MODS, g=[];
+    (it.m||[]).forEach(k=>{ if(M[k]) g.push(M[k]); });
+    if(it.r) g.push({id:'rm',name:'بدون',type:'remove',opts:it.r.map(n=>({n,p:0}))});
+    return g;
+  }
+
+  quotaCount(v){ let t=0; for(const k in (v||{})) t+=v[k]; return t; }
+
+  unitPrice(it, sel){
+    if(!it) return 0;
+    let p = it.p;
+    this.groupsFor(it).forEach(g=>{
+      const v = sel[g.id];
+      if(g.type==='one'){ if(v!=null && g.opts[v]) p += g.opts[v].p; }
+      else if(g.type==='many'){ for(const k in (v||{})){ if(g.opts[k]) p += g.opts[k].p * v[k]; } }
+      else if(g.type==='remove'){ (v||[]).forEach(i=>{ if(g.opts[i]) p += g.opts[i].p; }); }
+    });
+    return p;
+  }
+
+  summarize(it, sel, notes){
+    const out=[];
+    this.groupsFor(it).forEach(g=>{
+      const v = sel[g.id];
+      if(g.type==='one'){ if(v!=null && g.opts[v]) out.push(g.opts[v].n); }
+      else if(g.type==='many'){ for(const k in (v||{})){ if(v[k]>0) out.push('+ '+g.opts[k].n+(v[k]>1?' ×'+v[k]:'')); } }
+      else if(g.type==='remove'){ (v||[]).forEach(i=>out.push('بدون '+g.opts[i].n)); }
+      else if(g.type==='quota'){ const parts=[]; for(const k in (v||{})){ if(v[k]>0) parts.push(g.opts[k].n+(v[k]>1?' ×'+v[k]:'')); } if(parts.length) out.push(parts.join('، ')); }
+    });
+    if(notes && notes.trim()) out.push('ملاحظة: '+notes.trim());
+    return out;
+  }
+
+  missing(it, sel){
+    let n=0;
+    this.groupsFor(it).forEach(g=>{
+      if(!g.required) return;
+      const v = sel[g.id];
+      if(g.type==='one' && v==null) n++;
+      if(g.type==='quota' && this.quotaCount(v)!==g.max) n++;
+    });
+    return n;
+  }
+
+  go(screen){ this.setState({screen, menuCompact:false}); if(typeof window!=='undefined') window.scrollTo(0,0); }
+  openItem(i, sizes){ this._ret=(this.state.screen==='home'||this.state.screen==='menu')?this.state.screen:'menu'; if(typeof window!=='undefined') this._menuY=window.scrollY; this.setState({screen:'item', itemIdx:i, sizeOpts:sizes||null, sel:{}, qty:1, notes:''}); if(typeof window!=='undefined') window.scrollTo(0,0); }
+
+  pickOne(gid,i){ this.setState(s=>({sel:Object.assign({},s.sel,{[gid]:i})})); }
+  toggleMany(gid,i){
+    this.setState(s=>{
+      const cur=(s.sel[gid]||[]).slice();
+      const at=cur.indexOf(i);
+      if(at>-1) cur.splice(at,1); else cur.push(i);
+      return {sel:Object.assign({},s.sel,{[gid]:cur})};
+    });
+  }
+  get ADDON_MAX(){ return Number(this.cfg('ordering.addonMax',10)); }
+  bumpAddon(gid,i,d){
+    this.setState(s=>{
+      const cur=Object.assign({},s.sel[gid]||{});
+      const now=cur[i]||0;
+      const next=now+d;
+      if(next<0 || next>this.ADDON_MAX) return {};
+      cur[i]=next;
+      if(cur[i]<=0) delete cur[i];
+      return {sel:Object.assign({},s.sel,{[gid]:cur})};
+    });
+  }
+  bumpQuota(gid,i,d,max){
+    this.setState(s=>{
+      const cur=Object.assign({},s.sel[gid]||{});
+      const total=this.quotaCount(cur);
+      const now=cur[i]||0;
+      if(d>0 && total>=max) return {};
+      if(d<0 && now<=0) return {};
+      cur[i]=now+d;
+      if(cur[i]<=0) delete cur[i];
+      return {sel:Object.assign({},s.sel,{[gid]:cur})};
+    });
+  }
+
+  addToCart(){
+    const it=this.ITEMS[this.state.itemIdx];
+    if(!it || this.missing(it,this.state.sel)>0) return;
+    const line={n:it.n, unit:this.unitPrice(it,this.state.sel), qty:this.state.qty, notes:this.summarize(it,this.state.sel,this.state.notes), idx:this.state.itemIdx};
+    this.setState(s=>({cart:s.cart.concat([line]), screen:this._ret||'menu'}), ()=>{ if(typeof window!=='undefined') window.scrollTo(0,this._menuY||0); });
+  }
+  quickAdd(idx){
+    const it=this.ITEMS[idx];
+    if(!it) return;
+    this.setState(s=>{
+      const at=s.cart.findIndex(l=>l.idx===idx && l.notes.length===0);
+      if(at>-1){ const c=s.cart.slice(); c[at]=Object.assign({},c[at],{qty:c[at].qty+1}); return {cart:c}; }
+      return {cart:s.cart.concat([{n:it.n, unit:it.p, qty:1, notes:[], idx}])};
+    });
+  }
+  lineQty(i,d){
+    this.setState(s=>{
+      const c=s.cart.slice();
+      c[i]=Object.assign({},c[i],{qty:c[i].qty+d});
+      if(c[i].qty<=0) c.splice(i,1);
+      return {cart:c};
+    });
+  }
+  removeLine(i){ this.setState(s=>{ const c=s.cart.slice(); c.splice(i,1); return {cart:c}; }); }
+
+  componentDidMount(){
+    this.applyTheme();
+    this._onCfg = () => this.forceUpdate();
+    if(typeof window!=='undefined') window.addEventListener('city-center-config', this._onCfg);
+    this.startSplash();
+    if(typeof window!=='undefined'){
+      this._promoT=setInterval(()=>{
+        if(this.state.screen!=='home') return;
+        if(this._promoPause && Date.now()-this._promoPause<7000) return;
+        if(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        const rail=document.getElementById('promoRail'); if(!rail) return;
+        const r=rail.getBoundingClientRect(); if(r.bottom<0 || r.top>window.innerHeight) return;
+        const kids=Array.prototype.filter.call(rail.children, el=>el.offsetWidth>0); if(kids.length<2) return;
+        const next=((this.state.promoIdx||0)+1)%kids.length;
+        const target=kids[next];
+        const delta=target.getBoundingClientRect().right-(rail.getBoundingClientRect().right-16);
+        rail.scrollBy({left: delta, behavior:'smooth'});
+        this.setState({promoIdx:next});
+      }, 4000);
+    }
+    if(typeof window!=='undefined'){
+      this._onScroll=()=>{ const hh=document.getElementById('mhdr'); if(hh && this.state.screen==='menu'){ const v=hh.offsetHeight+'px'; if(v!==this.state.secTop) this.setState({secTop:v}); } const st=this.state.screen==='menu' && window.scrollY>500; if(st!==!!this.state.showTop) this.setState({showTop:st}); if(this.state.screen!=='menu' || this.state.q) return; if(this._lock) return;
+        const hdr=document.getElementById('mhdr'); const off=(hdr?hdr.offsetHeight:150)+12;
+        const secs=document.querySelectorAll('[data-msec]'); if(!secs.length) return;
+        let cur=-1; secs.forEach(el=>{ if(el.getBoundingClientRect().top<=off) cur=Number(el.getAttribute('data-msec')); });
+        if(cur!==this.state.activeCat){ this.setState({activeCat:cur}); if(cur>-1) this.revealPill(cur); } };
+      window.addEventListener('scroll', this._onScroll, {passive:true});
+    }
+  }
+  revealPill(i){ const bar=document.getElementById('mpills'), p=document.getElementById('mpill-'+i);
+    if(bar&&p) bar.scrollTo({left:p.offsetLeft-(bar.clientWidth-p.clientWidth)/2, behavior:'smooth'}); }
+  scrollToCat(i){ const el=document.getElementById('msec-'+i), hdr=document.getElementById('mhdr'); if(!el) return;
+    this._lock=true; clearTimeout(this._lockT); this._lockT=setTimeout(()=>{ this._lock=false; },700);
+    window.scrollTo({top: el.getBoundingClientRect().top + window.scrollY - (hdr?hdr.offsetHeight:150) - 4, behavior:'smooth'});
+    this.setState({activeCat:i}); this.revealPill(i); }
+  catImg(c){ const FILES=['00-rizo','01-kentucky','02-sandwiches','03-burger','04-shawarma','05-escalope','06-italian','07-hotdog','08-platters','09-appetizers','10-kids','11-extras','12-drinks'];
+    return 'assets/categories/'+(FILES[c]||FILES[0])+'.svg'; }
+  menuVals(s, q){
+    const ITEMS=this.ITEMS, CATS=this.CATS;
+    const qtyOf=i=>s.cart.filter(l=>l.idx===i).reduce((a,l)=>a+l.qty,0);
+    const family=n=>/^وجبة|^طبق|^كيلو/.test(n);
+    const BEST=['كنتاكي 5 قطع','بيتزا بيبروني','ساندويتش شاورما لحم','ريزو كلاسيك','تويستر','زنجر'];
+    const MEAT=/لحم|دجاج|ستربس|شاورما|ب[يي]?بروني|هوت دوج|سكالوب|حبش|زنجر|زنكر|كنتاكي|ستيك|أجنحة/;
+    const extra=(it,key,nm)=>{ const d=it.d||''; const long=d.length>60; const open=!!(s.openDesc||{})[key];
+      const best=BEST.some(b=>nm===b||nm.indexOf(b)===0); const veg=[6,9,11].indexOf(it.c)>-1 && !MEAT.test(nm+' '+d);
+      const meal=[8,10].indexOf(it.c)>-1 || /^وجبة/.test(nm); const spicy=/سبايسي|حار|هالبينو/.test(nm);
+      return {best, veg, meal, spicy, hasTags: best||veg||spicy||!!it.t, long, descOpen:open, moreLabel:open?'أقل':'المزيد',
+        descClamp:(long&&!open)?'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden':'',
+        toggle:()=>this.setState(p=>({openDesc:Object.assign({},p.openDesc,{[key]:!(p.openDesc||{})[key]})}))}; };
+    const view=(it,i)=>{ const n=qtyOf(i); const hasMods=!!(it.m && it.m.length);
+      return {n:it.n, d:it.d||'', tag:it.t||'', price:this.fmt(it.p)+' د.ع', img:this.catImg(it.c), cat:CATS[it.c]?CATS[it.c].n:'', note:'',
+        spicy:/سبايسي|حار|هالبينو/.test(it.n), inCart:n>0, notInCart:n===0, qtyLabel:'×'+n,
+        plusBg:n>0?'var(--ink)':'var(--color-accent)',
+        bg:family(it.n)?'#fff7f4':'#fff', bc:family(it.n)?'#ffd9cf':'transparent',
+        sizes:[{label:'', price:this.fmt(it.p)+' د.ع'}],
+        open:()=>this.openItem(i), plus:()=>{ if(hasMods) this.openItem(i); else this.quickAdd(i); }, ...extra(it,'i'+i,it.n)}; };
+    const all=ITEMS.map((it,i)=>({it,i}));
+    const SZ=/\s+(صغير|وسط|كبير)$/; const groups=[]; const byKey={};
+    all.forEach(x=>{ const m=x.it.n.match(SZ); const base=m?x.it.n.replace(SZ,''):x.it.n; const key=x.it.c+'|'+base;
+      let g=m?byKey[key]:null; if(!g){ g={base, c:x.it.c, d:x.it.d||'', t:x.it.t||'', first:x, members:[]}; groups.push(g); if(m) byKey[key]=g; }
+      g.members.push({label:m?m[1]:'', idx:x.i, p:x.it.p}); if(x.it.t && !g.t) g.t=x.it.t; });
+    const gview=g=>{ if(g.members.length===1) return view(g.first.it, g.first.i);
+      const ord={'صغير':0,'وسط':1,'كبير':2}; const mem=g.members.slice().sort((a,b)=>(ord[a.label]||0)-(ord[b.label]||0));
+      const n=mem.reduce((a,z)=>a+qtyOf(z.idx),0); const min=Math.min.apply(null,mem.map(z=>z.p)); const def=mem[Math.min(1,mem.length-1)];
+      const v=view(g.first.it, g.first.i);
+      return Object.assign(v, extra(g.first.it,'g'+g.c+g.base,g.base), {sizes:mem.map(z=>({label:z.label, price:this.fmt(z.p)+' د.ع'})), n:g.base, tag:g.t, price:'من '+this.fmt(min)+' د.ع', inCart:n>0, notInCart:n===0, qtyLabel:'×'+n, plusBg:n>0?'var(--ink)':'var(--color-accent)',
+        open:()=>this.openItem(def.idx, mem), plus:()=>this.openItem(def.idx, mem)}); };
+    const pick=names=>names.map(nm=>groups.find(g=>g.base===nm)||groups.find(g=>g.base.indexOf(nm)===0)).filter(Boolean);
+    const rows=[
+      {title:'الأكثر طلباً', sub:'', badge:'الأكثر طلباً', bg:'#fff', bc:'transparent', list:pick(['كنتاكي 5 قطع','بيتزا بيبروني','ساندويتش شاورما لحم','ريزو كلاسيك','تويستر','زنجر'])},
+      {title:'للعائلة', sub:'أطباق وأحجام تكفي الجَمعة', badge:'للعائلة', bg:'#fff7f4', bc:'#ffd9cf', list:pick(['طبق ستي سنتر','كنتاكي 10 قطع','كيلو شاورما لحم','كيلو شاورما دجاج','وجبة سكالوب'])},
+      {title:'جديد المنيو', sub:'', badge:'جديد', bg:'#fff', bc:'transparent', list:pick(['وجبة صحية','سلطة سيزر','لازانيا','خبز بالثوم'])}
+    ].filter(r=>r.list.length).map(r=>({title:r.title, sub:r.sub, badge:r.badge, bg:r.bg, bc:r.bc, items:r.list.map(gview)}));
+    const offerG=groups.find(g=>g.t==='عرض الأسبوع')||groups.find(g=>g.base==='طبق ستي سنتر')||groups[0];
+    const sections=CATS.map((c,ci)=>{ const list=groups.filter(g=>g.c===ci); return {idx:ci, id:'msec-'+ci, title:c.n, count:list.length+' صنف', items:list.map(gview)}; }).filter(sec=>sec.items.length);
+    const res=q?groups.filter(g=>g.base.indexOf(q)>-1||g.d.indexOf(q)>-1):[];
+    return {
+      mOffer: offerG ? gview(offerG) : null,
+      mRowsTop: rows.slice(0,1), mRowsBottom: rows.slice(1), mSections: sections,
+      mPills: CATS.map((c,i)=>{ const on=s.activeCat===i; return {id:'mpill-'+i, s:c.s, img:this.catImg(i), cur:on?'true':'false', w:on?700:600, secTopUnused:0,
+        ring:on?'#ec3013':'#ebe7e6', labelFg:on?'#ae1800':'#605d5d', pick:()=>this.scrollToCat(i)}; }),
+      mResults: res.map(gview), mResultCount: res.length+' نتيجة', mNoResults: !!q && res.length===0
+    };
+  }
+  get splashMode(){ const m=this.props.splashMedia ?? 'صورة'; return m==='فيديو'?'video':(m==='بدون صورة'?'plain':'image'); }
+  startSplash(){
+    if(typeof window==='undefined' || this.state.screen!=='splash') return;
+    clearTimeout(this._splashT);
+    if(this.props.splashHold ?? false) return;
+    const vid = this.splashMode==='video' && String(this.props.splashVideoUrl||'').trim();
+    // picture / plain: 2.2 s. video: ends on its own (onEnded) — 12 s safety net.
+    this._splashT = setTimeout(()=>this.endSplash(), vid ? 12000 : 2200);
+  }
+  endSplash(){ clearTimeout(this._splashT); if(this.state.screen==='splash') this.setState({screen:(this.props.firstOpen ?? true)?'lang':'home'}); }
+  componentWillUnmount(){
+    clearInterval(this._promoT);
+    clearTimeout(this._splashT);
+    if(typeof window!=='undefined' && this._onScroll) window.removeEventListener('scroll', this._onScroll);
+    if(typeof window!=='undefined' && this._onCfg) window.removeEventListener('city-center-config', this._onCfg);
+  }
+  componentDidUpdate(pp){ this.applyTheme();
+    if(pp && (pp.splashHold!==this.props.splashHold || pp.splashMedia!==this.props.splashMedia || pp.splashVideoUrl!==this.props.splashVideoUrl || pp.firstOpen!==this.props.firstOpen)){ if(this.state.screen!=='splash') this.setState({screen:'splash'}, ()=>this.startSplash()); else this.startSplash(); } }
+  applyTheme(){
+    if(typeof document==='undefined') return;
+    const p=this.props.accentColor;
+    const c=(typeof p==='string' && p.trim()!=='') ? p : '#d42a10';
+    if(c) document.documentElement.style.setProperty('--color-accent', c);
+  }
+  get subtotal(){ return this.state.cart.reduce((t,l)=>t+l.unit*l.qty,0); }
+  get area(){ return this.AREAS[this.state.areaIdx]; }
+  get freeOver(){ return this.num('freeDeliveryOver','ordering.freeDeliveryOver',0); }
+  get fee(){ return (this.freeOver>0 && this.subtotal>=this.freeOver) ? 0 : this.area.fee; }
+  get minOrder(){ return this.num('minOrder','ordering.minOrder',0); }
+  get belowMin(){ return this.minOrder>0 && this.subtotal<this.minOrder; }
+  get discount(){ return this.state.promoOn ? Math.round(this.subtotal*(Number(this.cfg('payment.promo.percent',10))/100)) : 0; }
+  get total(){ return this.subtotal + this.fee - this.discount; }
+
+  placeOrder(){
+    const no='CC-'+(4472+this.state.history.length);
+    const order={no, when:'اليوم', total:this.total, lines:this.state.cart.map(l=>(l.qty>1?l.qty+'× ':'')+l.n)};
+    this.setState(s=>({lastOrder:order, history:[order].concat(s.history), cart:[], promoOn:false, promo:'', screen:'confirm'}));
+    if(typeof window!=='undefined') window.scrollTo(0,0);
+  }
+  reorder(o){ this.go('menu'); }
+
+  renderVals(){
+    const s=this.state, A=this.area;
+    const cashOnly = this.props.cashOnly ?? true;
+    const q=s.q.trim();
+    const src = q ? this.ITEMS.map((it,i)=>({it,i})).filter(x=>x.it.n.indexOf(q)>-1 || (x.it.d||'').indexOf(q)>-1)
+                  : this.ITEMS.map((it,i)=>({it,i})).filter(x=>x.it.c===s.cat);
+    const it = s.itemIdx==null ? null : this.ITEMS[s.itemIdx];
+    const miss = it ? this.missing(it,s.sel) : 0;
+    const ink='#201e1d', red='var(--color-accent)', div='var(--color-divider)';
+
+    const grey='var(--color-neutral-600)';
+    const groups = this.groupsFor(it).map(g=>{
+      const v=s.sel[g.id];
+      const base={name:g.name, isPick:g.type==='one'||g.type==='remove', isCount:g.type==='many'||g.type==='quota', isQuota:g.type==='quota'};
+      if(g.type==='one'){
+        base.hint='اختر خيار واحد'; base.badge='مطلوب'; base.badgeBg=red; base.badgeFg='#fff'; base.badgeBc=red;
+        base.opts=g.opts.map((o,i)=>({n:o.n, plus:o.p?('+ '+this.fmt(o.p)+' د.ع'):'', deco:'none',
+          w:v===i?800:500, fg:ink, priceFg:grey, dotRadius:'50%', boxBg:'transparent', tick:0,
+          dotBc:v===i?red:'var(--color-neutral-500)', dotBg:red, dotOp:v===i?1:0,
+          pick:()=>this.pickOne(g.id,i)}));
+      } else if(g.type==='remove'){
+        base.hint='اختر أي مكوّن تحب نشيله'; base.badge='اختياري'; base.badgeBg='transparent'; base.badgeFg=grey; base.badgeBc=div;
+        base.opts=g.opts.map((o,i)=>{ const on=(v||[]).indexOf(i)>-1;
+          return {n:o.n, plus:'', deco:on?'line-through':'none', w:on?800:500,
+            fg:on?ink:'var(--color-text)', priceFg:grey, dotRadius:'6px',
+            dotBc:on?ink:'var(--color-neutral-500)', boxBg:on?ink:'transparent', dotBg:'transparent', dotOp:0, tick:on?1:0,
+            pick:()=>this.toggleMany(g.id,i)}; });
+      } else if(g.type==='many'){
+        base.hint='زد أي كمية تحبها'; base.badge='اختياري'; base.badgeBg='transparent'; base.badgeFg=grey; base.badgeBc=div;
+        base.opts=g.opts.map((o,i)=>{ const n=(v||{})[i]||0; const full=n>=this.ADDON_MAX;
+          return {n:o.n, count:n, w:n?800:500, fg:n?ink:'var(--color-text)',
+            plus:o.p?(n>1?('+ '+this.fmt(o.p)+' × '+n+' = '+this.fmt(o.p*n)+' د.ع'):('+ '+this.fmt(o.p)+' د.ع')):'مجاناً',
+            priceFg:n?'var(--color-accent-700)':grey,
+            bc:n?ink:div, decOp:n?1:0.3, incOp:full?0.3:1,
+            incBg:n?ink:'transparent', incFg:n?'#f3f2f2':ink,
+            inc:()=>this.bumpAddon(g.id,i,1), dec:()=>this.bumpAddon(g.id,i,-1)}; });
+      } else {
+        const c=this.quotaCount(v), left=g.max-c, full=c>=g.max;
+        base.hint='تكدر تكرر نفس النوع'; base.badge='مطلوب'; base.badgeBg=red; base.badgeFg='#fff'; base.badgeBc=red;
+        base.quotaLabel='اخترت '+c+' من '+g.max;
+        base.quotaLeft= left>0 ? ('تبقى '+left) : 'اكتمل';
+        base.bars=Array.from({length:g.max},(_,i)=>({bg:i<c?red:'var(--color-neutral-700)'}));
+        base.opts=g.opts.map((o,i)=>{ const n=(v||{})[i]||0; return {n:o.n, count:n, w:n?800:500,
+          fg:n?ink:'var(--color-text)', plus:'', priceFg:grey, bc:n?ink:div,
+          decOp:n?1:0.3, incOp:full?0.3:1, incBg:n?ink:'transparent', incFg:n?'#f3f2f2':ink,
+          inc:()=>this.bumpQuota(g.id,i,1,g.max), dec:()=>this.bumpQuota(g.id,i,-1,g.max)}; });
+      }
+      return base;
+    });
+
+    const cartCount=s.cart.reduce((t,l)=>t+l.qty,0);
+    const tabOn=k=>s.screen===k || (k==='account' && (s.screen==='editProfile'||s.screen==='complaint')) || (k==='home' && (s.screen==='area'||s.screen==='addrMap'||s.screen==='addrDetails')) || (k==='menu' && (s.screen==='cats'||s.screen==='item')) || (k==='cart' && (s.screen==='checkout'||s.screen==='confirm'));
+
+    return {
+      isLang:s.screen==='lang', isWelcome:s.screen==='welcome',
+      langOpts:[['ar','العربية'],['en','English']].map(([code,label])=>{ const on=s.lang===code; return {code,label,on,isAr:code==='ar',isEn:code==='en',
+        bc:on?'var(--color-accent)':'var(--color-divider)', bg:on?'var(--color-accent-100)':'#fff',
+        dotBc:on?'var(--color-accent)':'var(--color-neutral-400)', dotBg:on?'var(--color-accent)':'transparent', dotOp:on?1:0,
+        pick:()=>this.setState({lang:code})}; }),
+      langCta: s.lang==='en' ? 'Continue · متابعة' : 'متابعة',
+      confirmLang:()=>this.setState({screen:s.langReturn||'welcome', welcomeIdx:0, langReturn:null}),
+      welcomeSlides:[
+        {slotId:'cc-warm-welcome-1', title:'أطيب أكل… يوصلك سخن', sub:'شاورما، بيتزا، كنتاكي وأكثر'},
+        {slotId:'cc-warm-welcome-2', title:'اطلب بكم ضغطة', sub:'اختار، عدّل على كيفك، وأرسل الطلب'},
+        {slotId:'cc-warm-welcome-3', title:'ادفع نقداً عند الباب', sub:'توصيل لكل مناطقنا بأسعار واضحة'}],
+      welcomeDots:[0,1,2].map(i=>({w:s.welcomeIdx===i?'22px':'7px', bg:s.welcomeIdx===i?'#fff':'rgba(255,255,255,.5)'})),
+      onWelcomeScroll:e=>{ const el=e.currentTarget||e.target; if(!el||!el.clientWidth) return;
+        const i=Math.max(0,Math.min(2,Math.round(Math.abs(el.scrollLeft)/el.clientWidth))); if(i!==this.state.welcomeIdx) this.setState({welcomeIdx:i}); },
+      skipSignin:()=>{ this.setState({screen:'home', signedIn:false}); if(typeof window!=='undefined') window.scrollTo(0,0); },
+      setAr:()=>this.setState({lang:'ar'}), setEn:()=>this.setState({lang:'en'}),
+      arPillBg:s.lang==='ar'?'var(--ink)':'transparent', arPillFg:s.lang==='ar'?'#fff':'var(--color-neutral-600)',
+      enPillBg:s.lang==='en'?'var(--ink)':'transparent', enPillFg:s.lang==='en'?'#fff':'var(--color-neutral-600)',
+      signedIn:!!s.signedIn, isGuest:!s.signedIn,
+      profileName:s.profile.name||'ضيف',
+      initials:(s.profile.name||'؟').trim().charAt(0),
+      profilePhone:String(s.addr.phone||'').replace(/^0/,''),
+      ordersShort:s.history.length+' طلبات', addressesShort:s.saved.length+' عناوين',
+      notifOn:!!s.notif,
+      langIsAr:s.lang==='ar', langIsEn:s.lang==='en', langName:s.lang==='en'?'English':'العربية',
+      openLangFromAccount:()=>this.setState({screen:'lang', langReturn:'account'}),
+      contactOpen:!!s.contactOpen, contactRot:s.contactOpen?'-90deg':'0deg',
+      toggleContact:()=>this.setState(p=>({contactOpen:!p.contactOpen})),
+      logout:()=>{ this.setState({signedIn:false, screen:'welcome'}); if(typeof window!=='undefined') window.scrollTo(0,0); },
+      isEditProfile:s.screen==='editProfile',
+      goEditProfile:()=>{ this.setState({screen:'editProfile', draft:{name:s.profile.name, phone:s.addr.phone, email:s.profile.email}}); if(typeof window!=='undefined') window.scrollTo(0,0); },
+      draftName:s.draft.name, draftPhone:s.draft.phone, draftEmail:s.draft.email,
+      draftInitials:(s.draft.name||s.profile.name||'؟').trim().charAt(0)||'؟',
+      onDraftName:e=>{ const v=e.target.value; this.setState(p=>({draft:Object.assign({},p.draft,{name:v})})); },
+      onDraftPhone:e=>{ const v=e.target.value; this.setState(p=>({draft:Object.assign({},p.draft,{phone:v})})); },
+      onDraftEmail:e=>{ const v=e.target.value; this.setState(p=>({draft:Object.assign({},p.draft,{email:v})})); },
+      saveProfile:()=>this.setState(p=>({profile:{name:p.draft.name.trim()||p.profile.name, email:p.draft.email.trim()},
+        addr:Object.assign({},p.addr,{phone:p.draft.phone.trim()||p.addr.phone}), screen:'account'})),
+      isComplaint:s.screen==='complaint',
+      goComplaint:()=>{ this.setState({screen:'complaint', complaint:{type:null,order:null,text:''}, complaintRef:null}); if(typeof window!=='undefined') window.scrollTo(0,0); },
+      complaintForm:!s.complaintRef, complaintSent:!!s.complaintRef, complaintRef:s.complaintRef||'',
+      complaintTypes:['تأخير بالتوصيل','الطلب ناقص أو غلط','جودة الأكل','تعامل السائق','مشكلة بالتطبيق','أخرى'].map(label=>{ const on=s.complaint.type===label;
+        return {label,on,w:on?600:500,bc:on?'var(--color-accent)':'var(--color-divider)',bg:on?'var(--color-accent-100)':'#fff',fg:on?'var(--color-accent-700)':'var(--ink)',
+          pick:()=>this.setState(p=>({complaint:Object.assign({},p.complaint,{type:label})}))}; }),
+      complaintOrders:s.history.slice(0,5).map(o=>{ const on=s.complaint.order===o.no;
+        return {no:o.no,when:o.when,on,bc:on?'var(--color-accent)':'var(--color-divider)',bg:on?'var(--color-accent-100)':'#fff',
+          pick:()=>this.setState(p=>({complaint:Object.assign({},p.complaint,{order:p.complaint.order===o.no?null:o.no})}))}; }),
+      complaintText:s.complaint.text,
+      onComplaintText:e=>{ const v=e.target.value; this.setState(p=>({complaint:Object.assign({},p.complaint,{text:v})})); },
+      complaintCount:s.complaint.text.length+' / 500',
+      complaintBtnBg:(s.complaint.type && s.complaint.text.trim().length>=10)?'var(--color-accent)':'var(--color-neutral-300)',
+      complaintBtnFg:(s.complaint.type && s.complaint.text.trim().length>=10)?'#fff':'var(--color-neutral-600)',
+      complaintBtnLabel:!s.complaint.type?'اختر نوع الشكوى':(s.complaint.text.trim().length<10?'اكتب تفاصيل الشكوى':'أرسل الشكوى'),
+      sendComplaint:()=>{ if(!(s.complaint.type && s.complaint.text.trim().length>=10)) return;
+        this.setState({complaintRef:'CP-'+(1000+Math.floor(Math.random()*9000))}); if(typeof window!=='undefined') window.scrollTo(0,0); },
+      secTop: s.secTop||'158px',
+      showTopBtn: s.screen==='menu' && !!s.showTop,
+      toTop:()=>{ if(typeof window!=='undefined'){ this._lock=true; clearTimeout(this._lockT); this._lockT=setTimeout(()=>{ this._lock=false; },700); window.scrollTo({top:0, behavior:'smooth'}); } this.setState({activeCat:-1, showTop:false}); const bar=document.getElementById('mpills'); if(bar) bar.scrollTo({left:0,behavior:'smooth'}); },
+      itemImg: it ? this.catImg(it.c) : '',
+      itemBack:()=>{ this.setState({screen:this._ret||'menu'}, ()=>{ if(typeof window!=='undefined') window.scrollTo(0,this._menuY||0); }); },
+      ...this.menuVals(s, q),
+      goArea:()=>this.setState({addrSheet:true}), goAddress:()=>this.setState({addrSheet:true}),
+      addrSheetOpen:!!s.addrSheet, closeAddrSheet:()=>this.setState({addrSheet:false}),
+      sheetSaved:s.saved.map(sa=>{ const on=s.savedId===sa.id; const A2=this.AREAS[sa.areaIdx]||this.AREAS[0];
+        const kind=sa.label==='البيت'?'home':(sa.label==='العمل'?'work':'other');
+        return {label:sa.label, area:A2.n, fee:this.fmt(A2.fee), mins:A2.mins, street:[sa.street,sa.floor].filter(Boolean).join('، '),
+          on, bc:on?'var(--color-accent)':'transparent', iconBg:on?'var(--color-accent-100)':'var(--color-bg)', iconFg:on?'#ae1800':'#201e1d',
+          isHome:kind==='home', isWork:kind==='work', isOther:kind==='other',
+          dotBc:on?'var(--color-accent)':'var(--color-neutral-400)', dotBg:on?'var(--color-accent)':'transparent', dotOp:on?1:0,
+          pick:()=>this.setState(p=>({savedId:sa.id, areaIdx:sa.areaIdx, addrSheet:false,
+            addr:Object.assign({},p.addr,{street:[sa.street,sa.floor].filter(Boolean).join('، '), landmark:sa.landmark||'', label:sa.label})})),
+          edit:()=>{ this.setState(p=>({addrSheet:false, addrRet:p.screen, screen:'addrMap', mapArea:sa.areaIdx,
+            draftAddr:{id:sa.id, label:sa.label, street:sa.street, floor:sa.floor||'', landmark:sa.landmark||''}})); if(typeof window!=='undefined') window.scrollTo(0,0); }}; }),
+      addNewAddress:()=>{ this.setState(p=>({addrSheet:false, addrRet:p.screen, screen:'addrMap', mapArea:p.areaIdx,
+        draftAddr:{id:null, label:'البيت', street:'', floor:'', landmark:''}})); if(typeof window!=='undefined') window.scrollTo(0,0); },
+      isAddrMap:s.screen==='addrMap', isAddrDetails:s.screen==='addrDetails',
+      ...(()=>{ const n=this.AREAS.length; const mi=s.mapArea; const inside=mi>=0 && mi<n; const MA=inside?this.AREAS[mi]:null;
+        const shifts=[['0px','0px'],['-60px','40px'],['50px','-50px'],['-40px','-70px'],['70px','60px'],['-90px','90px']];
+        const sh=inside?shifts[mi%shifts.length]:['110px','-110px'];
+        return {mapInside:inside, mapOutside:!inside, mapAreaName:MA?MA.n:'', mapFee:MA?this.fmt(MA.fee):'', mapMins:MA?MA.mins:'',
+          mapPinLabel: inside?'سنوصل هنا':'خارج النطاق', mapShiftX:sh[0], mapShiftY:sh[1],
+          mapBtnBg: inside?'var(--color-accent)':'var(--color-neutral-300)', mapBtnFg: inside?'#fff':'var(--color-neutral-700)',
+          mapBtnLabel: inside?'تأكيد الموقع':'اختر موقعاً ضمن النطاق',
+          mapTap:()=>this.setState(p=>{ const cur=p.mapArea; const next=(cur>=0 && cur<n-1)?cur+1:(cur===n-1?-1:0); return {mapArea:next}; }),
+          useMyLocation:()=>this.setState({mapArea:0}),
+          mapBack:()=>{ this.setState(p=>({screen:p.addrRet||'home', addrSheet:true})); },
+          confirmMap:()=>{ if(inside) this.setState({screen:'addrDetails'}); },
+          backToMap:()=>this.setState({screen:'addrMap'}) }; })(),
+      detailsTitle: s.draftAddr.id ? 'تعديل العنوان' : 'تفاصيل العنوان',
+      dStreet:s.draftAddr.street, dFloor:s.draftAddr.floor, dLandmark:s.draftAddr.landmark,
+      onDStreet:e=>{ const v=e.target.value; this.setState(p=>({draftAddr:Object.assign({},p.draftAddr,{street:v})})); },
+      onDFloor:e=>{ const v=e.target.value; this.setState(p=>({draftAddr:Object.assign({},p.draftAddr,{floor:v})})); },
+      onDLandmark:e=>{ const v=e.target.value; this.setState(p=>({draftAddr:Object.assign({},p.draftAddr,{landmark:v})})); },
+      dLabels:['البيت','العمل','أخرى'].map(n=>{ const on=s.draftAddr.label===n; return {n, on, w:on?700:500,
+        bc:on?'var(--color-accent)':'var(--color-divider)', bg:on?'var(--color-accent-100)':'#fff', fg:on?'#ae1800':'var(--ink)',
+        pick:()=>this.setState(p=>({draftAddr:Object.assign({},p.draftAddr,{label:n})}))}; }),
+      saveAddrBg: s.draftAddr.street.trim()?'var(--color-accent)':'var(--color-neutral-300)',
+      saveAddrFg: s.draftAddr.street.trim()?'#fff':'var(--color-neutral-700)',
+      saveAddrLabel: s.draftAddr.street.trim()?(s.draftAddr.id?'احفظ التعديل':'احفظ العنوان'):'اكتب الشارع والبناية',
+      saveAddress:()=>{ const d=s.draftAddr; if(!d.street.trim()) return;
+        this.setState(p=>{ const id=d.id||(Math.max.apply(null,[0].concat(p.saved.map(x=>x.id)))+1);
+          const entry={id, label:d.label, street:d.street.trim(), floor:d.floor.trim(), landmark:d.landmark.trim(), areaIdx:p.mapArea};
+          const saved=d.id?p.saved.map(x=>x.id===d.id?entry:x):p.saved.concat([entry]);
+          return {saved, savedId:id, areaIdx:p.mapArea, screen:p.addrRet||'home',
+            addr:Object.assign({},p.addr,{street:[entry.street,entry.floor].filter(Boolean).join('، '), landmark:entry.landmark, label:entry.label})}; });
+        if(typeof window!=='undefined') window.scrollTo(0,0); },
+      isSplash:s.screen==='splash',
+      splashVideo:String(this.props.splashVideoUrl||'').trim(),
+      splashShowVideo:this.splashMode==='video' && !!String(this.props.splashVideoUrl||'').trim(),
+      splashShowSkip:this.splashMode==='video',
+      splashHasMedia:this.splashMode!=='plain',
+      splashPlain:this.splashMode==='plain',
+      endSplash:()=>this.endSplash(),
+      isHome:s.screen==='home', isMenu:s.screen==='menu', isItem:s.screen==='item', isCart:s.screen==='cart',
+      isCheckout:s.screen==='checkout', isConfirm:s.screen==='confirm', isAddress:s.screen==='address',
+      isOrders:s.screen==='orders', isAccount:s.screen==='account', isSignin:s.screen==='signin', isOtp:s.screen==='otp',
+
+      
+      showHero:this.flag('featuredBanner',true) && !q,
+      featuredKicker:this.txt('featuredKicker','عرض هذا الأسبوع'),
+      featuredTitle:this.txt('featuredTitle','طبق ستي سنتر · 27,500 د.ع'),
+      areaName:A.n, areaMins:A.mins, areaFee:this.fmt(this.fee),
+      addrStreet:s.addr.street, addrLandmark:s.addr.landmark, addrPhone:s.addr.phone, addrLabel:s.addr.label,
+
+      query:s.q, hasQuery:q.length>0, noQuery:q.length===0,
+      onQuery:e=>this.setState({q:e.target.value}),
+      clearQuery:()=>this.setState({q:''}),
+
+      catName:this.CATS[s.cat].n,
+      cats:(()=>{ const N=this.CATS.length, n=this.CATS.length;
+        let start=Math.min(Math.max(s.cat-1,0),Math.max(n-N,0));
+        return this.CATS.slice(start,start+N).map((c,j)=>{ const i=start+j;
+          const on=s.cat===i;
+          return {short:c.s, on, w:on?700:500, slotId:'cc-warm-cat-'+i,
+            ring:on?'var(--color-accent)':'transparent', labelFg:on?'var(--color-accent-700)':'var(--color-neutral-700)',
+            bg:on?ink:'#fff', fg:on?'#fff':'var(--color-neutral-700)',
+            pick:()=>{ this.setState({cat:i}); if(typeof window!=='undefined' && window.scrollY>0) window.scrollTo(0,0); }}; }); })(),
+      catsFull: q.length===0 && !s.menuCompact,
+      catsCompact: q.length===0 && !!s.menuCompact,
+      catTiles:this.CATS.map((c,i)=>({full:c.n, slotId:'cc-warm-cat-'+i,
+        span:(i===this.CATS.length-1 && this.CATS.length%2===1)?'span 2':'auto',
+        h:(i===this.CATS.length-1 && this.CATS.length%2===1)?'120px':'132px',
+        plateBg:s.cat===i?red:ink, plateFg:s.cat===i?'#fff':'var(--color-bg)',
+        pick:()=>{ this.setState({cat:i, screen:'menu', q:''}, ()=>setTimeout(()=>this.scrollToCat(i),60)); if(typeof window!=='undefined') window.scrollTo(0,0); }})),
+      pausePromo:()=>{ this._promoPause=Date.now(); },
+      promoDots:[0,1,2,3].map(i=>({w:s.promoIdx===i?'22px':'7px', bg:s.promoIdx===i?'var(--color-accent)':'var(--color-neutral-400)'})),
+      onPromoScroll:e=>{ const el=e.currentTarget||e.target; if(!el) return; const card=el.firstElementChild; const w=card?card.offsetWidth+10:el.clientWidth;
+        const i=Math.max(0,Math.min(3,Math.round(Math.abs(el.scrollLeft)/w))); if(i!==this.state.promoIdx) this.setState({promoIdx:i}); },
+      copyPromo:()=>{ const c=String(this.cfg('payment.promo.code','CENTER10'));
+        try{ if(typeof navigator!=='undefined' && navigator.clipboard) navigator.clipboard.writeText(c).catch(()=>{}); }catch(err){}
+        this.setState({copied:true, promo:c}); },
+      copyLabel: s.copied?'تم النسخ':'نسخ',
+      copyBg2: s.copied?'var(--color-accent-100)':'var(--color-accent)', copyFg2: s.copied?'var(--color-accent-700)':'#fff',
+      copyBg: s.copied?'var(--color-accent-100)':'#fff', copyFg: s.copied?'var(--color-accent-700)':'#201e1d',
+      copyHint: s.copied?'الكود جاهز بالسلة — طبّقه قبل إتمام الطلب':'انسخ الكود واستخدمه بالسلة',
+      openPromoCat:()=>{ const k=this.CATS.findIndex(c=>c.s==='إيطالي'); this.setState({screen:'menu', q:''}, ()=>setTimeout(()=>this.scrollToCat(k>=0?k:0),60)); },
+      isCats:s.screen==='cats',
+      goCats:()=>this.go('cats'),
+      isArea:s.screen==='area',
+      goAreaOld:()=>this.setState({screen:'area', areaQuery:''}),
+
+      hasSaved:this.flag('savedAddresses',true) && s.saved.length>0,
+      savedList:s.saved.map(sa=>{ const on=s.savedId===sa.id;
+        return {label:sa.label, street:sa.street, area:this.AREAS[sa.areaIdx].n,
+          bg:on?'var(--color-accent-100)':'transparent',
+          dotBc:on?red:'var(--color-neutral-500)', dotBg:on?red:'transparent',
+          pick:()=>this.setState({savedId:sa.id, areaIdx:sa.areaIdx,
+            addr:Object.assign({},this.state.addr,{street:sa.street,label:sa.label})})}; }),
+
+      areaPanelTitle:(this.flag('savedAddresses',true) && s.saved.length>0) ? 'أو وصّل لمنطقة ثانية' : 'اختر منطقتك',
+      areaQuery:s.areaQuery, hasAreaQuery:s.areaQuery.trim().length>0,
+      onAreaQuery:e=>this.setState({areaQuery:e.target.value}),
+      clearAreaQuery:()=>this.setState({areaQuery:''}),
+      areaList:(()=>{ const q=s.areaQuery.trim();
+        return this.AREAS.map((a,i)=>({a,i})).filter(x=>!q || x.a.n.indexOf(q)>-1)
+          .map(x=>({n:x.a.n, w:s.areaIdx===x.i?800:600,
+            bg:s.areaIdx===x.i?'var(--color-accent-100)':'transparent',
+            dotBc:s.areaIdx===x.i?red:'var(--color-neutral-500)', dotBg:s.areaIdx===x.i?red:'transparent',
+            pick:()=>this.setState({areaIdx:x.i, savedId:null})})); })(),
+      noAreaResults:(()=>{ const q=s.areaQuery.trim();
+        return q.length>0 && !this.AREAS.some(a=>a.n.indexOf(q)>-1); })(),
+      listTitle: q ? ('نتائج البحث') : this.CATS[s.cat].n,
+      listCount: src.length+' صنف',
+      items: src.map(x=>({n:x.it.n, d:x.it.d, price:this.fmt(x.it.p), tag:x.it.t||'', open:()=>this.openItem(x.i)})),
+      noResults: src.length===0,
+      openFeature:()=>{ const i=this.ITEMS.findIndex(z=>z.n==='طبق ستي سنتر'); if(i>-1) this.openItem(i); },
+
+      itemCat: it ? this.CATS[it.c].n : '',
+      itemName: it ? (s.sizeOpts ? it.n.replace(/\s+(صغير|وسط|كبير)$/,'') : it.n) : '',
+      hasSizes: !!(s.sizeOpts && s.sizeOpts.length>1),
+      sizeOptsView: (s.sizeOpts||[]).map(z=>{ const on=s.itemIdx===z.idx; return {label:z.label, price:this.fmt(z.p), on, w:on?700:600, bc:on?'var(--color-accent)':'var(--color-divider)', bg:on?'var(--color-accent-100)':'#fff', pick:()=>this.setState({itemIdx:z.idx})}; }), itemDesc: it ? it.d : '',
+      itemBase: it ? this.fmt(it.p) : '0',
+      groups,
+      qty:s.qty, notes:s.notes,
+      onNotes:e=>this.setState({notes:e.target.value}),
+      qtyUp:()=>this.setState(p=>({qty:p.qty+1})),
+      qtyDown:()=>this.setState(p=>({qty:Math.max(1,p.qty-1)})),
+      itemTotal: it ? this.fmt(this.unitPrice(it,s.sel)*s.qty) : '0',
+      addLabel: miss>0 ? ('أكمل '+miss+' من الخيارات المطلوبة') : 'أضف للسلة',
+      addBg: miss>0 ? 'var(--color-neutral-300)' : red,
+      addFg: miss>0 ? 'var(--color-neutral-600)' : '#fff',
+      addToCart:()=>this.addToCart(),
+
+      cartCount: cartCount+' '+(cartCount===1?'صنف':'أصناف'),
+      cartSubtotal:this.fmt(this.subtotal),
+      showCartBar: cartCount>0 && (s.screen==='menu'||s.screen==='home'),
+
+      cashOnly,
+      tabHomeFg:tabOn('home')?'var(--color-accent-700)':'var(--color-neutral-600)', tabHomeW:tabOn('home')?800:600,
+      tabHomeBar:tabOn('home')?'var(--color-accent-100)':'transparent', tabHomeSw:tabOn('home')?2.4:1.9,
+      tabMenuFg:tabOn('menu')?'var(--color-accent-700)':'var(--color-neutral-600)', tabMenuW:tabOn('menu')?800:600,
+      tabMenuBar:tabOn('menu')?'var(--color-accent-100)':'transparent', tabMenuSw:tabOn('menu')?2.4:1.9,
+      tabCartFg:tabOn('cart')?'var(--color-accent-700)':'var(--color-neutral-600)', tabCartW:tabOn('cart')?800:600,
+      tabCartBar:tabOn('cart')?'var(--color-accent-100)':'transparent', tabCartSw:tabOn('cart')?2.4:1.9,
+      tabOrdersFg:tabOn('orders')?'var(--color-accent-700)':'var(--color-neutral-600)', tabOrdersW:tabOn('orders')?800:600,
+      tabOrdersBar:tabOn('orders')?'var(--color-accent-100)':'transparent', tabOrdersSw:tabOn('orders')?2.4:1.9,
+      tabAccountFg:tabOn('account')?'var(--color-accent-700)':'var(--color-neutral-600)', tabAccountW:tabOn('account')?800:600,
+      tabAccountBar:tabOn('account')?'var(--color-accent-100)':'transparent', tabAccountSw:tabOn('account')?2.4:1.9,
+
+      goHome:()=>{ this.setState({screen:'home', q:''}); if(typeof window!=='undefined') window.scrollTo(0,0); }, goMenu:()=>{ this.setState({screen:'menu', menuCompact:false}, ()=>{ if(typeof window!=='undefined') window.scrollTo(0,this._menuY||0); }); }, goCart:()=>this.go('cart'), goCheckout:()=>this.go('checkout'),
+      goOrders:()=>this.go('orders'), goAccount:()=>this.go('account'), goAddressOld:()=>this.go('address'),
+      goSignin:()=>this.setState({screen:'signin', otp:''}),
+      goWelcome:()=>this.setState({screen:'welcome'}),
+
+      showNav: s.screen!=='splash' && s.screen!=='addrMap' && s.screen!=='addrDetails' && s.screen!=='lang' && s.screen!=='welcome' && s.screen!=='signin' && s.screen!=='otp' && s.screen!=='item',
+      notesCount: s.notes.length+'/'+this.cfg('ordering.itemNoteMaxLength',150),
+      trashOp: s.qty<=1?1:0, minusOp: s.qty<=1?0:1,
+      addPriceOp: miss>0?0:1,
+      hasCart: cartCount>0, cartQty: cartCount,
+      cartEmpty: s.cart.length===0, cartFull: s.cart.length>0,
+      lines: s.cart.map((l,i)=>({n:l.n, img:this.catImg(this.ITEMS[l.idx]?this.ITEMS[l.idx].c:0), qty:l.qty, unit:this.fmt(l.unit), total:this.fmt(l.unit*l.qty),
+        notes:l.notes, noteLine:l.notes.join(' · '),
+        trashOp:l.qty<=1?1:0, minusOp:l.qty<=1?0:1,
+        inc:()=>this.lineQty(i,1), dec:()=>this.lineQty(i,-1), remove:()=>this.removeLine(i)})),
+
+      upsellTabs:['الجانبين','المشروبات'].map((label,i)=>({label, w:s.upsellTab===i?800:600,
+        bc:s.upsellTab===i?ink:div, bg:s.upsellTab===i?ink:'transparent',
+        fg:s.upsellTab===i?'#fff':ink, pick:()=>this.setState({upsellTab:i})})),
+      upsell:this.ITEMS.map((it2,i)=>({it2,i})).filter(x=>x.it2.c===(s.upsellTab===0?11:12))
+        .map(x=>({n:x.it2.n, price:this.fmt(x.it2.p), add:()=>this.quickAdd(x.i)})),
+
+      kitchenNoteOpen:s.kitchenNoteOpen,
+      kitchenNoteLabel: s.orderNote.trim() ? s.orderNote.trim() : 'أضف ملاحظة للمطعم',
+      toggleKitchenNote:()=>this.setState(p=>({kitchenNoteOpen:!p.kitchenNoteOpen})),
+      orderNote:s.orderNote,
+      onOrderNote:e=>this.setState({orderNote:e.target.value}),
+
+      dropOptions:[['اتركه عند الباب','door'],['لا تدق الجرس','bell'],['تجنب الاتصال','call']].map(([label,k])=>({label,
+        w:s.dropInstr===k?800:600, bc:s.dropInstr===k?red:div,
+        bg:s.dropInstr===k?'var(--color-accent-100)':'transparent',
+        pick:()=>this.setState(p=>({dropInstr:p.dropInstr===k?null:k}))})),
+
+      promo:s.promo, promoOn:s.promoOn, discount:this.fmt(this.discount),
+      total:this.fmt(this.total),
+      onPromo:e=>this.setState({promo:e.target.value}),
+      applyPromo:()=>this.setState(p=>({promoOn:p.promo.trim().toUpperCase()===String(this.cfg('payment.promo.code','CENTER10')).toUpperCase()})),
+
+      brandName:(typeof this.props.brandName==='string' && this.props.brandName.trim()!=='') ? this.props.brandName : this.cfg('brand.name','ستي سنتر'),
+      posterKicker:this.txt('posterKicker','توصيل فقط'),
+      posterLine1:this.txt('posterLine1','اطلب هسه'),
+      posterLine2:this.txt('posterLine2','ونوصّلك للباب'),
+      upsellTitle:this.txt('upsellTitle','أكمل وجبتك'),
+      showSearch:this.flag('search',true),
+      showUpsell:this.flag('upsell',true),
+      showPromo:this.flag('promoCodes',true) && this.cfg('payment.promo.enabled',true),
+      showPoster:this.flag('poster',true) && !q,
+      searchPlaceholder:this.txt('searchPlaceholder','دور على أكلة'),
+      noResults:this.txt('noResults','ما لقينا شي'),
+      itemNotesTitle:this.txt('itemNotesTitle','طلبات خاصة'),
+      itemNotesHint:this.txt('itemNotesHint','نمرر ملاحظتك للمطبخ ونسوي المستطاع، بس ما نكدر نضمنها.'),
+      emptyCartTitle:this.txt('emptyCartTitle','السلة فارغة'),
+      emptyCartBody:this.txt('emptyCartBody','اختر شي من قائمة الطعام ونوصله لباب البيت.'),
+      promoTitle:this.txt('promoTitle','وفّر على طلبك'),
+      promoPlaceholder:this.txt('promoPlaceholder','عندك كود؟ اكتبه هنا'),
+      upsellHint:this.txt('upsellHint','أضفها بضغطة وحدة'),
+      outsideZone:this.txt('outsideZone','ما لقينا هاي المنطقة'),
+      promoCode:this.cfg('payment.promo.code','CENTER10'),
+      promoPercent:this.cfg('payment.promo.percent',10),
+      itemNoteMax:this.cfg('ordering.itemNoteMaxLength',150),
+      orderNoteMax:this.cfg('ordering.orderNoteMaxLength',150),
+
+      feeLabel: this.fee===0 ? 'مجاني' : (this.fmt(this.fee)+' د.ع'),
+      feeFg: this.fee===0 ? 'var(--color-accent-700)' : 'inherit',
+      showFreeHint: this.freeOver>0 && this.subtotal<this.freeOver && this.subtotal>0,
+      freeHint: 'باقي '+this.fmt(Math.max(0,this.freeOver-this.subtotal))+' د.ع ويصير التوصيل مجاني',
+      checkoutLabel: this.belowMin ? ('الحد الأدنى '+this.fmt(this.minOrder)+' د.ع') : 'إتمام الطلب',
+      checkoutBg: this.belowMin ? 'var(--color-neutral-300)' : red,
+      checkoutFg: this.belowMin ? 'var(--color-neutral-600)' : '#fff',
+      checkoutPriceOp: this.belowMin ? 0 : 1,
+
+      isLater: s.timeMode==='later',
+      asapW:s.timeMode==='asap'?800:600, asapBc:s.timeMode==='asap'?red:div, asapBg:s.timeMode==='asap'?red:'transparent', asapFg:s.timeMode==='asap'?'#fff':ink,
+      laterW:s.timeMode==='later'?800:600, laterBc:s.timeMode==='later'?red:div, laterBg:s.timeMode==='later'?red:'transparent', laterFg:s.timeMode==='later'?'#fff':ink,
+      pickAsap:()=>this.setState({timeMode:'asap'}), pickLater:()=>this.setState({timeMode:'later'}),
+      slots:['7:30 م','8:00 م','8:30 م','9:00 م','9:30 م'].map((label,i)=>({label, w:s.slot===i?800:600,
+        bc:s.slot===i?ink:div, bg:s.slot===i?ink:'transparent', fg:s.slot===i?'var(--color-bg)':ink,
+        pick:()=>this.setState({slot:i})})),
+
+      cardOpacity: cashOnly?0.45:1, cardTag: cashOnly?'قريباً':'مفعّل',
+      placeOrder:()=>this.placeOrder(),
+      orderNo: s.lastOrder?s.lastOrder.no:'', orderTotal: s.lastOrder?this.fmt(s.lastOrder.total):'0',
+      orderLines: s.lastOrder?s.lastOrder.lines:[],
+
+      addrBack:()=>this.go(s.cart.length?'checkout':'menu'),
+      areas:this.AREAS.map((a,i)=>({n:a.n, meta:this.fmt(a.fee)+' د.ع · '+a.mins+' د',
+        w:s.areaIdx===i?800:600, bg:s.areaIdx===i?'var(--color-accent-100)':'transparent',
+        dotBc:s.areaIdx===i?red:'var(--color-neutral-500)', dotBg:s.areaIdx===i?red:'transparent',
+        pick:()=>this.setState({areaIdx:i})})),
+      onStreet:e=>this.setState(p=>({addr:Object.assign({},p.addr,{street:e.target.value})})),
+      onLandmark:e=>this.setState(p=>({addr:Object.assign({},p.addr,{landmark:e.target.value})})),
+      onPhone:e=>this.setState(p=>({addr:Object.assign({},p.addr,{phone:e.target.value})})),
+      labels:['البيت','العمل','عنوان آخر'].map(n=>({n, w:s.addr.label===n?800:600,
+        bc:s.addr.label===n?red:div, bg:s.addr.label===n?red:'transparent', fg:s.addr.label===n?'#fff':ink,
+        pick:()=>this.setState(p=>({addr:Object.assign({},p.addr,{label:n})}))})),
+
+      history:s.history.map(o=>({no:o.no, when:o.when, total:this.fmt(o.total),
+        summary:o.lines.join(' · '), reorder:()=>this.go('menu')})),
+      historyCount:s.history.length+' طلبات سابقة',
+
+      notifBg:s.notif?red:'var(--color-neutral-400)', notifKnob:'#fff',
+      notifJustify:s.notif?'flex-start':'flex-end',
+      toggleNotif:()=>this.setState(p=>({notif:!p.notif})),
+
+      phone:s.phone, phoneShown:s.phone||'770 123 4567',
+      onSignPhone:e=>this.setState({phone:e.target.value}),
+      otpSendBg: s.phone.replace(/\D/g,'').length>=9?red:'var(--color-neutral-300)',
+      otpSendFg: s.phone.replace(/\D/g,'').length>=9?'#fff':'var(--color-neutral-700)',
+      sendOtp:()=>{ if(s.phone.replace(/\D/g,'').length>=9) this.setState({screen:'otp'}); },
+      otpBoxes:[0,1,2,3].map(i=>({ch:s.otp[i]||'', bc:s.otp.length===i?red:div, bg:s.otp[i]?'#fff':'transparent'})),
+      keys:['1','2','3','4','5','6','7','8','9','','0','⌫'].map(label=>({label,
+        bg:label?'#fff':'transparent', fg:label==='⌫'?'var(--color-accent-700)':ink,
+        press:()=>{ if(!label) return;
+          if(label==='⌫') this.setState(p=>({otp:p.otp.slice(0,-1)}));
+          else this.setState(p=>({otp:p.otp.length<4?p.otp+label:p.otp})); }})),
+      verifyBg: s.otp.length===4?red:'var(--color-neutral-300)',
+      verifyFg: s.otp.length===4?'#fff':'var(--color-neutral-600)',
+      verifyOtp:()=>{ if(s.otp.length===4) this.setState({screen:'home', signedIn:true, otp:''}); }
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "name": "city-center-app-menu-style",
+  "version": "1.0.0",
+  "private": true,
+  "description": "City Center (ستي سنتر) customer ordering app — Menu Style design. Static, editable source with sample data.",
+  "scripts": {
+    "start": "serve src -l 5173 --no-clipboard",
+    "dev": "serve src -l 5173 --no-clipboard"
+  },
+  "devDependencies": {
+    "serve": "14.2.4"
+  },
+  "license": "UNLICENSED"
+}
