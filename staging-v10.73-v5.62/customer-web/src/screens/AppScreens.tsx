@@ -37,7 +37,7 @@ export function AppScreens(v: ViewModel) {
     <h1 data-cc-element="item.h3.011">{v.itemName}</h1>
     {v.itemDesc && <p data-cc-element="item.p.012">{v.itemDesc}</p>}
     <div data-cc-element="item.div.013" className="cc-item-price">{v.itemBase} <span data-cc-element="item.span.014">{T['item.basePriceSuffix']}</span></div>
-    {v.editingReorderItem && <p>{T['cart.reorderReviewOptions']}</p>}
+    {v.reviewItemOptions && <p>{T['cart.reorderReviewOptions']}</p>}
     </div>
 
     {v.itemSizes.length > 0 && <section className="cc-item-option-card cc-size-picker">
@@ -107,7 +107,7 @@ export function AppScreens(v: ViewModel) {
     
     <div data-cc-element="item.div.051" data-cc-section="item.actionBar" className="cc-safe-bar cc-item-actions">
     <div data-cc-element="item.div.052" className="cc-item-qty">
-    <button data-cc-element="item.button.053" onClick={v.qtyDown} style={sx("width:40px;height:44px;display:flex;align-items:center;justify-content:center;background:none;border:0;cursor:pointer")}><svg data-cc-element="item.svg.054" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#201e1d" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" style={sx(`opacity:${v.trashOp}`)}><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M19 6l-1 14H6L5 6"></path></svg><svg data-cc-element="item.svg.055" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#201e1d" strokeWidth="3" strokeLinecap="round" style={sx(`position:absolute;opacity:${v.minusOp}`)}><path d="M5 12h14"></path></svg></button>
+    <button data-cc-element="item.button.053" onClick={v.qtyDown} disabled={v.qtyDownDisabled} style={sx("width:40px;height:44px;display:flex;align-items:center;justify-content:center;background:none;border:0;cursor:pointer")}><svg data-cc-element="item.svg.054" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#201e1d" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" style={sx(`opacity:${v.trashOp}`)}><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M19 6l-1 14H6L5 6"></path></svg><svg data-cc-element="item.svg.055" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#201e1d" strokeWidth="3" strokeLinecap="round" style={sx(`position:absolute;opacity:${v.minusOp}`)}><path d="M5 12h14"></path></svg></button>
     <span data-cc-element="item.span.056" style={sx("font:800 15px var(--font-heading);width:28px;text-align:center")}>{v.qty}</span>
     <button data-cc-element="item.button.057" onClick={v.qtyUp} style={sx("width:40px;height:44px;display:flex;align-items:center;justify-content:center;background:#201e1d;border:0;cursor:pointer")}><svg data-cc-element="item.svg.058" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#f3f2f2" strokeWidth="3" strokeLinecap="round"><path d="M5 12h14M12 5v14"></path></svg></button>
     </div>
@@ -193,6 +193,7 @@ export function AppScreens(v: ViewModel) {
     <button data-cc-element="cart.button.036" onClick={l.inc} style={sx("width:30px;height:30px;display:flex;align-items:center;justify-content:center;background:#201e1d;border:0;cursor:pointer")}><svg data-cc-element="cart.svg.037" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#f3f2f2" strokeWidth="3" strokeLinecap="round"><path d="M5 12h14M12 5v14"></path></svg></button>
     </span>
     <span data-cc-element="cart.span.038" style={sx("flex:1")}></span>
+    {l.edit && <button data-cc-element="cart.button.090" type="button" className="cc-link-pill cc-cart-edit-item" onClick={l.edit} disabled={v.busy}>{T['cart.editItem']}</button>}
     </span>
     </span>
     </div>

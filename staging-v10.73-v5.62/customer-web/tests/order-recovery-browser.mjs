@@ -579,6 +579,101 @@ try {
   }
   console.log('PASS: partial reorder preserves exact items and the existing cart, then reviews changed options at current prices.');
 
+  const cartEditContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await cartEditContext.route('**/*', mockCustomer);
+  await cartEditContext.route('**/city-center-customer-public-api', route => route.fulfill({ json: {
+    ...bootstrap, modifierOptions: bootstrap.modifierOptions.map(option =>
+      option.id === 'hummus' ? { ...option, price_delta: 750 } : option),
+  } }));
+  let cartEditQuote, rejectedCartEdit;
+  await cartEditContext.route('**/quote', route => {
+    cartEditQuote = JSON.parse(route.request().postData());
+    const subtotal = cartEditQuote.items.reduce((total, line) => total +
+      line.qty * (5000 + 750 * line.optionIds.filter(id => id === 'hummus').length), 0);
+    return route.fulfill({ json: { quote: { subtotal, deliveryFee: 1000, discount: 0, finalTotal: subtotal + 1000, branch: 'QA', eta: 30 } } });
+  });
+  await cartEditContext.route('**/create-order', route => {
+    rejectedCartEdit = JSON.parse(route.request().postData());
+    return route.fulfill({ status: 422, json: { error: 'A selected modifier is no longer available' } });
+  });
+  await cartEditContext.addInitScript(() => {
+    localStorage.setItem('cc.customer.session.v1', JSON.stringify({
+      access_token: 'fixture-only', expires_at: Date.now() / 1000 + 3600, user: { id: 'cart-edit-owner' },
+    }));
+    if (sessionStorage.getItem('cart-edit-seeded')) return;
+    sessionStorage.setItem('cart-edit-seeded', 'yes');
+    const meal = { itemKey: 'qa-meal', name: 'QA meal', unit: 5000, notes: [], optionIds: ['salad','salad','salad','salad'] };
+    localStorage.setItem('cc.customer.cart.v1:cart-edit-owner', JSON.stringify({
+      cart: [{ ...meal, qty: 1, note: 'First meal' }, { ...meal, qty: 2, note: 'Second meal' }],
+      orderNote: 'Keep the order note', promo: '',
+    }));
+  });
+  const cartEditPage = await cartEditContext.newPage();
+  const cartEditElement = id => cartEditPage.locator('[data-cc-element="' + id + '"]');
+  const cartEditDraft = () => cartEditPage.evaluate(() => JSON.parse(localStorage.getItem('cc.customer.cart.v1:cart-edit-owner')));
+  try {
+    await cartEditPage.goto(base + '/cart?lang=en');
+    const editButtons = cartEditElement('cart.button.090');
+    const original = await cartEditDraft();
+    assert.ok((await editButtons.nth(1).boundingBox()).height >= 44, 'Edit button fits a mobile touch target');
+    await editButtons.nth(1).click();
+    const note = cartEditElement('item.textarea.048');
+    assert.equal(await note.inputValue(), 'Second meal');
+    assert.equal(await cartEditElement('item.span.056').innerText(), '2');
+    assert.deepEqual(await cartEditElement('item.span.042').allTextContents(), ['4','0']);
+
+    await cartEditPage.reload();
+    assert.equal(await note.inputValue(), 'Second meal');
+    await note.fill('Discard this edit');
+    await cartEditElement('item.button.003').click();
+    await cartEditPage.waitForURL('**/cart');
+    assert.deepEqual((await cartEditDraft()).cart.map(line => line.note), ['First meal', 'Second meal']);
+
+    await editButtons.nth(1).click();
+    await cartEditElement('item.button.040').first().click();
+    await cartEditElement('item.button.043').nth(1).click();
+    await cartEditElement('item.button.057').click();
+    await note.fill('Updated kitchen note');
+    await cartEditElement('item.span.060').filter({ hasText: 'Save changes' }).click();
+    await cartEditPage.waitForURL('**/cart');
+    let draft = await cartEditDraft();
+    assert.equal(draft.cart.length, 2);
+    assert.deepEqual(draft.cart[0], original.cart[0]);
+    assert.deepEqual([draft.cart[1].unit, draft.cart[1].qty, draft.cart[1].note], [5750, 3, 'Updated kitchen note']);
+    assert.deepEqual(draft.cart[1].optionIds, ['salad','salad','salad','hummus']);
+    assert.equal(draft.orderNote, original.orderNote);
+    assert.match(await cartEditElement('cart.span.071').innerText(), /22,250/);
+
+    await cartEditElement('cart.button.088').click();
+    await cartEditPage.waitForURL('**/checkout');
+    await cartEditElement('checkout.button.058').click();
+    await cartEditPage.waitForURL('**/cart');
+    assert.equal(rejectedCartEdit.expectedTotal, 23250);
+    assert.equal('editId' in rejectedCartEdit.items[1], false);
+    await cartEditPage.getByRole('alert').filter({ hasText: 'Review the selected options' }).click();
+    await editButtons.nth(1).click();
+    await cartEditElement('item.button.040').nth(1).click();
+    assert.equal(await cartEditElement('item.button.059').isDisabled(), true);
+    await cartEditElement('item.button.043').first().click();
+    await cartEditElement('item.button.059').click();
+    await cartEditPage.waitForURL('**/cart');
+    draft = await cartEditDraft();
+    assert.equal(draft.cart[1].unit, 5000);
+    await cartEditElement('cart.button.088').click();
+    await cartEditPage.waitForURL('**/checkout');
+    assert.deepEqual(cartEditQuote.items[1], {
+      sku: 'QA-1', qty: 3, optionIds: ['salad','salad','salad','salad'], note: 'Updated kitchen note',
+    });
+
+    await cartEditPage.goto(base + '/cart?lang=ar');
+    await editButtons.first().filter({ hasText: 'تعديل' }).click();
+    assert.equal(await cartEditElement('item.button.053').isDisabled(), true);
+    await cartEditElement('item.span.060').filter({ hasText: 'حفظ التغييرات' }).waitFor();
+  } finally {
+    await cartEditContext.close();
+  }
+  console.log('PASS: cart editing replaces the selected line, recalculates totals, cancels safely, and fixes a rejected modifier.');
+
   await page.goto(base+'/account?lang=en');
   const notificationSwitch=page.getByRole('switch',{name:/notifications/i});
   assert.equal(await notificationSwitch.getAttribute('aria-checked'),'true');

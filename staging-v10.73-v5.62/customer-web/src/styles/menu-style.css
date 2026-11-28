@@ -121,6 +121,7 @@
 .cc-item-actions > button { min-height: 52px; border-radius: 14px; }
 .cc-item-qty { flex: none; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: var(--color-bg); }
 .cc-item-qty button { border-radius: 50%; }
+.cc-item-qty button:disabled { opacity: .4; }
 .cc-root .cc-cart-header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: var(--color-bg); }
 .cc-root .cc-cart-header .cc-round-back { width: 42px; height: 42px; }
 .cc-cart-empty { flex: 1; padding: 50px 28px 40px; text-align: center; }
@@ -175,6 +176,7 @@
 .cc-reorder-review ul { padding: 0; list-style: none; }
 .cc-reorder-review li { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--cc-line); }
 .cc-reorder-review p { color: var(--cc-muted); font-size: 13px; margin-top: 3px; }
+.cc-link-pill.cc-cart-edit-item { min-height: 44px; }
 .cc-confirmation-modifiers, .cc-confirmation-item-note {
   margin: 5px 0 0;
   padding: 0;

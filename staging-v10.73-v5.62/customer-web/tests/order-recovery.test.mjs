@@ -66,7 +66,8 @@ test('reorder requires a new selection when saved choices exceed the current com
   });
   assert.equal(saved.line,undefined);
   assert.equal(saved.review.itemKey,'qa');
-  const editor = a.reorderEditorValues(config.items[0],saved.review);
+  a.state.reorderReview = [saved.review];
+  const editor = a.itemEditValues({ kind:'reorder', id:saved.review.id },config.items[0]);
   assert.deepEqual(editor.sel,{});
   assert.equal(editor.qty,2);
   assert.equal(editor.notes,'Saved note');

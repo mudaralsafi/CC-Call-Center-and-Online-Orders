@@ -1,6 +1,7 @@
 import type { CustomerOrder } from '../api/cityCenterGateway';
 
 export interface CartLine {
+  editId?: string;
   itemKey: string;
   name: string;
   unit: number;

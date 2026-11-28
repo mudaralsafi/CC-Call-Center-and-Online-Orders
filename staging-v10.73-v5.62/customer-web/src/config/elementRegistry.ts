@@ -1864,6 +1864,15 @@ export const elementRegistry: Array<{key:string;page:string;tag:string;translati
     "kind": "layout"
   },
   {
+    "key": "cart.button.090",
+    "page": "Cart",
+    "tag": "button",
+    "translation": "cart.editItem",
+    "hint": "Opens the item editor from a cart line.",
+    "textEditable": true,
+    "kind": "button"
+  },
+  {
     "key": "checkout.div.001",
     "page": "Checkout",
     "tag": "div",

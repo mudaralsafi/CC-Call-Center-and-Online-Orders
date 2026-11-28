@@ -109,6 +109,7 @@ interface State {
   sel: ModifierSelection;
   qty: number;
   notes: string;
+  reviewItemOptions: boolean;
   cart: CartLine[];
   reorderReview: ReorderReviewLine[];
   areaIdx: number;
@@ -150,12 +151,14 @@ interface State {
 }
 
 type Group = ModifierGroupConfig;
+type ItemEdit = { kind: 'cart' | 'reorder'; id: string };
+type ItemEditorValues = Pick<State, 'qty' | 'sel' | 'notes' | 'reviewItemOptions'>;
 
 export class OrderingApp extends React.Component<Props, State> {
   private submitting = false;
   private itemReturn: Screen = 'catalog';
   private itemReturnScroll = 0;
-  private editingReorderId: string | null = null;
+  private itemEdit: ItemEdit | null = null;
   private reorderRequest: { scope: string } | null = null;
   private trackingTimer?: number;
   private trackingClock?: number;
@@ -173,6 +176,7 @@ export class OrderingApp extends React.Component<Props, State> {
     sel: {},
     qty: 1,
     notes: '',
+    reviewItemOptions: false,
     cart: this.restored.cart,
     reorderReview: this.restored.reorderReview,
     areaIdx: 0,
@@ -403,7 +407,7 @@ export class OrderingApp extends React.Component<Props, State> {
     this.scheduleTrackingClock();
   }
   private onStorage = (event: StorageEvent) => {
-    if ((this.state.screen === 'confirm' || this.state.screen === 'orders' || this.state.reorderReview.length > 0) &&
+    if ((this.state.screen === 'confirm' || this.state.screen === 'orders' || this.itemEdit || this.state.reorderReview.length > 0) &&
         (readCustomerSession()?.user?.id ?? 'guest') !== this.scope) {
       window.location.reload();
       return;
@@ -434,7 +438,7 @@ export class OrderingApp extends React.Component<Props, State> {
 
   private onPop = () => {
     const { screen, itemKey, orderNo } = parsePath(window.location.pathname);
-    this.editingReorderId = null;
+    this.itemEdit = null;
     const userId = readCustomerSession()?.user?.id;
     const returnTo = screen === 'password' && !this.state.email && returnOrderNumber(window.location.search);
     if (returnTo) {
@@ -446,18 +450,19 @@ export class OrderingApp extends React.Component<Props, State> {
       return;
     }
     const routeState = window.history.state;
-    if (screen === 'item' && routeState?.reorderReviewId) {
-      const review = routeState.scope === this.scope && userId === this.scope
-        ? this.state.reorderReview.find(line => line.id === routeState.reorderReviewId) : undefined;
+    const edit: ItemEdit | undefined = routeState?.itemEdit;
+    if (screen === 'item' && edit) {
       const item = this.itemByKey(itemKey ?? null);
-      if (!review || !item) {
+      const values = item && routeState.scope === this.scope && (userId || 'guest') === this.scope
+        ? this.itemEditValues(edit, item) : null;
+      if (!item || !values) {
         window.history.replaceState({ screen: 'cart' }, '', pathFor('cart'));
         this.setState({ screen: 'cart', addressPickerOpen: false });
         return;
       }
-      this.editingReorderId = review.id;
+      this.itemEdit = edit;
       this.itemReturn = 'cart';
-      this.setState({ screen: 'item', itemKey: item.key, addressPickerOpen: false, ...this.reorderEditorValues(item, review) });
+      this.setState({ screen: 'item', itemKey: item.key, addressPickerOpen: false, ...values });
       return;
     }
     if (screen === 'confirm' && userId === this.scope && routeState?.scope === userId) {
@@ -513,10 +518,13 @@ export class OrderingApp extends React.Component<Props, State> {
     window.scrollTo(0, 0);
   }
 
-  private cartStockError(cause: unknown) {
+  private cartValidationError(cause: unknown) {
     if (!(cause instanceof CustomerRequestError)) return '';
     const modifier = /^A selected modifier is unavailable at branch:\s*(.+)$/i.exec(cause.message);
     if (modifier) return fill(this.t['checkout.stockUnavailable'], { item: modifier[1] });
+    if (/^(invalid choices for|Too many portions of modifier|A selected modifier is no longer available)/i.test(cause.message)) {
+      return this.t['checkout.reviewOptions'];
+    }
     const item = /^item (.+?) (?:is sold out(?: for customer web)? at selected branch|is unavailable)$/i.exec(cause.message);
     if (!item) return '';
     const product = this.cfg.items.find(entry => (entry.sku || entry.key) === item[1]);
@@ -534,15 +542,7 @@ export class OrderingApp extends React.Component<Props, State> {
         ? 'تغيّر إجمالي الطلب. راجع المبلغ الجديد قبل الإرسال.'
         : 'The order total changed. Review the new total before sending.';
     }
-    const stockError = this.cartStockError(cause);
-    if (stockError) {
-      error = stockError;
-    } else if (cause instanceof CustomerRequestError && /^(invalid choices for|Too many portions of modifier|A selected modifier is no longer available)/i.test(error)) {
-      error = this.props.locale === 'ar'
-        ? 'راجع الإضافات وحدود الاختيار في السلة قبل المتابعة.'
-        : 'Review the selected options and their limits in your cart before continuing.';
-    }
-    this.setState({ error, busy: false });
+    this.setState({ error: this.cartValidationError(cause) || error, busy: false });
   };
 
   private loadAccount = async () => {
@@ -915,11 +915,26 @@ export class OrderingApp extends React.Component<Props, State> {
       area.routingKey === address.area || area.name.ar === address.area || area.name.en === address.area);
   }
 
-  private reorderEditorValues(item: ItemConfig, review: ReorderReviewLine): Pick<State, 'qty' | 'sel' | 'notes'> {
+  private itemEditValues(edit: ItemEdit, item: ItemConfig): ItemEditorValues | null {
+    if (edit.kind === 'cart') {
+      const line = this.state.cart.find(entry => entry.editId === edit.id);
+      return line ? this.cartEditorValues(item, line) : null;
+    }
+    const review = this.state.reorderReview.find(line => line.id === edit.id);
+    return review ? this.savedItemValues(item, review.qty ?? 1, review.note, review.options) : null;
+  }
+
+  private cartEditorValues(item: ItemConfig, line: CartLine): ItemEditorValues {
+    const counts = new Map<string, number>();
+    for (const id of line.optionIds) counts.set(id, (counts.get(id) ?? 0) + 1);
+    return this.savedItemValues(item, line.qty, line.note, [...counts]);
+  }
+
+  private savedItemValues(item: ItemConfig, qty: number, note: string, options: ReorderReviewLine['options']): ItemEditorValues {
+    const { selection, changed } = this.restoreSavedSelection(item, options);
+    const notes = note.slice(0, this.cfg.ordering.itemNoteMaxLength);
     return {
-      qty: review.qty ?? 1,
-      sel: this.restoreSavedSelection(item, review.options).selection,
-      notes: review.note.slice(0, this.cfg.ordering.itemNoteMaxLength),
+      qty, sel: selection, notes, reviewItemOptions: changed || notes !== note,
     };
   }
 
@@ -927,7 +942,9 @@ export class OrderingApp extends React.Component<Props, State> {
     if (!this.canEditCart()) return;
     const review = this.state.reorderReview.find(line => line.id === id);
     const item = this.itemByKey(review?.itemKey ?? null);
-    if (review && item) this.openItem(item.key, review);
+    if (review && item) {
+      this.openItem(item.key, { kind: 'reorder', id }, this.savedItemValues(item, review.qty ?? 1, review.note, review.options));
+    }
   };
 
   private skipReorderItem = (id: string) => {
@@ -935,31 +952,50 @@ export class OrderingApp extends React.Component<Props, State> {
     this.setState(state => ({ reorderReview: state.reorderReview.filter(line => line.id !== id) }));
   };
 
-  private openItem(key: string, review?: ReorderReviewLine) {
+  private editCartLine(line: CartLine) {
+    const item = this.itemByKey(line.itemKey);
+    if (!item || this.state.busy || !this.canEditCart()) return;
+    const id = typeof line.editId === 'string' && line.editId ? line.editId : crypto.randomUUID();
+    if (id !== line.editId) {
+      this.setState(state => ({ cart: state.cart.map(entry => entry === line ? { ...entry, editId: id } : entry) }));
+    }
+    this.openItem(item.key, { kind: 'cart', id }, this.cartEditorValues(item, line));
+  }
+
+  private openItem(
+    key: string,
+    edit: ItemEdit | null = null,
+    values: ItemEditorValues = { sel: {}, qty: 1, notes: '', reviewItemOptions: false },
+  ) {
     const item = this.itemByKey(key);
     if (!item) return;
     if (this.state.screen !== 'item') {
       this.itemReturn = this.state.screen;
       this.itemReturnScroll = window.scrollY;
     }
-    this.editingReorderId = review?.id ?? null;
-    const values = review ? this.reorderEditorValues(item, review) : { sel: {}, qty: 1, notes: '' };
+    this.itemEdit = edit;
     this.setState({ screen: 'item', itemKey: key, ...values });
     this.push('item', key);
-    if (review) window.history.replaceState({ screen: 'item', reorderReviewId: review.id, scope: this.scope }, '', pathFor('item', key));
+    if (edit) this.replaceItemRoute(key);
     window.scrollTo(0, 0);
   }
 
   private backFromItem = () => {
-    this.editingReorderId = null;
-    this.push(this.itemReturn);
+    if (this.itemEdit?.kind === 'cart') window.history.replaceState({ screen: 'cart' }, '', pathFor('cart'));
+    else this.push(this.itemReturn);
+    this.itemEdit = null;
     this.setState({ screen: this.itemReturn }, () => window.scrollTo(0, this.itemReturnScroll));
   };
 
   private selectItemSize(item: ItemConfig) {
+    if (this.state.itemKey === item.key) return;
     this.setState({ itemKey: item.key, sel: {} });
-    const review = this.editingReorderId ? { reorderReviewId: this.editingReorderId, scope: this.scope } : {};
-    window.history.replaceState({ screen: 'item', ...review }, '', pathFor('item', item.key));
+    this.replaceItemRoute(item.key);
+  }
+
+  private replaceItemRoute(key: string) {
+    const edit = this.itemEdit ? { itemEdit: this.itemEdit, scope: this.scope } : {};
+    window.history.replaceState({ screen: 'item', ...edit }, '', pathFor('item', key));
   }
 
   /* -------------------------------------------------------------- selection ops */
@@ -1001,15 +1037,24 @@ export class OrderingApp extends React.Component<Props, State> {
   }
 
   private addToCart() {
-    if (!this.canEditCart()) return;
+    if (this.state.screen !== 'item' || !this.canEditCart()) return;
     const item = this.itemByKey(this.state.itemKey);
     if (!item || this.missing(item, this.state.sel) > 0) return;
-    const reviewId = this.editingReorderId;
+    const edit = this.itemEdit;
+    const line = this.createCartLine(item, this.state.qty, this.state.sel, this.state.notes.trim());
+    if (edit?.kind === 'cart') {
+      this.setState(state => ({
+        cart: state.cart.map(entry => entry.editId === edit.id ? { ...line, editId: edit.id } : entry),
+        quote: null,
+      }));
+      this.backFromItem();
+      return;
+    }
+    const reviewId = edit?.id;
     if (reviewId && !this.state.reorderReview.some(review => review.id === reviewId)) {
       this.backFromItem();
       return;
     }
-    const line = this.createCartLine(item, this.state.qty, this.state.sel, this.state.notes.trim());
     this.setState((s) => ({
       cart: mergeCartLine(s.cart, line), quote: null,
       reorderReview: reviewId ? s.reorderReview.filter(review => review.id !== reviewId) : s.reorderReview,
@@ -1034,7 +1079,7 @@ export class OrderingApp extends React.Component<Props, State> {
     if (!this.canEditCart()) return;
     this.setState((s) => {
       const c = s.cart.slice();
-      c[i] = { ...c[i], qty: c[i].qty + d };
+      c[i] = { ...c[i], qty: Math.min(MAX_CART_LINE_QUANTITY, c[i].qty + d) };
       if (c[i].qty <= 0) c.splice(i, 1);
       return { cart: c, quote: null };
     });
@@ -1153,7 +1198,10 @@ export class OrderingApp extends React.Component<Props, State> {
       this.setState({ quote: body.quote, promoOn: Boolean(body.quote.promoCode), screen: 'checkout', busy: false });
       this.push('checkout');
       window.scrollTo(0, 0);
-    } catch (cause) { this.fail(cause); }
+    } catch (cause) {
+      if (this.state.screen === 'checkout' && this.cartValidationError(cause)) this.go('cart');
+      this.fail(cause);
+    }
   };
 
   private placeOrder = async () => {
@@ -1221,10 +1269,7 @@ export class OrderingApp extends React.Component<Props, State> {
       if (pending && cause instanceof CustomerRequestError && cause.status === 422) {
         await window.CustomerSubmission.reject(scope, pending.payload.clientRequestId);
         this.setState({ pendingOrder: null, quote: null });
-        if (scope === this.scope && this.cartStockError(cause)) {
-          this.setState({ screen: 'cart' });
-          this.push('cart');
-        }
+        if (scope === this.scope && this.cartValidationError(cause)) this.go('cart');
       }
       this.fail(cause);
     } finally {
@@ -1397,6 +1442,7 @@ export class OrderingApp extends React.Component<Props, State> {
     }).slice(0, 6) : [];
 
     const item = this.itemByKey(s.itemKey);
+    const editingCart = this.itemEdit?.kind === 'cart';
     const itemProduct = item ? productByItem.get(item.key) : undefined;
     const miss = item ? this.missing(item, s.sel) : 0;
 
@@ -1639,10 +1685,11 @@ export class OrderingApp extends React.Component<Props, State> {
       notesCount: fill(t['item.notesCounter'], { n: s.notes.length, max: this.cfg.ordering.itemNoteMaxLength }),
       onNotes: (e: React.ChangeEvent<HTMLTextAreaElement>) => this.setState({ notes: e.target.value.slice(0, this.cfg.ordering.itemNoteMaxLength) }),
       qtyUp: () => this.setState((p) => ({ qty: Math.min(MAX_CART_LINE_QUANTITY, p.qty + 1) })),
-      qtyDown: () => s.qty === 1 ? this.backFromItem() : this.setState((p) => ({ qty: Math.max(1, p.qty - 1) })),
-      trashOp: s.qty <= 1 ? 1 : 0, minusOp: s.qty <= 1 ? 0 : 1,
+      qtyDown: () => !editingCart && s.qty === 1 ? this.backFromItem() : this.setState((p) => ({ qty: Math.max(1, p.qty - 1) })),
+      qtyDownDisabled: editingCart && s.qty <= 1,
+      trashOp: !editingCart && s.qty <= 1 ? 1 : 0, minusOp: editingCart || s.qty > 1 ? 1 : 0,
       itemTotal: item ? money(this.unitPrice(item, s.sel) * s.qty) : '0',
-      addLabel: miss > 0 ? fill(t['item.completeRequired'], { n: miss }) : t['item.addToCart'],
+      addLabel: miss > 0 ? fill(t['item.completeRequired'], { n: miss }) : t[editingCart ? 'cart.saveItem' : 'item.addToCart'],
       addDisabled: !item || miss > 0,
       addBg: miss > 0 ? 'var(--color-neutral-300)' : red,
       addFg: miss > 0 ? 'var(--cc-neutral-700)' : '#fff',
@@ -1654,7 +1701,7 @@ export class OrderingApp extends React.Component<Props, State> {
       showCartBar: sectionVisible(this.cfg, 'cartBar') && cartQty > 0 && (isLanding || s.screen === 'catalog'),
       hasCart: cartQty > 0, cartQty,
       cartEmpty: s.cart.length === 0, cartFull: s.cart.length > 0,
-      editingReorderItem: Boolean(this.editingReorderId),
+      reviewItemOptions: this.itemEdit?.kind === 'reorder' || (editingCart && s.reviewItemOptions),
       reorderReview: s.reorderReview.map(line => {
         const canReview = Boolean(this.itemByKey(line.itemKey));
         return {
@@ -1666,13 +1713,17 @@ export class OrderingApp extends React.Component<Props, State> {
         };
       }),
       emptyCartTitle: t['copy.emptyCartTitle'], emptyCartBody: t['copy.emptyCartBody'],
-      lines: s.cart.map((l, i): CartLineVM => ({
-        n: l.name, qty: l.qty, unit: money(l.unit), total: money(l.unit * l.qty),
-        image: this.itemByKey(l.itemKey)?.image || `item.${l.itemKey}`,
-        notes: l.notes, noteLine: l.notes.join(' · '),
-        trashOp: l.qty <= 1 ? 1 : 0, minusOp: l.qty <= 1 ? 0 : 1,
-        inc: () => this.lineQty(i, 1), dec: () => this.lineQty(i, -1), remove: () => this.removeLine(i),
-      })),
+      lines: s.cart.map((line, index): CartLineVM => {
+        const product = this.itemByKey(line.itemKey);
+        return {
+          n: line.name, qty: line.qty, unit: money(line.unit), total: money(line.unit * line.qty),
+          image: product?.image || `item.${line.itemKey}`,
+          notes: line.notes, noteLine: line.notes.join(' · '),
+          trashOp: line.qty <= 1 ? 1 : 0, minusOp: line.qty <= 1 ? 0 : 1,
+          edit: product ? () => this.editCartLine(line) : undefined,
+          inc: () => this.lineQty(index, 1), dec: () => this.lineQty(index, -1), remove: () => this.removeLine(index),
+        };
+      }),
 
       showUpsell: sectionVisible(this.cfg, 'cart.upsell') && this.flag('upsell', true),
       upsellTitle: t['copy.upsellTitle'], upsellHint: t['copy.upsellHint'],

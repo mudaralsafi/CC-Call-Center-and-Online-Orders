@@ -88,6 +88,7 @@ export interface CartLineVM {
   notes: string[]; noteLine: string;
   trashOp: number; minusOp: number;
   inc: Handler; dec: Handler; remove: Handler;
+  edit?: Handler;
 }
 
 export interface UpsellTabVM { label: string; w: number; bc: string; bg: string; fg: string; pick: Handler }
@@ -168,13 +169,14 @@ export interface ViewModel {
   itemCat: string; itemName: string; itemDesc: string; itemBase: string; itemImage: string;
   itemIcon: string;
   itemBack: Handler;
-  editingReorderItem: boolean;
+  reviewItemOptions: boolean;
   itemSizes: { key: string; label: string; price: string; selected: boolean; pick: Handler }[];
   groups: GroupVM[];
   qty: number; notes: string;
   itemNotesTitle: string; itemNotesHint: string; itemNoteMax: number; notesCount: string;
   onNotes: TextAreaHandler;
   qtyUp: Handler; qtyDown: Handler;
+  qtyDownDisabled: boolean;
   trashOp: number; minusOp: number;
   itemTotal: string;
   addLabel: string; addBg: string; addFg: string; addDisabled: boolean; addToCart: Handler;
