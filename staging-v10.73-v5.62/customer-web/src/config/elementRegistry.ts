@@ -1873,6 +1873,15 @@ export const elementRegistry: Array<{key:string;page:string;tag:string;translati
     "kind": "button"
   },
   {
+    "key": "cart.button.091",
+    "page": "Cart",
+    "tag": "button",
+    "translation": "cart.removePromo",
+    "hint": "Clears the promo code and keeps the items in the cart.",
+    "textEditable": true,
+    "kind": "button"
+  },
+  {
     "key": "checkout.div.001",
     "page": "Checkout",
     "tag": "div",

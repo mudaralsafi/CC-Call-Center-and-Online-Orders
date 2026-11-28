@@ -196,8 +196,9 @@ export interface ViewModel {
   orderNote: string; orderNoteMax: number; onOrderNote: TextAreaHandler;
 
   showPromo: boolean; promo: string; promoOn: boolean; discount: string;
-  promoTitle: string; promoPlaceholder: string; promoCode: string; promoPercent: number;
-  onPromo: InputHandler; applyPromo: Handler;
+  promoTitle: string; promoPlaceholder: string; promoCode: string; promoReadOnly: boolean;
+  promoApplyDisabled: boolean; promoMessage: string; promoMessageIsError: boolean;
+  onPromo: InputHandler; applyPromo: Handler; removePromo: Handler;
 
   total: string; feeLabel: string; feeFg: string;
   showFreeHint: boolean; freeHint: string;

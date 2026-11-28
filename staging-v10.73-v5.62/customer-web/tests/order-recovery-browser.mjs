@@ -770,6 +770,135 @@ try {
   }
   console.log('PASS: checkout quotes current prices, recovers from two price changes, and only submits after explicit confirmation.');
 
+  const promoContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await promoContext.route('**/*', mockCustomer);
+  await promoContext.route('**/city-center-customer-public-api', route => route.fulfill({ json: {
+    ...bootstrap, promotions: [
+      { code: 'ADVERTISED', active: true, discount_type: 'percent', discount_value: 99 },
+      { code: 'SAVE', active: true, discount_type: 'fixed', discount_value: 750 },
+    ],
+  } }));
+  let promoAddress;
+  await promoContext.route('**/profile', route => route.fulfill({ json: {
+    customer: { ...customer, id: 'newly-signed-in' }, addresses: promoAddress ? [promoAddress] : [],
+  } }));
+  await promoContext.route('**/address-save', route => {
+    promoAddress = { ...addresses[0], ...JSON.parse(route.request().postData()) };
+    return route.fulfill({ json: { address: promoAddress, addresses: [promoAddress] } });
+  });
+  const promoQuotes = [], promoOrders = [];
+  const promoPlacedOrder = { orderNo: 13502, status: 'waiting', finalTotal: 11000, eta: 30 };
+  await promoContext.route('**/quote', route => {
+    const payload = JSON.parse(route.request().postData());
+    promoQuotes.push(payload);
+    const promoCode = payload.promoCode.toUpperCase();
+    const rejectedCodes = {
+      EXPIRED: 'Promo code has expired',
+      LATER: 'Promo code is not active yet',
+      PICKUP: 'Promo code does not apply to this order type',
+      FIRST: 'This promo is for the first order only',
+      MIN: 'Minimum order for this promo is 12,500 IQD',
+    };
+    if (promoCode === 'RETRY') return route.fulfill({ status: 503, json: { error: 'Temporary error' } });
+    if (promoCode && promoCode !== 'SAVE') {
+      return route.fulfill({ status: 409, json: { error: rejectedCodes[promoCode] || 'Promo code is not valid' } });
+    }
+    const items = payload.items.map(item => ({ ...item, unitPrice: 5000 }));
+    const subtotal = items.reduce((sum, item) => sum + item.qty * item.unitPrice, 0);
+    const discount = promoCode ? 750 : 0;
+    return route.fulfill({ json: { quote: {
+      items, subtotal, deliveryFee: 1000, discount, promoCode, finalTotal: subtotal + 1000 - discount, eta: 30,
+    } } });
+  });
+  await promoContext.route('**/create-order', route => {
+    const payload = JSON.parse(route.request().postData());
+    promoOrders.push(payload);
+    return payload.promoCode
+      ? route.fulfill({ status: 422, json: { error: 'promo code is not valid' } })
+      : route.fulfill({ json: { order: promoPlacedOrder } });
+  });
+  await promoContext.route('**/track', route => route.fulfill({ json: { order: promoPlacedOrder } }));
+  await promoContext.addInitScript(() => {
+    if (sessionStorage.getItem('promo-cart-seeded')) return;
+    sessionStorage.setItem('promo-cart-seeded', 'yes');
+    localStorage.setItem('cc.customer.cart.v1:guest', JSON.stringify({
+      cart: [{ itemKey: 'qa-meal', name: 'QA meal', unit: 5000, qty: 1, notes: [], note: 'Item note',
+        optionIds: ['salad','salad','salad','hummus'] }],
+      orderNote: 'Keep this order note', promo: '',
+    }));
+  });
+  const promoPage = await promoContext.newPage();
+  const promoElement = id => promoPage.locator('[data-cc-element="' + id + '"]');
+  try {
+    await promoPage.goto(base + '/cart?lang=en');
+    const code = promoElement('cart.input.063');
+    const apply = promoElement('cart.button.064');
+    const feedback = promoElement('cart.div.065');
+    await code.fill(' save ');
+    await apply.click();
+    await promoPage.waitForURL('**/sign-in');
+    assert.equal(promoQuotes.length, 0);
+    await promoPage.locator('input[type="email"]').fill('promo@example.test');
+    await promoPage.getByRole('button', { name: 'Continue', exact: true }).click();
+    await promoPage.locator('input[type="password"]').fill('fixture-password');
+    await promoPage.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await promoPage.waitForURL('**/cart');
+    await promoPage.getByRole('dialog').getByRole('button', { name: 'Add a new address' }).click();
+    await promoElement('address.input.027').fill('Fixture street');
+    await promoElement('address.button.041').click();
+    await feedback.filter({ hasText: 'SAVE applied. You saved 750' }).waitFor();
+    assert.equal(promoQuotes[0].addressId, promoAddress.id);
+    assert.equal(promoQuotes[0].promoCode, 'save');
+    assert.equal(promoOrders.length, 0);
+    assert.match(await promoElement('cart.span.081').innerText(), /5,250/);
+    assert.match(await promoElement('cart.span.077').innerText(), /SAVE/);
+
+    for (const [value, result] of [
+      ['UNKNOWN', /invalid or no longer available/], ['EXPIRED', /has expired/], ['LATER', /active yet/],
+      ['PICKUP', /this order type/], ['FIRST', /first order only/], ['MIN', /12,500/],
+      ['RETRY', /Couldn’t check the promo code/],
+    ]) {
+      await code.fill(value);
+      await apply.click();
+      await feedback.filter({ hasText: result }).waitFor();
+      assert.equal(await promoElement('cart.span.078').count(), 0);
+    }
+    assert.equal(promoOrders.length, 0, 'Applying or testing codes never creates an order');
+
+    await promoPage.goto(base + '/cart?lang=ar');
+    await code.fill('EXPIRED');
+    await apply.click();
+    await feedback.filter({ hasText: 'انتهت صلاحية رمز الخصم.' }).waitFor();
+    await promoPage.goto(base + '/cart?lang=en');
+    await code.fill('SAVE');
+    await code.press('Enter');
+    await feedback.filter({ hasText: 'SAVE applied. You saved 750' }).waitFor();
+    await promoElement('cart.button.036').click();
+    assert.equal(await promoElement('cart.span.078').count(), 0, 'Changing the cart invalidates the old discount');
+    await promoElement('cart.button.088').click();
+    await promoPage.waitForURL('**/checkout');
+    assert.equal(promoQuotes.at(-1).items[0].qty, 2);
+    assert.match(await promoElement('checkout.span.052').innerText(), /750/);
+    await promoElement('checkout.button.058').click();
+    await promoPage.waitForURL('**/cart');
+    await feedback.filter({ hasText: /invalid or no longer available/ }).waitFor();
+    assert.equal(await promoPage.getByTestId('pending-order').count(), 0);
+    await promoPage.getByRole('button', { name: 'Remove code', exact: true }).click();
+    assert.equal(await code.inputValue(), '');
+    await promoElement('cart.button.088').click();
+    await promoPage.waitForURL('**/checkout');
+    await promoElement('checkout.button.058').click();
+    await promoPage.waitForURL('**/order-confirmed');
+    assert.deepEqual(promoOrders.map(request => request.promoCode), ['SAVE', '']);
+    assert.notEqual(promoOrders[0].clientRequestId, promoOrders[1].clientRequestId);
+    assert.deepEqual(promoOrders[0].items, promoOrders[1].items);
+    assert.equal(promoOrders[1].items[0].note, 'Item note');
+    assert.equal(promoOrders[1].generalNotes, 'Keep this order note');
+  } finally {
+    await promoContext.close();
+  }
+  console.log('PASS: promo codes validate after sign-in and address setup, show the server discount and rejection reasons, and can be removed after expiration.');
+
   await page.goto(base+'/account?lang=en');
   const notificationSwitch=page.getByRole('switch',{name:/notifications/i});
   assert.equal(await notificationSwitch.getAttribute('aria-checked'),'true');

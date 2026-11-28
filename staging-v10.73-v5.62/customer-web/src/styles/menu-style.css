@@ -177,6 +177,10 @@
 .cc-reorder-review li { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--cc-line); }
 .cc-reorder-review p { color: var(--cc-muted); font-size: 13px; margin-top: 3px; }
 .cc-link-pill.cc-cart-edit-item { min-height: 44px; }
+.cc-cart-promo-feedback { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.cc-cart-promo-feedback:has(> button) { margin-top: 10px; }
+.cc-cart-promo-feedback [role="status"] { flex: 1; min-width: min(100%, 150px); font-size: 12px; font-weight: 600; color: var(--color-accent-700); }
+.cc-cart-promo-feedback [data-error] { color: var(--color-text); }
 .cc-confirmation-modifiers, .cc-confirmation-item-note {
   margin: 5px 0 0;
   padding: 0;

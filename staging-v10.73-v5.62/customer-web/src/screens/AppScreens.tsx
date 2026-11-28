@@ -239,12 +239,17 @@ export function AppScreens(v: ViewModel) {
     <div data-cc-element="cart.div.060" data-cc-section="cart.promo" style={sx("background:#fff;margin-top:10px;border-top:1px solid var(--cc-line);border-bottom:1px solid var(--cc-line);padding:15px 16px 16px")}>
     <span data-cc-element="cart.span.061" style={sx("display:block;font:800 17px var(--font-heading)")}>{v.promoTitle}</span>
     <div data-cc-element="cart.div.062" style={sx("display:flex;gap:2px;margin-top:11px")}>
-    <input data-cc-element="cart.input.063" value={v.promo} onChange={v.onPromo} placeholder={v.promoPlaceholder} style={sx("flex:1;min-width:0;box-sizing:border-box;border:2px solid var(--color-divider);background:var(--color-bg);padding:12px;font-size:12.5px")} />
-    <button data-cc-element="cart.button.064" onClick={v.applyPromo} style={sx("flex:none;border:1px solid var(--color-divider);background:none;cursor:pointer;font:800 11.5px var(--font-heading);padding:12px 16px")}>{T['cart.applyPromo']}</button>
+    <input data-cc-element="cart.input.063" value={v.promo} onChange={v.onPromo} placeholder={v.promoPlaceholder}
+      aria-label={v.promoTitle} maxLength={40} readOnly={v.promoReadOnly}
+      onKeyDown={event => { if (event.key === 'Enter' && !v.promoApplyDisabled) v.applyPromo(); }}
+      style={sx("flex:1;min-width:0;box-sizing:border-box;border:2px solid var(--color-divider);background:var(--color-bg);padding:12px;font-size:12.5px")} />
+    <button data-cc-element="cart.button.064" type="button" onClick={v.applyPromo} disabled={v.promoApplyDisabled} style={sx("flex:none;border:1px solid var(--color-divider);background:none;cursor:pointer;font:800 11.5px var(--font-heading);padding:12px 16px")}>{T['cart.applyPromo']}</button>
     </div>
-    {v.promoOn ? (<>
-    <div data-cc-element="cart.div.065" style={sx("margin-top:10px;font-size:11.5px;color:var(--color-accent-700);font-weight:600")}>{T['cart.promoApplied']} {v.promoCode} {T['cart.promoDiscountOf']} {v.promoPercent}%</div>
-    </>) : null}
+    <div className="cc-cart-promo-feedback">
+      <div data-cc-element="cart.div.065" role="status" data-error={v.promoMessageIsError || undefined}>{v.promoMessage}</div>
+      {v.promo.trim() && <button data-cc-element="cart.button.091" type="button" className="cc-link-pill"
+        onClick={v.removePromo}>{T['cart.removePromo']}</button>}
+    </div>
     </div>
     </>) : null}
     
