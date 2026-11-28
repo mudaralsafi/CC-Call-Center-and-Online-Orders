@@ -74,6 +74,7 @@ const mockCustomer=async route=>{
     const payload=JSON.parse(req.postData());sent.push(payload);
     if(!orders.has(payload.clientRequestId))orders.set(payload.clientRequestId,{
       orderNo:12345,status:'waiting',finalTotal:6000,eta:55,
+      address:{area:'Original delivery area',street:'Original delivery street',phone:'07701234567'},
       items:payload.items.map(item=>({...item,modifiers:item.optionIds.map(optionId=>({optionId}))})),
     });
     if(loseResponse){loseResponse=false;return route.abort();}
@@ -126,11 +127,20 @@ try {
   await page.reload();await page.getByTestId('pending-order').getByRole('button').click();
   await page.waitForURL('**/order-confirmed');
   assert.match(await el('confirmation.div.008').innerText(),/\b55\b/);
+  await el('confirmation.div.014').getByText('Original delivery area',{exact:false}).waitFor();
+  const originalProfileStreet=addresses[0].street;
+  addresses[0].street='Updated profile street';
+  const updatedProfile=page.waitForResponse(response=>response.url().endsWith('/profile'));
   await page.reload();
+  await (await updatedProfile).finished();
   assert.match(await el('confirmation.div.008').innerText(),/\b55\b/);
+  assert.match(await el('confirmation.div.014').innerText(),/Original delivery street/);
+  assert.doesNotMatch(await el('confirmation.div.014').innerText(),/Updated profile street/);
+  addresses[0].street=originalProfileStreet;
   await page.evaluate(() => history.replaceState({ ...history.state, scope: 'another-customer' }, ''));
   await page.reload();
-  assert.equal(await el('confirmation.div.008').innerText(),'—');
+  assert.equal(await el('confirmation.div.008').count(),0);
+  assert.doesNotMatch(await el('confirmation.div.014').innerText(),/Original delivery street/);
   assert.equal(orders.size,1);assert.equal(sent.length,2);assert.deepEqual(sent[0],sent[1]);
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('cc.customer.cart.v1:qa-user')).cart.length),0);
   console.log('PASS: cart/options/notes survive refresh; lost response retries one identical order after refresh');
@@ -174,16 +184,40 @@ try {
   assert.equal(await currentStatus.textContent(),'Waiting for branch acceptance');
   assert.equal(orders.size,1,'A branch reassignment updates the original confirmation');
   tracked.status='accepted';
+  const originalItems=tracked.items;
+  tracked.items=[{sku:'QA-revised',name:'Branch replacement',qty:2}];
   await page.clock.fastForward(16_000);
   await currentStatus.filter({hasText:'Preparing your order'}).waitFor({state:'attached'});
+  await el('confirmation.div.018').filter({hasText:'2× Branch replacement'}).waitFor();
+  assert.equal(await el('confirmation.div.018').filter({hasText:'QA meal'}).count(),0);
   trackingOffline=true;
+  await page.reload();
+  await el('confirmation.div.018').filter({hasText:'2× Branch replacement'}).waitFor();
+  assert.match(await el('confirmation.div.014').innerText(),/Original delivery street/);
+  tracked.items=originalItems;
   await page.clock.fastForward(16_000);
   await page.getByText('Could not refresh the order status. Showing the last available update.').waitFor();
   assert.equal(await currentStatus.textContent(),'Preparing your order');
   trackingOffline=false;
+  tracked.expectedAt=new Date(await page.evaluate(()=>Date.now())+10_000).toISOString();
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await el('confirmation.div.008').filter({hasText:'1 min'}).waitFor();
+  trackingOffline=true;
+  const trackedBeforeDeadline=trackingRequests;
+  await page.clock.fastForward(11_000);
+  await page.getByRole('status').filter({hasText:'Your order is past its estimated arrival time.'}).waitFor();
+  assert.equal(trackingRequests,trackedBeforeDeadline,'The local clock shows overdue before the next server poll');
+  assert.equal(await currentStatus.textContent(),'Preparing your order');
+  assert.equal(await el('confirmation.div.008').count(),0);
+  await page.getByRole('button',{name:'Contact support',exact:true}).waitFor();
+  trackingOffline=false;
+  tracked.expectedAt=new Date(await page.evaluate(()=>Date.now())+9*60_000-10_000).toISOString();
   tracked.status='dispatched';
   await page.evaluate(()=>window.dispatchEvent(new Event('online')));
   await currentStatus.filter({hasText:'Out for delivery'}).waitFor({state:'attached'});
+  await el('confirmation.div.008').filter({hasText:'9 min'}).waitFor();
+  assert.equal(await page.getByText('Your order is past its estimated arrival time.').count(),0);
+  assert.equal(await page.getByRole('button',{name:'Contact support',exact:true}).count(),0);
   tracked.status='delivered';
   await page.clock.fastForward(16_000);
   await currentStatus.filter({hasText:'Delivered'}).waitFor({state:'attached'});
@@ -194,7 +228,7 @@ try {
   trackingOffline=true;
   await page.reload();
   await currentStatus.filter({hasText:'Delivered'}).waitFor({state:'attached'});
-  await el('confirmation.div.008').filter({hasText:'64'}).waitFor();
+  assert.equal(await el('confirmation.div.008').count(),0,'Completed orders do not show an arrival estimate');
   await page.getByText('Could not refresh the order status. Showing the last available update.').waitFor();
   trackingOffline=false;
   tracked.status='accepted';
@@ -202,6 +236,15 @@ try {
   await el('confirmation.button.020').click();
   await el('orders.div.009').getByRole('status').filter({hasText:'Preparing your order'}).waitFor();
   await el('orders.div.005').getByText(/Expected arrival · 42 min/).waitFor();
+  tracked.expectedAt=new Date(await page.evaluate(()=>Date.now())-1000).toISOString();
+  await page.clock.fastForward(16_000);
+  await historyOrder.getByRole('status').filter({hasText:'Your order is past its estimated arrival time.'}).waitFor();
+  await historyOrder.getByRole('status').filter({hasText:'Preparing your order'}).waitFor();
+  assert.equal(await historyOrder.getByText(/Expected arrival/).count(),0);
+  await historyOrder.getByRole('button',{name:'Contact support',exact:true}).click();
+  await page.getByTestId('complaint-linked-order').filter({hasText:'CC-12345'}).waitFor();
+  await page.goBack();
+  await historyOrder.getByRole('status').filter({hasText:'Your order is past its estimated arrival time.'}).waitFor();
   tracked.status='cancelled';
   await page.clock.fastForward(16_000);
   await el('orders.div.009').getByRole('status').filter({hasText:'Order cancelled'}).waitFor();
@@ -211,6 +254,7 @@ try {
   await page.goBack();
   await currentStatus.filter({hasText:'Delivery unsuccessful'}).waitFor({state:'attached'});
   assert.equal(await page.locator('.cc-confirmation-steps').count(),0);
+  assert.equal(await el('confirmation.div.008').count(),0);
   await page.getByRole('button',{name:'Contact support',exact:true}).click();
   await page.waitForURL('**/account/complaints');
   await page.getByTestId('complaint-linked-order').filter({hasText:'CC-12345'}).waitFor();
@@ -225,6 +269,9 @@ try {
   assert.equal(await page.getByTestId('complaint-linked-order').count(),0);
   await page.goto(base+'/orders?lang=ar');
   await el('orders.div.009').getByRole('status').filter({hasText:'تعذّر التوصيل'}).waitFor();
+  tracked.status='accepted';
+  await page.reload();
+  await historyOrder.getByRole('status').filter({hasText:'طلبك متأخر عن الوقت المتوقع.'}).waitFor();
   tracked.status='waiting';
   tracked.deliveryDelayed=true;
   tracked.eta=null;
@@ -234,6 +281,7 @@ try {
   tracked.deliveryDelayed=false;
   tracked.eta=64;
   console.log('PASS: a delay hides the old ETA on both screens, survives an offline refresh and clears when a new ETA arrives');
+  console.log('PASS: overdue orders show linked support on both screens and Confirmation refreshes items and keeps the saved address');
   console.log('PASS: tracking advances on both screens, recovers from a dropped connection, stops after delivery and offers support for terminal failures');
   // IndexedDB transaction prevents simultaneous tabs choosing different submissions.
   const second=await context.newPage();await second.goto(base);

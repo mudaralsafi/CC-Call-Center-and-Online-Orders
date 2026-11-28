@@ -11,6 +11,7 @@ export default {
   'tracking.waiting': 'Waiting for branch acceptance',
   'tracking.delayedTitle': 'Order delayed',
   'tracking.delayed': 'Your order is delayed. We’ll update your delivery estimate as soon as we have one.',
+  'tracking.overdue': 'Your order is past its estimated arrival time.',
   'tracking.accepted': 'Preparing your order',
   'tracking.dispatched': 'Out for delivery',
   'tracking.delivered': 'Delivered',

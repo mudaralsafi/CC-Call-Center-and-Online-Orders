@@ -100,7 +100,7 @@ export interface AreaRowVM { n: string; w: number; bg: string; dotBc: string; do
 export interface AddressLabelVM { n: string; w: number; bc: string; bg: string; fg: string; pick: Handler }
 export interface HistoryRowVM {
   no: string; when: string; total: string; summary: string;
-  status: string; needsSupport: boolean; eta?: number; reorder: Handler;
+  status: string; needsSupport: boolean; overdue: boolean; eta: number | null; reorder: Handler;
 }
 export interface OtpBoxVM { ch: string; bc: string; bg: string }
 export interface KeypadKeyVM { label: string; bg: string; fg: string; press: Handler }
@@ -204,7 +204,9 @@ export interface ViewModel {
   placeOrder: Handler;
 
   /* confirmation */
-  orderNo: string; orderTotal: string; orderEta: number | null; orderLines: string[]; orderStage: number; orderDelayed: boolean;
+  orderNo: string; orderTotal: string; orderEta: number | null; orderLines: string[]; orderStage: number;
+  orderDelayed: boolean; orderOverdue: boolean;
+  orderAddress: { street: string; area: string; phone: string } | null;
 
   /* address */
   addrBack: Handler; saveAddress: Handler; addressSaveLabel: string; canSaveAddress: boolean;

@@ -71,6 +71,8 @@ export interface TrustedQuote {
   provider: string;
 }
 
+export type OrderDeliveryAddress = { street: string; area: string; phone: string };
+
 export interface CustomerOrder {
   orderNo: string | number;
   status: string;
@@ -81,6 +83,7 @@ export interface CustomerOrder {
   expectedAt?: string | null;
   deliveryDelayed?: boolean;
   stateUpdatedAt?: string | null;
+  address?: OrderDeliveryAddress;
   finalTotal?: number;
   total?: number;
   createdAt?: string;

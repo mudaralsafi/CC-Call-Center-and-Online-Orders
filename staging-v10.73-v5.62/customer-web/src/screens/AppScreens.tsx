@@ -326,10 +326,11 @@ export function AppScreens(v: ViewModel) {
     <h1 data-cc-element="confirmation.h1.004">{v.orderStage < 0 || v.orderStage === orderProgress.length - 1 ? v.orderStatusLabel : <>{T['confirm.line1']}<br />{T['confirm.line2']}</>}</h1>
     </div>
     <div data-cc-element="confirmation.div.005" className="cc-confirmation-facts">
-    {!v.orderDelayed && <div data-cc-element="confirmation.div.006" style={sx("flex:1;padding:13px 16px")}><div data-cc-element="confirmation.div.007" style={sx("font:700 9.5px var(--font-heading);color:var(--color-neutral-600)")}>{T['confirm.etaLabel']}</div><div data-cc-element="confirmation.div.008" style={sx("font:800 15px var(--font-heading);margin-top:3px")}>{v.orderEta === null ? '—' : `${v.orderEta} ${T['common.minutes']}`}</div></div>}
+    {v.orderEta !== null && <div data-cc-element="confirmation.div.006" style={sx("flex:1;padding:13px 16px")}><div data-cc-element="confirmation.div.007" style={sx("font:700 9.5px var(--font-heading);color:var(--color-neutral-600)")}>{T['confirm.etaLabel']}</div><div data-cc-element="confirmation.div.008" style={sx("font:800 15px var(--font-heading);margin-top:3px")}>{v.orderEta} {T['common.minutes']}</div></div>}
     <div data-cc-element="confirmation.div.009" style={sx("flex:1;padding:13px 16px")}><div data-cc-element="confirmation.div.010" style={sx("font:700 9.5px var(--font-heading);color:var(--color-neutral-600)")}>{T['confirm.cashLabel']}</div><div data-cc-element="confirmation.div.011" style={sx("font:800 15px var(--font-heading);margin-top:3px")}>{v.orderTotal} {T['common.currency']}</div></div>
     </div>
     <p className={v.orderDelayed ? 'cc-order-tracking-warning' : 'cc-visually-hidden'} role="status" data-testid="confirmed-order-status">{v.orderDelayed ? T['tracking.delayed'] : v.orderStatusLabel}</p>
+    {v.orderOverdue && <p className="cc-order-tracking-warning" role="status">{T['tracking.overdue']}</p>}
     {v.trackingInterrupted && <p className="cc-order-tracking-warning" role="status">{T['tracking.connection']}</p>}
     {v.orderStage >= 0 && <ol className="cc-confirmation-steps">
       {orderProgress.map((status, index) => (
@@ -340,7 +341,7 @@ export function AppScreens(v: ViewModel) {
     </ol>}
     <div data-cc-element="confirmation.div.012" style={sx("padding:15px 16px;border-bottom:1px solid var(--color-divider)")}>
     <h6 data-cc-element="confirmation.h6.013" style={sx("margin:0 0 8px;font-size:11px;color:var(--color-neutral-600)")}>{T['common.deliverTo']}</h6>
-    <div data-cc-element="confirmation.div.014" style={sx("font-size:13px;font-weight:600;line-height:1.7")}>{v.addrStreet}<br /><span data-cc-element="confirmation.span.015" style={sx("font-weight:400;color:var(--color-neutral-700);font-size:12px")}>{v.areaName} · <bdi dir="ltr">{formatIraqiPhone(v.addrPhone)}</bdi></span></div>
+    <div data-cc-element="confirmation.div.014" style={sx("font-size:13px;font-weight:600;line-height:1.7")}>{v.orderAddress?.street || '—'}<br /><span data-cc-element="confirmation.span.015" style={sx("font-weight:400;color:var(--color-neutral-700);font-size:12px")}>{v.orderAddress?.area}{v.orderAddress?.area && v.orderAddress?.phone && ' · '}{v.orderAddress?.phone && <bdi dir="ltr">{formatIraqiPhone(v.orderAddress.phone)}</bdi>}</span></div>
     </div>
     <div data-cc-element="confirmation.div.016" style={sx("padding:15px 16px 6px")}><h6 data-cc-element="confirmation.h6.017" style={sx("margin:0;font-size:11px;color:var(--color-neutral-600)")}>{T['confirm.itemsLabel']}</h6></div>
     {(v.orderLines || []).map((ol, $index) => (<React.Fragment key={$index}>
@@ -468,6 +469,7 @@ export function AppScreens(v: ViewModel) {
     </div>
     {o.eta != null && <small>{T['confirm.etaLabel']} · {o.eta} {T['common.minutes']}</small>}
     <div data-cc-element="orders.div.009" style={sx("font-size:11.5px;color:var(--color-neutral-700);line-height:1.7;margin-top:5px")}><strong role="status">{o.status}</strong>{o.summary && ' · ' + o.summary}</div>
+    {o.overdue && <small role="status">{T['tracking.overdue']}</small>}
     {o.needsSupport && <button type="button" onClick={() => v.goOrderComplaint(o.no)} className="cc-link-pill">{T['tracking.support']}</button>}
     <div data-cc-element="orders.div.010" style={sx("display:flex;align-items:center;gap:10px;margin-top:11px")}>
     <span data-cc-element="orders.span.011" style={sx("flex:1;font:800 14px var(--font-heading)")}>{o.total} <span data-cc-element="orders.span.012" style={sx("font-size:9px")}>{T['common.currency']}</span></span>

@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { loadTS } from './support/load-ts.mjs';
 const storage = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,String(v)), removeItem: k => data.delete(k) }; };
 globalThis.localStorage = storage(); globalThis.sessionStorage = storage();
+globalThis.document = { hidden: false };
 globalThis.window = {
   location: { pathname: '/' },
   history: { state: null, pushState() {}, replaceState(value) { this.state = value; } },
   scrollTo() {},
+  setTimeout, clearTimeout,
   CC_CONFIG: { supabaseUrl: 'https://fixture.invalid' },
 };
 const { OrderingApp } = loadTS('src/app/OrderingApp.tsx');

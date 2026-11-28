@@ -233,6 +233,31 @@ test('customer tracking and history hide delayed estimates and share the revised
   await checkReports(false, 40, '2026-11-27T14:00:00.000Z');
 });
 
+test('customer confirmation returns the saved address on creation and replay', async () => {
+  const calls = [];
+  const h = edge('city-center-customer-api', async (raw, init) => {
+    assert.equal(new URL(raw).pathname, '/rest/v1/rpc/cc_create_customer_channel_order_with_quote_v1');
+    calls.push(JSON.parse(init.body));
+    return Response.json({
+      changed: calls.length === 1,
+      order: {
+        orderNo: 90001, status: 'waiting', phone: '07701234567',
+        address: { street: 'Original street', area: 'Original area', latitude: 33.3, internalNote: 'Staff only' },
+      },
+    });
+  });
+  h.body = { addressId: 'saved-address', clientRequestId: 'same-request', expectedSubtotal: 5000, expectedTotal: 6000 };
+  const submit = async () => JSON.parse(JSON.stringify(await vm.runInContext("createOrder({}, body, 'customer-auth-id')", h)));
+  const original = await submit();
+  h.body = { ...h.body, addressId: 'different-saved-address' };
+  const replay = await submit();
+  assert.equal(original.created, true);
+  assert.equal(replay.created, false);
+  assert.deepEqual(original.order.address, { street: 'Original street', area: 'Original area', phone: '07701234567' });
+  assert.deepEqual(replay.order.address, original.order.address);
+  assert.ok(calls.every(call => call.p_auth_user_id === 'customer-auth-id' && call.p_client_request_id === 'same-request'));
+});
+
 test('visible late commit is returned even with timestamp before cursor',async()=>{
  let fingerprint='before',snapshots=0;
  const h=edge('city-center-live-api',async url=>{

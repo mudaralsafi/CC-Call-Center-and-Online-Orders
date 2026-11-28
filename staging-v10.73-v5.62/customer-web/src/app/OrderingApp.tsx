@@ -6,7 +6,7 @@ import { money, fill, formatIraqiPhone } from '../lib/format';
 import { pathFor, parsePath } from './router';
 import { categoryIllustration } from './categoryIllustration';
 import { groupCatalogProducts, type CatalogProduct } from './catalogProducts';
-import { activeOrder, orderProgress, orderStatus, remainingDeliveryMinutes } from './orderStatus';
+import { activeOrder, deliveryEstimate, orderProgress, orderStatus } from './orderStatus';
 import type { Screen } from './types.routes';
 import type {
   AddressLabelVM, AreaRowVM, CartLineVM, CategoryStripVM, Dir, GroupVM,
@@ -26,6 +26,7 @@ import {
   type CustomerAddress,
   type CustomerOrder,
   type CustomerProfile,
+  type OrderDeliveryAddress,
   type TrustedQuote,
 } from '../api/cityCenterGateway';
 
@@ -75,7 +76,7 @@ interface OrderTracking {
   no: string; status?: string; eta?: number | null; expectedAt?: string | null;
   deliveryDelayed?: boolean; stateUpdatedAt?: string | null;
 }
-interface HistoryOrder extends OrderTracking { when: Text; total: number; lines: Text[] }
+interface HistoryOrder extends OrderTracking { when: Text; total: number; lines: Text[]; address?: OrderDeliveryAddress }
 
 function trackingDetails(order: CustomerOrder, previousEta?: number | null): OrderTracking {
   const deliveryDelayed = orderStatus(order.status) === 'waiting' && order.deliveryDelayed === true;
@@ -133,6 +134,7 @@ export class OrderingApp extends React.Component<Props, State> {
   private itemReturn: Screen = 'catalog';
   private itemReturnScroll = 0;
   private trackingTimer?: number;
+  private trackingClock?: number;
   private trackingRequest: { scope: string; target: string } | null = null;
   private addressReturn: Screen = 'menu';
   private scope = readCustomerSession()?.user?.id || 'guest';
@@ -339,7 +341,7 @@ export class OrderingApp extends React.Component<Props, State> {
     window.addEventListener('storage', this.onStorage);
     window.addEventListener('online', this.refreshTracking);
     window.addEventListener('offline', this.refreshTracking);
-    document.addEventListener('visibilitychange', this.refreshTracking);
+    document.addEventListener('visibilitychange', this.onTrackingVisibility);
     void this.restorePending();
     if (readCustomerSession()) void this.loadAccount();
   }
@@ -348,8 +350,9 @@ export class OrderingApp extends React.Component<Props, State> {
     window.removeEventListener('storage', this.onStorage);
     window.removeEventListener('online', this.refreshTracking);
     window.removeEventListener('offline', this.refreshTracking);
-    document.removeEventListener('visibilitychange', this.refreshTracking);
+    document.removeEventListener('visibilitychange', this.onTrackingVisibility);
     window.clearTimeout(this.trackingTimer);
+    window.clearTimeout(this.trackingClock);
     this.trackingRequest = null;
   }
   componentDidUpdate(_props: Props, previous: State) {
@@ -364,6 +367,7 @@ export class OrderingApp extends React.Component<Props, State> {
           this.state.lastOrder.no !== this.confirmationReference()?.no) this.setState({ lastOrder: null });
       void this.refreshTracking();
     }
+    this.scheduleTrackingClock();
   }
   private onStorage = (event: StorageEvent) => {
     if (event.key === draftKey(this.scope) && !this.submitting) {
@@ -418,16 +422,6 @@ export class OrderingApp extends React.Component<Props, State> {
     window.scrollTo(0, 0);
   }
 
-  private cartStockError(cause: unknown) {
-    if (!(cause instanceof CustomerRequestError)) return '';
-    const modifier = /^A selected modifier is unavailable at branch:\s*(.+)$/i.exec(cause.message);
-    if (modifier) return fill(this.t['checkout.stockUnavailable'], { item: modifier[1] });
-    const item = /^item (.+?) (?:is sold out(?: for customer web)? at selected branch|is unavailable)$/i.exec(cause.message);
-    if (!item) return '';
-    const product = this.cfg.items.find(entry => (entry.sku || entry.key) === item[1]);
-    return fill(this.t['checkout.stockUnavailable'], { item: product ? this.nm(product.name) : item[1] });
-  }
-
   private openComplaint(orderNo?: string) {
     if (!this.state.signedIn) {
       this.setState({ desiredAfterAuth: 'complaint' });
@@ -441,6 +435,16 @@ export class OrderingApp extends React.Component<Props, State> {
     }, '');
     this.setState({ screen: 'complaint' });
     window.scrollTo(0, 0);
+  }
+
+  private cartStockError(cause: unknown) {
+    if (!(cause instanceof CustomerRequestError)) return '';
+    const modifier = /^A selected modifier is unavailable at branch:\s*(.+)$/i.exec(cause.message);
+    if (modifier) return fill(this.t['checkout.stockUnavailable'], { item: modifier[1] });
+    const item = /^item (.+?) (?:is sold out(?: for customer web)? at selected branch|is unavailable)$/i.exec(cause.message);
+    if (!item) return '';
+    const product = this.cfg.items.find(entry => (entry.sku || entry.key) === item[1]);
+    return fill(this.t['checkout.stockUnavailable'], { item: product ? this.nm(product.name) : item[1] });
   }
 
   private fail = (cause: unknown) => {
@@ -530,9 +534,10 @@ export class OrderingApp extends React.Component<Props, State> {
     return saved;
   }
 
-  private rememberConfirmationTracking({ no, status, eta, expectedAt, deliveryDelayed, stateUpdatedAt }: OrderTracking) {
+  private rememberConfirmationTracking({ no, status, eta, expectedAt, deliveryDelayed, stateUpdatedAt }: OrderTracking, order?: HistoryOrder) {
     window.history.replaceState({
-      ...window.history.state, orderTracking: { scope: this.scope, no, status, eta, expectedAt, deliveryDelayed, stateUpdatedAt },
+      ...window.history.state, ...(order ? { order } : {}),
+      orderTracking: { scope: this.scope, no, status, eta, expectedAt, deliveryDelayed, stateUpdatedAt },
     }, '');
   }
 
@@ -541,6 +546,26 @@ export class OrderingApp extends React.Component<Props, State> {
     if (!signedIn || accountLoading || this.scope !== readCustomerSession()?.user?.id) return null;
     if (screen === 'orders') return 'orders';
     return screen === 'confirm' ? this.confirmationReference()?.no ?? null : null;
+  }
+
+  private onTrackingVisibility = () => {
+    if (document.hidden) window.clearTimeout(this.trackingClock);
+    else if (this.trackingTarget()) this.forceUpdate();
+    void this.refreshTracking();
+  };
+
+  private scheduleTrackingClock() {
+    window.clearTimeout(this.trackingClock);
+    if (!this.trackingTarget() || document.hidden) return;
+    const orders = this.state.screen === 'orders' ? this.state.history : [this.confirmationReference()];
+    const now = Date.now();
+    let nextTick = Infinity;
+    for (const order of orders) {
+      if (!order || order.deliveryDelayed || !activeOrder(orderStatus(order.status))) continue;
+      const remaining = Date.parse(order.expectedAt ?? '') - now;
+      if (remaining > 0) nextTick = Math.min(nextTick, remaining % 60_000 || 60_000);
+    }
+    if (Number.isFinite(nextTick)) this.trackingClock = window.setTimeout(() => this.forceUpdate(), nextTick);
   }
 
   private refreshTracking = async () => {
@@ -572,24 +597,23 @@ export class OrderingApp extends React.Component<Props, State> {
         poll = activeOrder(orderStatus(order.status));
         if (isCurrent()) {
           const tracking = trackingDetails(order, this.confirmationReference()?.eta);
-          this.rememberConfirmationTracking(tracking);
-          this.setState(state => {
-            const previous = state.lastOrder?.no === target ? state.lastOrder : null;
-            return {
-              trackingInterrupted: false,
-              lastOrder: {
-                ...previous,
-                ...tracking,
-                when: previous?.when ?? this.t['orders.today'],
-                total: Number(order.finalTotal ?? order.total ?? previous?.total ?? 0),
-                lines: previous?.lines ?? (order.items ?? []).flatMap(item => {
-                  const label = item.name || item.name_snapshot || item.sku;
-                  const quantity = Number(item.qty ?? item.quantity);
-                  return label ? [(quantity > 1 ? quantity + '× ' : '') + label] : [];
-                }),
-              },
-            };
-          });
+          const previous = this.state.lastOrder?.no === target ? this.state.lastOrder : null;
+          const latest: HistoryOrder = {
+            ...tracking,
+            when: previous?.when ?? this.t['orders.today'],
+            total: Number(order.finalTotal ?? order.total ?? previous?.total ?? 0),
+            address: order.address ?? previous?.address,
+            lines: Array.isArray(order.items) ? order.items.flatMap(item => {
+              const sku = item.sku || item.itemSku;
+              const label = item.name || item.name_snapshot || this.nm(
+                this.cfg.items.find(entry => (entry.sku || entry.key) === sku)?.name
+              ) || sku;
+              const quantity = Number(item.qty ?? item.quantity);
+              return label ? [(quantity > 1 ? quantity + '× ' : '') + label] : [];
+            }) : previous?.lines ?? [],
+          };
+          this.rememberConfirmationTracking(tracking, latest);
+          this.setState({ trackingInterrupted: false, lastOrder: latest });
         }
       }
     } catch (cause) {
@@ -927,6 +951,7 @@ export class OrderingApp extends React.Component<Props, State> {
       const order: HistoryOrder = {
         ...trackingDetails(created), when: this.t['orders.today'],
         total: Number(created.finalTotal || 0), status: String(created.status || 'waiting'),
+        address: created.address,
         lines: (pending.draft?.cart || this.state.cart).map(l => (l.qty > 1 ? l.qty + '× ' : '') + l.name),
       };
       // Persist the empty cart before removing the confirmed recovery record.
@@ -1064,8 +1089,8 @@ export class OrderingApp extends React.Component<Props, State> {
     const trackedEta = confirmationReference?.eta;
     const confirmationEta = trackedEta === undefined ? confirmation?.eta ?? null : trackedEta;
     const now = Date.now();
-    const remainingEta = activeOrder(confirmationStatus)
-      ? remainingDeliveryMinutes(confirmationEta, confirmationReference?.expectedAt, now) : confirmationEta;
+    const confirmationEstimate = !confirmationDelayed && activeOrder(confirmationStatus)
+      ? deliveryEstimate(confirmationEta, confirmationReference?.expectedAt, now) : { minutes: null, overdue: false };
     const isLanding = s.screen === 'menu';
     const activeCategory = categories[s.cat];
     const categoryByKey = new Map(categories.map((category) => [category.key, category]));
@@ -1425,13 +1450,15 @@ export class OrderingApp extends React.Component<Props, State> {
 
       /* confirmation */
       orderNo: confirmationNo || '',
-      orderTotal: s.lastOrder ? money(s.lastOrder.total) : '0',
+      orderTotal: confirmation ? money(confirmation.total) : '0',
       orderDelayed: confirmationDelayed,
-      orderEta: confirmationDelayed ? null : remainingEta,
-      orderLines: s.lastOrder ? s.lastOrder.lines.map((l) => this.nm(l)) : [],
+      orderOverdue: confirmationEstimate.overdue,
+      orderEta: confirmationEstimate.minutes,
+      orderLines: confirmation?.lines.map((l) => this.nm(l)) ?? [],
+      orderAddress: confirmation?.address ?? null,
       orderStage: orderProgress.findIndex(status => status === confirmationStatus),
       orderStatusLabel: t['tracking.' + confirmationStatus],
-      orderNeedsSupport: confirmationStatus === 'failed' || confirmationStatus === 'cancelled',
+      orderNeedsSupport: confirmationEstimate.overdue || confirmationStatus === 'failed' || confirmationStatus === 'cancelled',
       trackingInterrupted: s.trackingInterrupted,
 
       /* address */
@@ -1464,12 +1491,15 @@ export class OrderingApp extends React.Component<Props, State> {
       history: s.history.map((o): HistoryRowVM => {
         const status = orderStatus(o.status);
         const delayed = status === 'waiting' && o.deliveryDelayed === true;
+        const estimate = !delayed && activeOrder(status) ? deliveryEstimate(o.eta ?? null, o.expectedAt, now)
+          : { minutes: null, overdue: false };
         return {
           no: o.no, when: this.nm(o.when), total: money(o.total),
           summary: o.lines.map((l) => this.nm(l)).join(' · '),
           status: delayed ? t['tracking.delayed'] : t['tracking.' + status],
-          needsSupport: status === 'failed' || status === 'cancelled',
-          eta: !delayed && activeOrder(status) ? remainingDeliveryMinutes(o.eta ?? null, o.expectedAt, now) ?? undefined : undefined,
+          needsSupport: estimate.overdue || status === 'failed' || status === 'cancelled',
+          overdue: estimate.overdue,
+          eta: estimate.minutes,
           reorder: () => { void this.reorder(o.no); },
         };
       }),

@@ -87,7 +87,7 @@ final class ReceiptRenderer {
 
         long expectedMs = o.expectedDeliveryMs(System.currentTimeMillis());
         d.text("الوقت المتوقع", 26.5f, false, ReceiptDocument.ALIGN_CENTER);
-        d.text(formatTime(expectedMs), 37f, true, ReceiptDocument.ALIGN_CENTER);
+        d.text(DisplayFormat.baghdadTime(expectedMs), 37f, true, ReceiptDocument.ALIGN_CENTER);
         d.text(totalQty(o) + " عناصر", 19f, true, ReceiptDocument.ALIGN_CENTER);
         d.rule();
 

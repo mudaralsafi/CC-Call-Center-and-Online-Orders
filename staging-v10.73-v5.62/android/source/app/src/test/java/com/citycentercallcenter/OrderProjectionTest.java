@@ -13,6 +13,7 @@ public final class OrderProjectionTest {
         assertEquals(OrderModel.parseMs("2026-11-27T12:55:00Z"), new OrderModel(order).expectedDeliveryMs(0));
         order.put("deliveryEstimateStartedAt", "2026-11-27T12:25:00Z");
         assertEquals(OrderModel.parseMs("2026-11-27T13:05:00Z"), new OrderModel(order).expectedDeliveryMs(0));
+        assertEquals("16:05", DisplayFormat.baghdadTime(new OrderModel(order).expectedDeliveryMs(0)));
         assertEquals(OrderModel.parseMs("2026-11-27T12:15:00Z"), new OrderModel(order).receivedMs());
         order.put("branchReceivedAt", "2026-11-27T12:30:00Z");
         assertEquals(OrderModel.parseMs("2026-11-27T13:10:00Z"), new OrderModel(order).expectedDeliveryMs(0));
@@ -20,6 +21,7 @@ public final class OrderProjectionTest {
         assertEquals(OrderModel.parseMs("2026-11-27T14:00:00Z"), new OrderModel(order).expectedDeliveryMs(0));
         order.put("scheduledAt", "2026-11-27T17:00");
         assertEquals(OrderModel.parseMs("2026-11-27T14:00:00Z"), new OrderModel(order).expectedDeliveryMs(0));
+        assertEquals("17:00", DisplayFormat.baghdadTime(new OrderModel(order).expectedDeliveryMs(0)));
     }
 
     @Test public void repeatableModifiersShowExactPortionsAndLegacyOptionsStillRender() throws Exception {

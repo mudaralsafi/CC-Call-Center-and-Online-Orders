@@ -308,6 +308,7 @@ async function createOrder(customer: any, body: any, uid: string) {
       source: order.source || "customer_web",
       serviceType,
       branch: order.branch || "",
+      address: orderAddress(order.address, order.phone),
       ...deliveryTracking(order.status || "waiting", order, order.stateUpdatedAt ?? order.createdAt),
       finalTotal: num(order.finalTotal),
       createdAt: order.createdAt || new Date().toISOString(),
@@ -316,6 +317,14 @@ async function createOrder(customer: any, body: any, uid: string) {
       discount: num(order.discount),
       provider: order.deliveryProvider || "",
     },
+  };
+}
+
+function orderAddress(address: any, phone: unknown) {
+  return {
+    area: cleanText(address?.area),
+    street: cleanText(address?.street),
+    phone: cleanText(phone, 40),
   };
 }
 
@@ -433,7 +442,7 @@ async function trackedOrder(customerId: string, orderNoRaw: unknown) {
       discount: num(snapshot.discount),
       finalTotal: num(snapshot.finalTotal),
       promoCode: snapshot.promoCode || "",
-      address: snapshot.address || {},
+      address: { ...snapshot.address, ...orderAddress(snapshot.address, snapshot.phone) },
       items: Array.isArray(snapshot.items) ? snapshot.items : [],
       events,
     };
@@ -473,7 +482,10 @@ async function trackedOrder(customerId: string, orderNoRaw: unknown) {
     discount: num(snapshot.discount ?? o.discount),
     finalTotal: num(snapshot.finalTotal ?? o.final_total),
     promoCode: snapshot.promoCode || o.legacy_payload?.promoCode || "",
-    address: snapshot.address || o.address_snapshot || {},
+    address: {
+      ...(snapshot.address || o.address_snapshot),
+      ...orderAddress(snapshot.address || o.address_snapshot, snapshot.phone || o.legacy_payload?.phone),
+    },
     items,
     events,
   };

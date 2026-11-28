@@ -11,6 +11,7 @@ export default {
   'tracking.waiting': 'بانتظار قبول الفرع',
   'tracking.delayedTitle': 'الطلب متأخر',
   'tracking.delayed': 'تأخر طلبك. سنحدّث وقت التوصيل المتوقع بمجرد توفره.',
+  'tracking.overdue': 'طلبك متأخر عن الوقت المتوقع.',
   'tracking.accepted': 'قيد التحضير',
   'tracking.dispatched': 'خرج للتوصيل',
   'tracking.delivered': 'تم التوصيل',

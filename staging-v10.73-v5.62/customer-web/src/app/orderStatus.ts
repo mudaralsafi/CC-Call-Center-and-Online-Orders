@@ -26,7 +26,9 @@ export function activeOrder(status: OrderStatus): boolean {
   return status === 'waiting' || status === 'accepted' || status === 'dispatched';
 }
 
-export function remainingDeliveryMinutes(eta: number | null, expectedAt: string | null | undefined, now: number): number | null {
-  const deadline = Date.parse(expectedAt ?? '');
-  return Number.isFinite(deadline) ? Math.max(0, Math.ceil((deadline - now) / 60_000)) : eta;
+export function deliveryEstimate(eta: number | null, expectedAt: string | null | undefined, now: number) {
+  const remaining = Date.parse(expectedAt ?? '') - now;
+  if (!Number.isFinite(remaining)) return { minutes: eta, overdue: false };
+  return remaining <= 0 ? { minutes: null, overdue: true }
+    : { minutes: Math.ceil(remaining / 60_000), overdue: false };
 }
