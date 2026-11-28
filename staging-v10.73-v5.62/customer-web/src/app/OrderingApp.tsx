@@ -7,6 +7,7 @@ import { pathFor, parsePath, returnOrderNumber, validOrderNumber } from './route
 import { categoryIllustration } from './categoryIllustration';
 import { groupCatalogProducts, type CatalogProduct } from './catalogProducts';
 import { snapshotOrderLines, type ConfirmedOrderLine } from './orderDetails';
+import { mergeOrderHistory, ORDER_HISTORY_PAGE_SIZE } from './orderHistory';
 import { activeOrder, deliveryEstimate, orderProgress, orderStatus } from './orderStatus';
 import type { Screen } from './types.routes';
 import type {
@@ -25,6 +26,7 @@ import {
   signInCustomer,
   signOutCustomer,
   type CustomerAddress,
+  type CustomerHistoryCursor,
   type CustomerOrder,
   type CustomerProfile,
   type OrderDeliveryAddress,
@@ -78,7 +80,14 @@ interface OrderTracking {
   deliveryDelayed?: boolean; stateUpdatedAt?: string | null;
 }
 type HistoryLine = Text | ConfirmedOrderLine;
-interface HistoryOrder extends OrderTracking { when: Text; total: number; lines: HistoryLine[]; address?: OrderDeliveryAddress }
+interface HistoryOrder extends OrderTracking {
+  when: Text; total: number; lines: HistoryLine[]; address?: OrderDeliveryAddress; historyPosition?: CustomerHistoryCursor;
+}
+type HistoryPage = { orders: HistoryOrder[]; nextCursor: CustomerHistoryCursor | null; updates: HistoryOrder[] };
+const emptyHistory = {
+  history: [] as HistoryOrder[], historyNextCursor: null, historyPaged: false,
+  historyLoadingMore: false, historyPageError: false,
+};
 
 function isOrderLine(line: HistoryLine): line is ConfirmedOrderLine {
   return Boolean(line && typeof line === 'object' && 'title' in line);
@@ -132,6 +141,10 @@ interface State {
   areaQuery: string;
   addr: { street: Text; landmark: Text; label: Text };
   history: HistoryOrder[];
+  historyNextCursor: CustomerHistoryCursor | null;
+  historyPaged: boolean;
+  historyLoadingMore: boolean;
+  historyPageError: boolean;
   trackingInterrupted: boolean;
 }
 
@@ -144,6 +157,8 @@ export class OrderingApp extends React.Component<Props, State> {
   private trackingTimer?: number;
   private trackingClock?: number;
   private trackingRequest: { scope: string; screen: Screen; target: string } | null = null;
+  private historyPageRequest: { scope: string; cursor: CustomerHistoryCursor } | null = null;
+  private historyRefreshOffset = 0;
   private addressReturn: Screen = 'menu';
   private scope = readCustomerSession()?.user?.id || 'guest';
   private restored = readDraft(this.scope);
@@ -186,7 +201,7 @@ export class OrderingApp extends React.Component<Props, State> {
     kitchenNoteOpen: false,
     areaQuery: '',
     addr: { street: '', landmark: '', label: { ar: 'البيت', en: 'Home' } },
-    history: [],
+    ...emptyHistory,
     trackingInterrupted: false,
   };
 
@@ -364,6 +379,7 @@ export class OrderingApp extends React.Component<Props, State> {
     window.clearTimeout(this.trackingTimer);
     window.clearTimeout(this.trackingClock);
     this.trackingRequest = null;
+    this.historyPageRequest = null;
   }
   componentDidUpdate(_props: Props, previous: State) {
     if (previous.cart !== this.state.cart || previous.orderNote !== this.state.orderNote || previous.promo !== this.state.promo) {
@@ -381,7 +397,8 @@ export class OrderingApp extends React.Component<Props, State> {
     this.scheduleTrackingClock();
   }
   private onStorage = (event: StorageEvent) => {
-    if (this.state.screen === 'confirm' && (readCustomerSession()?.user?.id ?? 'guest') !== this.scope) {
+    if ((this.state.screen === 'confirm' || this.state.screen === 'orders') &&
+        (readCustomerSession()?.user?.id ?? 'guest') !== this.scope) {
       window.location.reload();
       return;
     }
@@ -530,9 +547,9 @@ export class OrderingApp extends React.Component<Props, State> {
       });
       if (selectedAddressId) localStorage.setItem('cc.customer.address.v1', selectedAddressId);
       if (this.state.screen !== 'orders' && this.state.screen !== 'confirm') {
-        void this.fetchOrderHistory().then(history => {
+        void this.fetchOrderHistory().then(page => {
           if (scope === this.scope && scope === readCustomerSession()?.user?.id &&
-              this.state.screen !== 'orders') this.setState({ history });
+              this.state.screen !== 'orders') this.applyHistoryHead(page);
         }).catch(() => undefined);
       }
       return body.customer;
@@ -545,15 +562,61 @@ export class OrderingApp extends React.Component<Props, State> {
     }
   };
 
-  private async fetchOrderHistory(): Promise<HistoryOrder[]> {
-    const { orders } = await customerRequest<{ orders: CustomerOrder[] }>('orders');
-    return (orders || []).map(order => ({
+  private async fetchOrderHistory(cursor: CustomerHistoryCursor | null = null, refreshOrderNos: string[] = []): Promise<HistoryPage> {
+    const page = await customerRequest<{
+      orders: CustomerOrder[]; nextCursor?: CustomerHistoryCursor | null; updates?: CustomerOrder[];
+    }>('orders', { cursor, refreshOrderNos });
+    const project = (order: CustomerOrder): HistoryOrder => ({
       ...trackingDetails(order),
+      historyPosition: order.historyPosition,
       when: order.createdAt ? new Date(order.createdAt).toLocaleString(this.props.locale === 'ar' ? 'ar-IQ' : 'en-IQ', { numberingSystem: 'latn' }) : '',
       total: Number(order.finalTotal ?? order.total ?? 0),
       lines: [String(order.branch || '')].filter(Boolean),
-    }));
+    });
+    return { orders: (page.orders ?? []).map(project), nextCursor: page.nextCursor ?? null, updates: (page.updates ?? []).map(project) };
   }
+
+  private applyHistoryHead(page: HistoryPage) {
+    this.setState(state => {
+      if (!state.historyPaged && !state.historyLoadingMore) {
+        return { history: mergeOrderHistory([], page.orders, page.updates, false), historyNextCursor: page.nextCursor };
+      }
+      const shown = new Set(state.history.map(order => order.no));
+      // If an entire page of new orders arrived, start the next load at the new page boundary.
+      const gap = page.orders.length > 0 &&
+        !page.orders.some(order => shown.has(order.no));
+      return {
+        history: mergeOrderHistory(state.history, page.orders, page.updates, false),
+        historyNextCursor: gap ? page.nextCursor : state.historyNextCursor,
+      };
+    });
+  }
+
+  private loadOlderOrders = async () => {
+    const cursor = this.state.historyNextCursor;
+    if (!cursor || this.historyPageRequest || this.state.screen !== 'orders' || !this.trackingTarget()) return;
+    const request = { scope: this.scope, cursor };
+    const isCurrent = () => this.historyPageRequest === request && this.scope === request.scope &&
+      readCustomerSession()?.user?.id === request.scope;
+    this.historyPageRequest = request;
+    this.setState({ historyLoadingMore: true, historyPageError: false });
+    try {
+      const page = await this.fetchOrderHistory(cursor);
+      if (isCurrent()) this.setState(state => ({
+        history: mergeOrderHistory(state.history, page.orders, page.updates, true),
+        historyNextCursor: state.historyNextCursor === request.cursor ? page.nextCursor : state.historyNextCursor,
+        historyPaged: true, historyLoadingMore: false,
+      }), () => {
+        if (this.state.screen === 'orders' && page.orders.some(order => activeOrder(orderStatus(order.status)))) {
+          void this.refreshTracking();
+        }
+      });
+    } catch {
+      if (isCurrent()) this.setState({ historyLoadingMore: false, historyPageError: true });
+    } finally {
+      if (this.historyPageRequest === request) this.historyPageRequest = null;
+    }
+  };
 
   private confirmationReference(requested = this.state.viewedOrderNo): OrderTracking | null {
     if (readCustomerSession()?.user?.id !== this.scope) return null;
@@ -629,9 +692,19 @@ export class OrderingApp extends React.Component<Props, State> {
     let delay = 15_000;
     try {
       if (screen === 'orders') {
-        const history = await this.fetchOrderHistory();
-        if (isCurrent()) this.setState({ history, trackingInterrupted: false });
-        poll = history.some(order => activeOrder(orderStatus(order.status)));
+        const olderActive = this.state.history.slice(ORDER_HISTORY_PAGE_SIZE)
+          .filter(order => activeOrder(orderStatus(order.status)));
+        const offset = this.historyRefreshOffset < olderActive.length ? this.historyRefreshOffset : 0;
+        const refreshNos = olderActive.slice(offset, offset + ORDER_HISTORY_PAGE_SIZE).map(order => order.no);
+        const page = await this.fetchOrderHistory(null, refreshNos);
+        if (isCurrent()) {
+          this.historyRefreshOffset = offset + refreshNos.length;
+          this.applyHistoryHead(page);
+          this.setState({ trackingInterrupted: false });
+        }
+        if (olderActive.length <= refreshNos.length &&
+            !page.orders.some(order => activeOrder(orderStatus(order.status))) &&
+            !page.updates.some(order => activeOrder(orderStatus(order.status)))) delay = 60_000;
       } else {
         const { order } = await customerRequest<{ order: CustomerOrder }>('track', { orderNo: target });
         if (String(order?.orderNo) !== target) throw new Error('Tracking response did not match the order');
@@ -1113,7 +1186,9 @@ export class OrderingApp extends React.Component<Props, State> {
         promo: guest.promo || draft.promo,
       } : draft;
       saveDraft(this.scope, adopted);
-      this.setState({ ...adopted, quote: null, pendingOrder: null, history: [], lastOrder: null });
+      this.historyPageRequest = null;
+      this.historyRefreshOffset = 0;
+      this.setState({ ...adopted, ...emptyHistory, quote: null, pendingOrder: null, lastOrder: null });
       localStorage.removeItem(draftKey('guest'));
       await this.restorePending();
       const profile = await this.loadAccount();
@@ -1140,7 +1215,9 @@ export class OrderingApp extends React.Component<Props, State> {
     }
     await signOutCustomer();
     this.scope = 'guest';
-    this.setState({ ...emptyDraft(), quote: null, pendingOrder: null, signedIn: false, accountLoading: false, profile: null, addresses: [], selectedAddressId: null, history: [], lastOrder: null, viewedOrderNo: null, orderUnavailable: false, screen: 'signin' });
+    this.historyPageRequest = null;
+    this.historyRefreshOffset = 0;
+    this.setState({ ...emptyDraft(), ...emptyHistory, quote: null, pendingOrder: null, signedIn: false, accountLoading: false, profile: null, addresses: [], selectedAddressId: null, lastOrder: null, viewedOrderNo: null, orderUnavailable: false, screen: 'signin' });
     this.push('signin');
   };
 
@@ -1584,7 +1661,11 @@ export class OrderingApp extends React.Component<Props, State> {
           reorder: () => { void this.reorder(o.no); },
         };
       }),
-      historyCount: fill(t['orders.count'], { n: s.history.length }),
+      historyCount: fill(t[s.historyNextCursor ? 'orders.loadedCount' : 'orders.count'], { n: s.history.length }),
+      historyHasMore: s.historyNextCursor !== null,
+      historyLoadingMore: s.historyLoadingMore,
+      historyPageError: s.historyPageError,
+      loadOlderOrders: this.loadOlderOrders,
       notificationsEnabled: s.notif,
       notifBg: s.notif ? red : 'transparent',
       notifKnob: s.notif ? '#fff' : '#201e1d',

@@ -188,15 +188,16 @@ test('customer tracking and history hide delayed estimates and share the revised
   const order = { order_no: '90001', order_id: 'synthetic-order', status: 'waiting',
     created_at: '2026-11-27T12:00:00Z', updated_at: '2026-11-27T12:03:00Z',
     snapshot: { eta: 55, branchUnavailabilityReason: 'offline' } };
-  const h = edge('city-center-customer-api', async raw => {
+  const h = edge('city-center-customer-api', async (raw, init) => {
     const url = new URL(raw), table = url.pathname.split('/').at(-1);
-    if (table === 'cc_orders' || table === 'cc_orders_core') {
+    if (table === 'cc_customer_order_history_page_v1') {
+      assert.equal(JSON.parse(init.body).p_customer_id, customerId);
+      return Response.json([{ page_at: order.created_at, page_source: 1, page_id: order.order_id, data: order }]);
+    }
+    if (table === 'cc_orders') {
       assert.equal(url.searchParams.get('customer_id'), 'eq.' + customerId);
-      if (table === 'cc_orders') {
-        assert.equal(url.searchParams.get('source_code'), 'eq.customer_web');
-        return Response.json([order]);
-      }
-      return Response.json([{ order_no: order.order_no, status: 'waiting', eta_minutes: 55 }]);
+      assert.equal(url.searchParams.get('source_code'), 'eq.customer_web');
+      return Response.json([order]);
     }
     assert.equal(table, 'cc_order_events');
     assert.equal(url.searchParams.get('order_id'), 'eq.' + order.order_id);
@@ -204,8 +205,9 @@ test('customer tracking and history hide delayed estimates and share the revised
   });
   const checkReports = async (isDelayed, eta, expectedAt) => {
     const reports = await vm.runInContext(`Promise.all([trackedOrder('${customerId}','90001'), orderHistory('${customerId}')])`, h);
-    assert.equal(reports[1].length, 1, 'The normalized order overrides the stale legacy history row');
-    for (const reply of [reports[0], reports[1][0]]) {
+    assert.equal(reports[1].orders.length, 1);
+    assert.equal(reports[1].nextCursor, null);
+    for (const reply of [reports[0], reports[1].orders[0]]) {
       assert.equal(reply.deliveryDelayed, isDelayed);
       assert.equal(reply.eta, eta);
       assert.equal(reply.expectedAt, expectedAt);
@@ -231,6 +233,46 @@ test('customer tracking and history hide delayed estimates and share the revised
   await checkReports(false, 40, '2026-11-27T14:00:00.000Z');
   order.snapshot.scheduledAt = '2026-11-27T17:00';
   await checkReports(false, 40, '2026-11-27T14:00:00.000Z');
+});
+
+test('customer history validates cursors and binds page and status refresh reads to the owner', async () => {
+  const calls = [];
+  const h = edge('city-center-customer-api', async (raw, init) => {
+    const url = new URL(raw);
+    if (url.pathname.endsWith('/cc_customers_core')) {
+      assert.equal(url.searchParams.get('auth_user_id'), 'eq.signed-in');
+      return Response.json([{ id: 'the-owner' }]);
+    }
+    assert.equal(url.pathname, '/rest/v1/rpc/cc_customer_order_history_page_v1');
+    const args = JSON.parse(init.body);
+    calls.push(args);
+    assert.equal(args.p_customer_id, 'the-owner');
+    const count = args.p_order_nos ? 1 : args.p_before_id ? 2 : 51;
+    return Response.json(Array.from({ length: count }, (_, i) => ({
+      page_at: '2026-11-28T12:00:00.123456+00:00', page_source: 1, page_id: 'row-' + i,
+      data: { order_no: String(10000 + i), status: 'accepted', snapshot: {} },
+    })));
+  });
+  h.claims = () => ({ uid: 'signed-in' });
+  const list = body => h.handler(new Request('https://synthetic.invalid/orders', {
+    method: 'POST', body: JSON.stringify(body),
+  }));
+  for (const cursor of [{ at: 'bad', source: 1, id: 'x' }, { at: '2026-11-28', source: 3, id: 'x' }, ['unexpected']]) {
+    assert.equal((await list({ cursor })).status, 400);
+  }
+  assert.equal(calls.length, 0);
+  const first = await (await list({ customerId: 'other-account', refreshOrderNos: ['10099', '10099', ['bad']] })).json();
+  assert.equal(first.orders.length, 50);
+  assert.equal(first.updates.length, 1);
+  assert.deepEqual(calls[1].p_order_nos, ['10099']);
+  assert.deepEqual(first.nextCursor, { at: '2026-11-28T12:00:00.123456+00:00', source: 1, id: 'row-49' });
+  const finish = await (await list({ cursor: first.nextCursor, refreshOrderNos: ['10099'] })).json();
+  assert.equal(finish.orders.length, 2);
+  assert.equal(finish.nextCursor, null);
+  assert.deepEqual(finish.updates, []);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].p_before_at, first.nextCursor.at);
+  assert.equal(calls[2].p_before_id, 'row-49');
 });
 
 test('customer confirmation returns the saved address and item details on creation and replay', async () => {

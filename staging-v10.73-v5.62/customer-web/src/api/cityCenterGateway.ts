@@ -72,6 +72,7 @@ export interface TrustedQuote {
 }
 
 export type OrderDeliveryAddress = { street: string; area: string; phone: string };
+export type CustomerHistoryCursor = { at: string; source: number; id: string };
 
 export interface CustomerOrder {
   orderNo: string | number;
@@ -91,6 +92,7 @@ export interface CustomerOrder {
   dispatchedAt?: string | null;
   deliveredAt?: string | null;
   cancelledAt?: string | null;
+  historyPosition?: CustomerHistoryCursor;
   items?: JsonObject[];
   confirmedItems?: JsonObject[];
 }

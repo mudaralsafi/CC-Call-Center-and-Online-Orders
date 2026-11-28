@@ -389,6 +389,88 @@ try {
   console.log('PASS: Order History opens the right active or completed order after refresh, in a new tab and after sign-in, while other accounts are blocked.');
   console.log('PASS: saved portions and per-item notes appear after checkout, approval, offline refresh and reopening a historical order.');
 
+  const historyRows=Array.from({length:105},(_,i)=>{
+    const orderNo=String(51105-i);
+    const createdAt=new Date(Date.UTC(2026,10,27,12)-i*60_000).toISOString();
+    return {
+      orderNo,createdAt,stateUpdatedAt:createdAt,
+      historyPosition:{at:createdAt,source:i%2,id:orderNo},
+      status:i===0?'accepted':i===65?'waiting':'delivered',finalTotal:6000,
+    };
+  });
+  let failOlderPage=true;
+  const pagedHistory=async route=>{
+    if(route.request().method()!=='POST')return route.fallback();
+    const {cursor,refreshOrderNos=[]}=JSON.parse(route.request().postData());
+    if(cursor&&failOlderPage){
+      failOlderPage=false;
+      return route.fulfill({status:503,contentType:'application/json',body:'{"error":"Temporary outage"}'});
+    }
+    const start=cursor?historyRows.findIndex(row=>row.historyPosition.id===cursor.id)+1:0;
+    const page=historyRows.slice(start,start+50);
+    return route.fulfill({contentType:'application/json',body:JSON.stringify({
+      orders:page,nextCursor:start+50<historyRows.length?page.at(-1).historyPosition:null,
+      updates:historyRows.filter(row=>refreshOrderNos.includes(row.orderNo)),
+    })});
+  };
+  const pagedDetail=async route=>{
+    if(route.request().method()!=='POST')return route.fallback();
+    const {orderNo}=JSON.parse(route.request().postData());
+    const order=historyRows.find(row=>row.orderNo===String(orderNo));
+    return route.fulfill({contentType:'application/json',body:JSON.stringify({order})});
+  };
+  await context.route('**/orders',pagedHistory);
+  await context.route('**/track',pagedDetail);
+  try {
+    await page.goto(base+'/orders?lang=en');
+    const more=page.getByRole('button',{name:'Show more',exact:true});
+    await more.waitFor();
+    assert.equal(await historyOrder.count(),50);
+    await more.click();
+    await page.getByRole('status').filter({hasText:'Could not load older orders.'}).waitFor();
+    assert.equal(await historyOrder.count(),50);
+    await more.click();
+    const olderActive=historyOrder.filter({hasText:'CC-51040'});
+    await olderActive.getByRole('status').filter({hasText:'Waiting for branch acceptance'}).waitFor();
+    assert.equal(await historyOrder.count(),100);
+
+    const olderOrder=historyRows[65];
+    olderOrder.status='accepted';
+    olderOrder.stateUpdatedAt='2026-11-28T13:00:00Z';
+    historyRows.unshift({
+      ...historyRows[0],orderNo:'51106',createdAt:'2026-11-28T12:00:00Z',
+      historyPosition:{at:'2026-11-28T12:00:00Z',source:1,id:'51106'},
+    });
+    const headRefresh=page.waitForResponse(response=>response.url().endsWith('/orders') &&
+      response.request().method()==='POST' && !JSON.parse(response.request().postData()).cursor);
+    await page.clock.fastForward(16_000);
+    await (await headRefresh).finished();
+    await historyOrder.first().getByText('CC-51106',{exact:true}).waitFor();
+    await olderActive.getByRole('status').filter({hasText:'Preparing your order'}).waitFor();
+    assert.equal(await historyOrder.count(),101);
+
+    await more.click();
+    const oldest=historyOrder.filter({hasText:'CC-51001'});
+    const openOldest=oldest.getByRole('link',{name:'View order',exact:true});
+    await openOldest.waitFor();
+    const numbers=await el('orders.span.007').allTextContents();
+    assert.equal(numbers.length,106);
+    assert.equal(new Set(numbers).size,106);
+    assert.equal(numbers.at(-1),'CC-51001');
+    assert.equal(await more.count(),0);
+    await oldest.getByRole('button',{name:'Order again',exact:true}).waitFor();
+    await openOldest.click();
+    await page.waitForURL('**/orders/51001');
+    await currentStatus.filter({hasText:'Delivered'}).waitFor({state:'attached'});
+    await page.goBack();
+    await oldest.waitFor();
+    assert.equal(await historyOrder.count(),106);
+  } finally {
+    await context.unroute('**/orders',pagedHistory);
+    await context.unroute('**/track',pagedDetail);
+  }
+  console.log('PASS: customer history loads beyond 50, retries a page, keeps loaded orders during live refresh, and opens an older order.');
+
   // IndexedDB transaction prevents simultaneous tabs choosing different submissions.
   const second=await context.newPage();await second.goto(base);
   const attempts=await Promise.all([page,second].map((p,i)=>p.evaluate(i=>window.CustomerSubmission.begin('multi-tab',{clientRequestId:'tab-'+i,items:[i]},{cart:[],orderNote:'',promo:''}),i)));

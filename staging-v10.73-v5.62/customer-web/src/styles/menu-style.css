@@ -167,6 +167,8 @@
 .cc-confirmation-hero[data-needs-support="true"] .cc-confirmation-icon { color: var(--cc-ink); }
 .cc-order-tracking-warning { margin: 12px 16px; color: var(--cc-muted); font-size: 13px; }
 .cc-order-history-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+.cc-order-history-pagination { padding: 12px 16px 4px; text-align: center; }
+.cc-order-history-pagination p { color: var(--cc-muted); font-size: 13px; }
 .cc-confirmation-modifiers, .cc-confirmation-item-note {
   margin: 5px 0 0;
   padding: 0;

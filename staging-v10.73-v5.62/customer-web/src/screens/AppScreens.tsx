@@ -497,6 +497,11 @@ export function AppScreens(v: ViewModel) {
     </div>
     </div>
     </React.Fragment>))}
+    {v.historyHasMore && <div className="cc-order-history-pagination">
+      {v.historyPageError && <p role="status">{T['orders.loadMoreFailed']}</p>}
+      <button type="button" className="cc-link-pill" disabled={v.historyLoadingMore} aria-busy={v.historyLoadingMore}
+        onClick={v.loadOlderOrders}>{T[v.historyLoadingMore ? 'orders.loadingMore' : 'orders.loadMore']}</button>
+    </div>}
     <div data-cc-element="orders.div.014" style={sx("height:22px")}></div>
     </div>
     </>) : null}

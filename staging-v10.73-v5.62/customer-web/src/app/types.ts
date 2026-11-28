@@ -220,6 +220,7 @@ export interface ViewModel {
   /* orders + account */
   orderStatusLabel: string; orderNeedsSupport: boolean; trackingInterrupted: boolean;
   history: HistoryRowVM[]; historyCount: string;
+  historyHasMore: boolean; historyLoadingMore: boolean; historyPageError: boolean; loadOlderOrders: Handler;
   notificationsEnabled: boolean; notifBg: string; notifKnob: string; notifJustify: string; toggleNotif: Handler;
 
   /* auth */
