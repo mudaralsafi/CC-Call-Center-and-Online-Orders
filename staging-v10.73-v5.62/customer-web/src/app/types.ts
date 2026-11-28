@@ -225,6 +225,8 @@ export interface ViewModel {
 
   /* address */
   addrBack: Handler; saveAddress: Handler; addressSaveLabel: string; canSaveAddress: boolean;
+  askToRemoveAddress?: Handler;
+  addressRemoval: { name: string; busy: boolean; failed: boolean; cancel: Handler; confirm: Handler } | null;
   areas: AreaRowVM[];
   onStreet: InputHandler; onLandmark: InputHandler;
   labels: AddressLabelVM[];

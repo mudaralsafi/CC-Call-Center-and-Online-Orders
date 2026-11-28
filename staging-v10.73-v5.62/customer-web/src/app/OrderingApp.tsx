@@ -56,6 +56,12 @@ const asCounts = (v: ModifierValue | undefined): ModifierCounts =>
   v != null && typeof v === 'object' && !Array.isArray(v) ? v : {};
 
 const MAX_CART_LINE_QUANTITY = 100;
+const addressChoiceKey = (scope: string) => 'cc.customer.address.v2:' + scope;
+
+function rememberAddressChoice(scope: string, addressId: string | null) {
+  try { localStorage.setItem(addressChoiceKey(scope), addressId ?? ''); }
+  catch { /* The active checkout still uses the in-memory selection. */ }
+}
 
 function mergeCartLine(cart: CartLine[], line: CartLine): CartLine[] {
   const optionKey = JSON.stringify([...line.optionIds].sort());
@@ -174,6 +180,7 @@ interface State {
   selectedAddressId: string | null;
   addressPickerOpen: boolean;
   editingAddressId: string | null;
+  addressRemoval: 'confirm' | 'removing' | 'error' | null;
   addressAreaIdx: number | null;
   quote: TrustedQuote | null;
   priceReview: CheckoutAmounts | null;
@@ -240,9 +247,10 @@ export class OrderingApp extends React.Component<Props, State> {
     profile: null,
     profileEditName: null,
     addresses: [],
-    selectedAddressId: localStorage.getItem('cc.customer.address.v1'),
+    selectedAddressId: null,
     addressPickerOpen: false,
     editingAddressId: null,
+    addressRemoval: null,
     addressAreaIdx: null,
     quote: null,
     priceReview: null,
@@ -457,10 +465,19 @@ export class OrderingApp extends React.Component<Props, State> {
   }
   private onStorage = (event: StorageEvent) => {
     if ((this.state.screen === 'checkout' || this.state.screen === 'confirm' || this.state.screen === 'orders' ||
-        this.itemEdit || this.state.reorderReview.length > 0) &&
+        this.state.addressRemoval || this.itemEdit || this.state.reorderReview.length > 0) &&
         (readCustomerSession()?.user?.id ?? 'guest') !== this.scope) {
       window.location.reload();
       return;
+    }
+    if (event.key === addressChoiceKey(this.scope) && event.newValue === '' && !this.submitting) {
+      const wasCheckingOut = this.state.screen === 'checkout';
+      if (wasCheckingOut) this.go('cart');
+      this.setState(state => ({
+        selectedAddressId: null, quote: null, priceReview: null, promoIssue: null,
+        addressPickerOpen: wasCheckingOut || state.addressPickerOpen,
+      }));
+      if (readCustomerSession()?.user?.id === this.scope) void this.loadAccount();
     }
     if (event.key === draftKey(this.scope) && !this.submitting) {
       this.setState({ ...readDraft(this.scope), quote: null, priceReview: null, promoIssue: null });
@@ -488,6 +505,7 @@ export class OrderingApp extends React.Component<Props, State> {
 
   private onPop = () => {
     const { screen, itemKey, orderNo } = parsePath(window.location.pathname);
+    if (this.state.addressRemoval) this.setState({ addressRemoval: null });
     this.itemEdit = null;
     const userId = readCustomerSession()?.user?.id;
     const returnTo = screen === 'password' && !this.state.email && returnOrderNumber(window.location.search);
@@ -601,13 +619,13 @@ export class OrderingApp extends React.Component<Props, State> {
       const body = await customerRequest<{ customer: CustomerProfile; addresses: CustomerAddress[] }>('profile');
       if (scope !== this.scope) return null;
       const addresses = Array.isArray(body.addresses) ? body.addresses : [];
-      let selectedAddressId = this.state.selectedAddressId;
-      if (!selectedAddressId || !addresses.some((address) => address.id === selectedAddressId)) {
-        selectedAddressId = addresses[0]?.id || null;
-      }
-      const chosen = addresses.find((address) => address.id === selectedAddressId);
+      const savedChoice = localStorage.getItem(addressChoiceKey(scope));
+      const preferred = savedChoice ?? localStorage.getItem('cc.customer.address.v1');
+      // An empty or removed saved choice requires an explicit selection next time.
+      const chosen = addresses.find(address => address.id === preferred) ?? (savedChoice === null ? addresses[0] : undefined);
+      const selectedAddressId = chosen?.id ?? null;
       const areaIdx = chosen ? this.areaIndexForAddress(chosen) : this.state.areaIdx;
-      this.setState({
+      this.setState(state => ({
         signedIn: true,
         accountLoading: false,
         profile: body.customer,
@@ -619,8 +637,9 @@ export class OrderingApp extends React.Component<Props, State> {
           landmark: chosen.details,
           label: chosen.label || { ar: 'البيت', en: 'Home' },
         } : this.state.addr,
-      });
-      if (selectedAddressId) localStorage.setItem('cc.customer.address.v1', selectedAddressId);
+        quote: state.selectedAddressId === selectedAddressId ? state.quote : null,
+      }));
+      if (chosen || savedChoice !== null) rememberAddressChoice(scope, selectedAddressId);
       if (this.state.screen !== 'orders' && this.state.screen !== 'confirm') {
         void this.fetchOrderHistory().then(page => {
           if (scope === this.scope && scope === readCustomerSession()?.user?.id &&
@@ -1182,7 +1201,7 @@ export class OrderingApp extends React.Component<Props, State> {
     if (!this.canEditCart()) return;
     const areaIdx = this.areaIndexForAddress(address);
     if (areaIdx < 0) return;
-    localStorage.setItem('cc.customer.address.v1', address.id);
+    rememberAddressChoice(this.scope, address.id);
     this.setState((state) => ({
       selectedAddressId: address.id, areaIdx, quote: null, priceReview: null, promoIssue: null, addressPickerOpen: false,
       addr: { ...state.addr, street: address.street, landmark: address.details, label: address.label },
@@ -1201,6 +1220,7 @@ export class OrderingApp extends React.Component<Props, State> {
       screen: route,
       addressPickerOpen: false,
       editingAddressId: address?.id ?? null,
+      addressRemoval: null,
       desiredAfterAuth: route === 'signin' ? 'address' : null,
       addressAreaIdx: address ? Math.max(0, this.areaIndexForAddress(address)) : state.areaIdx,
       addr: {
@@ -1212,7 +1232,52 @@ export class OrderingApp extends React.Component<Props, State> {
 
   private backFromAddress = () => {
     this.push(this.addressReturn);
-    this.setState({ screen: this.addressReturn, addressPickerOpen: true, editingAddressId: null, addressAreaIdx: null });
+    this.setState({ screen: this.addressReturn, addressPickerOpen: true, editingAddressId: null, addressRemoval: null, addressAreaIdx: null });
+  };
+
+  private askToRemoveAddress = () => {
+    if (this.state.busy || !this.canEditCart() ||
+        !this.state.addresses.some(address => address.id === this.state.editingAddressId)) return;
+    this.setState({ addressRemoval: 'confirm', error: '' });
+  };
+
+  private cancelAddressRemoval = () => {
+    if (this.state.addressRemoval !== 'removing') this.setState({ addressRemoval: null });
+  };
+
+  private removeAddress = async () => {
+    const scope = this.scope;
+    const { editingAddressId: id, addressRemoval, busy } = this.state;
+    if (!id || !addressRemoval || busy || !this.canEditCart() || readCustomerSession()?.user?.id !== scope) return;
+    const sameAccount = () => this.scope === scope && readCustomerSession()?.user?.id === scope;
+    const stillEditing = () => this.state.screen === 'address' && this.state.editingAddressId === id && this.state.addressRemoval !== null;
+    this.setState({ busy: true, addressRemoval: 'removing' });
+    try {
+      const { addresses } = await customerRequest<{ addresses: CustomerAddress[] }>('address-delete', { id });
+      if (!sameAccount()) return;
+      if (!Array.isArray(addresses) || addresses.some(address => address.id === id)) throw new Error('Address removal was not confirmed');
+      const selected = this.state.selectedAddressId;
+      const selectionRemoved = selected !== null && !addresses.some(address => address.id === selected);
+      if (selectionRemoved) rememberAddressChoice(scope, null);
+      const editing = stillEditing();
+      const returnTo = editing ? this.addressReturn : this.state.screen;
+      const target = selectionRemoved && returnTo === 'checkout' ? 'cart' : returnTo;
+      const showPicker = editing || target !== this.state.screen;
+      this.setState(state => ({
+        addresses, busy: false,
+        selectedAddressId: selectionRemoved ? null : state.selectedAddressId,
+        quote: selectionRemoved ? null : state.quote,
+        priceReview: selectionRemoved ? null : state.priceReview,
+        promoIssue: selectionRemoved ? null : state.promoIssue,
+        screen: target, addressPickerOpen: showPicker || state.addressPickerOpen,
+        editingAddressId: editing ? null : state.editingAddressId,
+        addressAreaIdx: editing ? null : state.addressAreaIdx,
+        addressRemoval: null,
+      }));
+      if (showPicker) this.push(target);
+    } catch {
+      if (sameAccount()) this.setState({ busy: false, addressRemoval: stillEditing() ? 'error' : null });
+    }
   };
 
   private updatePromo(promo: string) {
@@ -1264,7 +1329,7 @@ export class OrderingApp extends React.Component<Props, State> {
       this.setState({ error: this.props.locale === 'ar' ? 'يجب إكمال الاسم ورقم الهاتف في حساب Staging أولاً.' : 'Complete the name and phone number in your Staging account first.' });
       return;
     }
-    if (!this.state.selectedAddressId) { this.openAddressPicker(); return; }
+    if (!this.currentAddress()) { this.openAddressPicker(); return; }
     await this.requestCheckoutQuote();
   };
 
@@ -1272,7 +1337,7 @@ export class OrderingApp extends React.Component<Props, State> {
     const scope = this.scope;
     const { cart, selectedAddressId, screen, promo } = this.state;
     const address = this.currentAddress();
-    if (!cart.length || !selectedAddressId) return;
+    if (!cart.length || !selectedAddressId || !address) return;
     const currentContext = () => readCustomerSession()?.user?.id === scope && this.scope === scope &&
       this.state.screen === screen && this.state.cart === cart && this.state.promo === promo &&
       this.state.selectedAddressId === selectedAddressId && this.currentAddress() === address;
@@ -1331,14 +1396,15 @@ export class OrderingApp extends React.Component<Props, State> {
       // created the order even though its response never reached this browser.
       pending = await window.CustomerSubmission.peek(scope) || this.state.pendingOrder || undefined;
       if (!pending) {
-        if (!this.state.quote) {
+        const address = this.currentAddress();
+        if (!this.state.quote || !address) {
           this.submitting = false;
           this.setState({ busy: false }, () => { void this.reviewCheckout(); });
           return;
         }
         pending = await window.CustomerSubmission.begin(scope, {
           platform: 'web', clientRequestId: crypto.randomUUID(), serviceType: 'delivery',
-          addressId: this.state.selectedAddressId, items: this.orderItemsPayload(),
+          addressId: address.id, items: this.orderItemsPayload(),
           promoCode: this.state.quote.promoCode || '', deliveryWhen: 'now', generalNotes: this.state.orderNote.trim(),
           expectedSubtotal: this.state.quote.subtotal, expectedTotal: this.state.quote.finalTotal,
         }, { cart: this.state.cart, orderNote: this.state.orderNote, promo: this.state.promo, reorderReview: this.state.reorderReview });
@@ -1429,11 +1495,11 @@ export class OrderingApp extends React.Component<Props, State> {
         latitude: preserveCoordinates ? previous.latitude : undefined,
         longitude: preserveCoordinates ? previous.longitude : undefined,
       });
-      localStorage.setItem('cc.customer.address.v1', body.address.id);
+      rememberAddressChoice(this.scope, body.address.id);
       const target = this.addressReturn;
       this.setState({
         addresses: body.addresses || [], selectedAddressId: body.address.id, areaIdx, quote: null, priceReview: null, promoIssue: null, busy: false,
-        screen: target, editingAddressId: null, addressAreaIdx: null,
+        screen: target, editingAddressId: null, addressRemoval: null, addressAreaIdx: null,
       }, () => {
         if (target === 'checkout') void this.reviewCheckout();
         else if (target === 'cart' && this.resumePromo) void this.applyPromo();
@@ -1503,7 +1569,7 @@ export class OrderingApp extends React.Component<Props, State> {
     this.historyPageRequest = null;
     this.reorderRequest = null;
     this.historyRefreshOffset = 0;
-    this.setState({ ...emptyDraft(), ...emptyHistory, quote: null, priceReview: null, promoIssue: null, pendingOrder: null, signedIn: false, accountLoading: false, profile: null, addresses: [], selectedAddressId: null, lastOrder: null, viewedOrderNo: null, orderUnavailable: false, screen: 'signin' });
+    this.setState({ ...emptyDraft(), ...emptyHistory, quote: null, priceReview: null, promoIssue: null, pendingOrder: null, signedIn: false, accountLoading: false, profile: null, addresses: [], selectedAddressId: null, editingAddressId: null, addressRemoval: null, lastOrder: null, viewedOrderNo: null, orderUnavailable: false, screen: 'signin' });
     this.push('signin');
   };
 
@@ -1573,6 +1639,7 @@ export class OrderingApp extends React.Component<Props, State> {
     }).slice(0, 6) : [];
 
     const item = this.itemByKey(s.itemKey);
+    const addressBeingEdited = s.screen === 'address' && s.addresses.find(address => address.id === s.editingAddressId);
     const editingCart = this.itemEdit?.kind === 'cart';
     const showPromoSection = sectionVisible(this.cfg, 'cart.promo') && this.flag('promoCodes', true);
     const promoCode = s.quote?.promoCode || '';
@@ -1961,6 +2028,12 @@ export class OrderingApp extends React.Component<Props, State> {
       /* address */
       addrBack: this.backFromAddress,
       saveAddress: this.saveAddress,
+      askToRemoveAddress: addressBeingEdited ? this.askToRemoveAddress : undefined,
+      addressRemoval: addressBeingEdited && s.addressRemoval ? {
+        name: [addressBeingEdited.label, addressBeingEdited.street].filter(Boolean).join(' · '),
+        busy: s.addressRemoval === 'removing', failed: s.addressRemoval === 'error',
+        cancel: this.cancelAddressRemoval, confirm: this.removeAddress,
+      } : null,
       addressSaveLabel: !this.nm(s.addr.street).trim() ? t['address.enterStreet'] : (s.editingAddressId ? t['address.saveEdit'] : t['address.saveLabel']),
       canSaveAddress: Boolean(this.nm(s.addr.street).trim() && this.AREAS[addressAreaIdx]) && !s.busy,
       areas: this.AREAS.map((a, i): AreaRowVM => ({

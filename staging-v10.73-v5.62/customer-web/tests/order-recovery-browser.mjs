@@ -912,6 +912,109 @@ try {
   }
   console.log('PASS: promo codes validate after sign-in and address setup, show rejection reasons, and require review without a first-order discount.');
 
+  const addressContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await addressContext.route('**/*', mockCustomer);
+  const homeAddress = { ...addresses[0], id: 'qa-home', label: 'Home', street: 'Original home street' };
+  const workAddress = { ...addresses[0], id: 'qa-work', area: 'QA2', label: 'Work', street: 'Work street' };
+  const retiredAddress = { ...addresses[0], id: 'qa-old', label: 'Old address', street: 'Old street' };
+  let savedAddresses = [homeAddress, workAddress, retiredAddress];
+  await addressContext.route('**/profile', route => route.fulfill({ json: { customer, addresses: savedAddresses } }));
+  const removed = [], addressQuotes = [];
+  let removeUnavailable = true;
+  await addressContext.route('**/address-delete', route => {
+    const { id } = JSON.parse(route.request().postData());
+    removed.push(id);
+    if (removeUnavailable) {
+      removeUnavailable = false;
+      return route.fulfill({ status: 503, json: { error: 'Temporary error' } });
+    }
+    savedAddresses = savedAddresses.filter(address => address.id !== id);
+    return route.fulfill({ json: { addresses: savedAddresses } });
+  });
+  await addressContext.route('**/quote', route => {
+    addressQuotes.push(JSON.parse(route.request().postData()));
+    return route.fulfill({ json: { quote: { subtotal: 5000, deliveryFee: 1000, discount: 0, finalTotal: 6000, eta: 30 } } });
+  });
+  await addressContext.route('**/track', route => route.fulfill({ json: { order: {
+    orderNo: 13511, status: 'delivered', finalTotal: 6000, address: { ...homeAddress, phone: '07701234567' },
+  } } }));
+  await addressContext.addInitScript(() => {
+    localStorage.setItem('cc.customer.session.v1', JSON.stringify({
+      access_token: 'fixture-only', expires_at: Date.now() / 1000 + 3600, user: { id: 'remove-address-owner' },
+    }));
+    if (sessionStorage.getItem('remove-address-seeded')) return;
+    sessionStorage.setItem('remove-address-seeded', 'yes');
+    localStorage.setItem('cc.customer.address.v1', 'qa-home');
+    localStorage.setItem('cc.customer.cart.v1:remove-address-owner', JSON.stringify({
+      cart: [{ itemKey: 'qa-meal', name: 'QA meal', unit: 5000, qty: 1, notes: [], note: 'Retain item note',
+        optionIds: ['salad','salad','salad','hummus'] }],
+      orderNote: 'Retain order note', promo: '',
+    }));
+  });
+  const addressPage = await addressContext.newPage();
+  const addressElement = id => addressPage.locator('[data-cc-element="' + id + '"]');
+  const savedChoices = () => addressPage.locator('.cc-sheet-address-select');
+  const removeDialog = () => addressPage.getByRole('dialog', { name: 'Remove this saved address?' });
+  const readAddressDraft = () => addressPage.evaluate(() => JSON.parse(localStorage.getItem('cc.customer.cart.v1:remove-address-owner')));
+  try {
+    await addressPage.goto(base + '/cart?lang=en');
+    const originalDraft = await readAddressDraft();
+    await addressElement('cart.button.088').click();
+    await addressPage.waitForURL('**/checkout');
+    assert.deepEqual(addressQuotes.map(quote => quote.addressId), ['qa-home']);
+    await addressElement('checkout.button.015').click();
+    await addressPage.getByRole('button', { name: 'Edit Old address', exact: true }).click();
+    await addressElement('address.button.043').click();
+    await removeDialog().getByText(/Old address · Old street/).waitFor();
+    await addressPage.keyboard.press('Escape');
+    await removeDialog().waitFor({ state: 'hidden' });
+    assert.deepEqual(removed, []);
+
+    await addressElement('address.button.043').click();
+    await removeDialog().getByRole('button', { name: 'Remove address', exact: true }).click();
+    await removeDialog().getByRole('alert').waitFor();
+    await removeDialog().getByRole('button', { name: 'Remove address', exact: true }).click();
+    await addressPage.waitForURL('**/checkout');
+    assert.deepEqual(removed, ['qa-old', 'qa-old']);
+    assert.equal(await savedChoices().filter({ hasText: 'Home' }).getAttribute('aria-pressed'), 'true');
+    assert.equal(await savedChoices().filter({ hasText: 'Old address' }).count(), 0);
+    assert.equal(addressQuotes.length, 1);
+
+    await addressPage.getByRole('button', { name: 'Edit Home', exact: true }).click();
+    await addressElement('address.button.043').click();
+    await removeDialog().getByRole('button', { name: 'Remove address', exact: true }).click();
+    await addressPage.waitForURL('**/cart');
+    assert.equal(await savedChoices().filter({ hasText: 'Work' }).getAttribute('aria-pressed'), 'false');
+    assert.deepEqual(await readAddressDraft(), originalDraft);
+    await addressPage.reload();
+    await addressElement('cart.button.088').click();
+    const remaining = savedChoices().filter({ hasText: 'Work' });
+    assert.equal(await remaining.getAttribute('aria-pressed'), 'false');
+    assert.equal(addressQuotes.length, 1, 'Checkout waits for an explicit selection after reload');
+    await remaining.click();
+    await addressElement('cart.button.088').click();
+    await addressPage.waitForURL('**/checkout');
+    assert.deepEqual(addressQuotes.map(quote => quote.addressId), ['qa-home', 'qa-work']);
+    assert.equal(addressQuotes.at(-1).items[0].note, 'Retain item note');
+
+    await addressPage.goto(base + '/checkout?lang=ar');
+    await addressElement('checkout.button.015').click();
+    await addressPage.locator('.cc-sheet-address-edit').click();
+    await addressElement('address.button.043').filter({ hasText: 'إزالة العنوان' }).click();
+    await addressPage.getByRole('dialog', { name: 'إزالة هذا العنوان المحفوظ؟' })
+      .getByRole('button', { name: 'إزالة العنوان', exact: true }).click();
+    await addressPage.waitForURL('**/cart');
+    assert.equal(await savedChoices().count(), 0);
+    await addressPage.locator('.cc-sheet-address-add').waitFor();
+    assert.deepEqual(await readAddressDraft(), originalDraft);
+
+    await addressPage.goto(base + '/orders/13511?lang=en');
+    await addressElement('confirmation.div.014').getByText('Original home street', { exact: false }).waitFor();
+  } finally {
+    await addressContext.close();
+  }
+  console.log('PASS: saved address removal confirms, retries safely, requires a new selection after reload, and preserves past delivery addresses.');
+
   await page.goto(base+'/account?lang=en');
   const notificationSwitch=page.getByRole('switch',{name:/notifications/i});
   assert.equal(await notificationSwitch.getAttribute('aria-checked'),'true');

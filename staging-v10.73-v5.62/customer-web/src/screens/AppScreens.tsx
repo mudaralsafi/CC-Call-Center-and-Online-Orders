@@ -4,7 +4,7 @@ import { fill, formatIraqiPhone } from '../lib/format';
 import { orderProgress } from '../app/orderStatus';
 import { ImageArea } from '../components/ImageArea';
 import { Storefront } from './Storefront';
-import { AddressPicker } from './AddressPicker';
+import { AddressPicker, AddressRemovalDialog } from './AddressPicker';
 import { AccountHelp } from './AccountHelp';
 import { ComplaintScreen } from './ComplaintScreen';
 import { CustomerWelcome } from '../components/CustomerWelcome';
@@ -21,6 +21,7 @@ export function AppScreens(v: ViewModel) {
     
     {v.isMenu ? Storefront(v) : null}
     {v.addressPickerOpen && <AddressPicker v={v} />}
+    {v.addressRemoval && <AddressRemovalDialog removal={v.addressRemoval} t={T} />}
     {v.accountLanguage && <CustomerWelcome step="language" onContinue={v.goAccount} onDone={v.goAccount} />}
     {v.complaintOpen && <ComplaintScreen key={v.complaintOrderNo ?? 'general'} v={v} />}
 
@@ -489,7 +490,10 @@ export function AppScreens(v: ViewModel) {
     </React.Fragment>))}
     </div></div>
     </div>
-    <div data-cc-element="address.div.040" style={sx("padding:20px 16px 22px")}><button data-cc-element="address.button.041" disabled={!v.canSaveAddress} onClick={v.saveAddress} className="cc-handoff-primary">{v.addressSaveLabel}<svg data-cc-element="address.svg.042" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button></div>
+    <div data-cc-element="address.div.040" style={sx("padding:20px 16px 22px")}><button data-cc-element="address.button.041" disabled={!v.canSaveAddress} onClick={v.saveAddress} className="cc-handoff-primary">{v.addressSaveLabel}<svg data-cc-element="address.svg.042" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button>
+    {v.askToRemoveAddress && <button data-cc-element="address.button.043" type="button" disabled={v.busy}
+      className="cc-address-remove-button" onClick={v.askToRemoveAddress}>{T['address.remove']}</button>}
+    </div>
     </div>
     </>) : null}
     

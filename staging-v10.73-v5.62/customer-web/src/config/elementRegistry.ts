@@ -3349,6 +3349,15 @@ export const elementRegistry: Array<{key:string;page:string;tag:string;translati
     "kind": "icon"
   },
   {
+    "key": "address.button.043",
+    "page": "Address",
+    "tag": "button",
+    "translation": "address.remove",
+    "hint": "Opens confirmation for removing the saved address being edited.",
+    "textEditable": true,
+    "kind": "button"
+  },
+  {
     "key": "orders.div.001",
     "page": "Orders",
     "tag": "div",

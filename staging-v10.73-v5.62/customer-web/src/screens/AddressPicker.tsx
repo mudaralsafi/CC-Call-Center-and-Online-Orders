@@ -43,3 +43,33 @@ export function AddressPicker({ v }: { v: ViewModel }) {
     </div>
   </dialog>;
 }
+
+export function AddressRemovalDialog({ removal, t }: {
+  removal: NonNullable<ViewModel['addressRemoval']>;
+  t: ViewModel['t'];
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const sheet = dialog.current;
+    sheet?.showModal();
+    return () => sheet?.close();
+  }, []);
+
+  return <dialog ref={dialog} className="cc-address-picker" aria-labelledby="cc-address-remove-title"
+    aria-describedby="cc-address-remove-detail"
+    onCancel={event => { event.preventDefault(); removal.cancel(); }}>
+    <div className="cc-address-picker-body cc-address-remove-body" aria-busy={removal.busy}>
+      <h2 id="cc-address-remove-title">{t['address.confirmRemove']}</h2>
+      <p id="cc-address-remove-detail">{removal.name}</p>
+      {removal.failed && <p role="alert">{t['address.removeFailed']}</p>}
+      <div className="cc-address-remove-actions">
+        <button type="button" className="cc-link-pill" onClick={removal.cancel} disabled={removal.busy} autoFocus>
+          {t['address.keep']}
+        </button>
+        <button type="button" className="cc-handoff-primary" onClick={removal.confirm} disabled={removal.busy}>
+          {t[removal.busy ? 'address.removing' : 'address.remove']}
+        </button>
+      </div>
+    </div>
+  </dialog>;
+}

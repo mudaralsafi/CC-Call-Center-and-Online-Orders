@@ -22,6 +22,13 @@ function app(config = defaultConfig) {
   a.refreshTracking = async () => {};
   return a;
 }
+function reviewedCheckout() {
+  const a = app();
+  a.state.quote = { subtotal: 10000, finalTotal: 10000 };
+  a.state.selectedAddressId = 'original-address';
+  a.state.addresses = [{ id: 'original-address' }];
+  return a;
+}
 function journal() {
   let entry;
   window.CustomerSubmission = {
@@ -81,7 +88,7 @@ test('guest cart is persisted under the signed-in account before guest storage i
 });
 test('lost create response survives refresh and resends exactly the same payload and id', async () => {
   session(); journal(); saveDraft('qa-user',{cart:[line],orderNote:'original note',promo:''});
-  const a=app(); a.state.quote={finalTotal:10000}; a.state.selectedAddressId='original-address';
+  const a=reviewedCheckout();
   const sent=[]; globalThis.fetch=async (_url,init)=>{sent.push(JSON.parse(init.body)); throw new TypeError('Failed to fetch');};
   await a.placeOrder(); assert.equal(a.state.busy,false); assert(a.state.pendingOrder);
   const b=app(); await b.restorePending(); b.state.orderNote='changed locally'; b.state.selectedAddressId='different-address';
@@ -90,13 +97,13 @@ test('lost create response survives refresh and resends exactly the same payload
   assert.equal(b.state.lastOrder.no,'123'); assert.deepEqual(readDraft('qa-user'),emptyDraft()); assert.equal(b.state.pendingOrder,null);
 });
 test('definite 422 rejection retains cart and allows re-quote with a fresh request id', async () => {
-  session(); journal(); saveDraft('qa-user',{cart:[line],orderNote:'',promo:''}); const a=app(); a.state.quote={finalTotal:10000};
+  session(); journal(); saveDraft('qa-user',{cart:[line],orderNote:'',promo:''}); const a=reviewedCheckout();
   globalThis.fetch=async()=>new Response(JSON.stringify({error:'Unavailable item'}),{status:422});
   await a.placeOrder(); assert.equal(a.state.pendingOrder,null); assert.equal(a.state.quote,null); assert.equal(a.state.cart.length,1); assert.equal(a.state.busy,false);
 });
 test('409 and 503 keep immutable submission and prevent editing the submitted cart', async () => {
   for(const status of [409,503]) {
-    session(); journal(); saveDraft('qa-user',{cart:[line],orderNote:'',promo:''}); const a=app(); a.state.quote={finalTotal:10000};
+    session(); journal(); saveDraft('qa-user',{cart:[line],orderNote:'',promo:''}); const a=reviewedCheckout();
     globalThis.fetch=async()=>new Response(JSON.stringify({error:'Retry later'}),{status});
     await a.placeOrder(); assert(a.state.pendingOrder); a.removeLine(0); assert.equal(a.state.cart.length,1); assert.equal(a.state.busy,false);
   }

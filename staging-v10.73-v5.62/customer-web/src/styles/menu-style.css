@@ -279,6 +279,12 @@
 .cc-sheet-address[data-selected="true"] .cc-sheet-address-radio { border: 6px solid var(--cc-accent); background: var(--cc-surface); }
 .cc-sheet-address-edit { align-self: stretch; width: 42px; border: 0; border-inline-start: 1px solid var(--cc-divider); background: transparent; color: var(--cc-muted); cursor: pointer; }
 .cc-sheet-address-add { width: 100%; min-height: 48px; margin-top: 12px; border: 1px dashed var(--cc-accent); border-radius: var(--cc-r-button); background: var(--cc-surface); color: var(--cc-accent-700); font-weight: 700; cursor: pointer; }
+.cc-address-remove-button { width: 100%; min-height: 44px; margin-top: 8px; border: 1px solid var(--cc-divider); border-radius: var(--cc-r-button); background: var(--cc-surface); color: var(--cc-accent-700); font-weight: 700; cursor: pointer; }
+.cc-address-remove-body { padding-top: 16px; }
+.cc-address-remove-body p { margin: 10px 0 14px; overflow-wrap: anywhere; }
+.cc-address-remove-body [role="alert"] { color: var(--cc-accent-700); }
+.cc-address-remove-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cc-address-remove-actions .cc-link-pill { justify-content: center; }
 
 .cc-safe-nav { background: transparent; }
 .cc-floating-cart {
