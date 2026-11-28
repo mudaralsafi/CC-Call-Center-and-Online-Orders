@@ -679,10 +679,10 @@ try {
   const quoteAmounts = [
     { unitPrices: [6000, 5500], deliveryFee: 1000 },
     { unitPrices: [6500, 5500], deliveryFee: 1500 },
-    { unitPrices: [6500, 6000], deliveryFee: 1250 },
+    { unitPrices: [6500, 6000], deliveryFee: 600 },
   ];
   const pricingRequests = [], priceSubmissions = [];
-  const placedOrder = { orderNo: 13501, status: 'waiting', finalTotal: 19750, eta: 30 };
+  const placedOrder = { orderNo: 13501, status: 'waiting', finalTotal: 19000, eta: 30 };
   let droppedPriceRefresh = false;
   await pricingContext.route('**/quote', route => {
     const payload = JSON.parse(route.request().postData());
@@ -752,13 +752,16 @@ try {
     assert.equal(priceSubmissions.length, 2);
     await pricingPage.getByRole('alert').filter({ hasText: 'The latest prices couldn’t be loaded' }).waitFor();
     await refresh.click();
-    await notice.getByText(/19,000 to 19,750/).waitFor();
+    await notice.getByText(/Total remains 19,000/).waitFor();
+    await notice.getByText(/17,500 to 18,500/).waitFor();
     assert.deepEqual(await linePrices.allTextContents(), ['6,500', '12,000']);
     assert.equal(priceSubmissions.length, 2, 'A manual refresh only requests a quote');
 
     await confirmTotal.click();
     await pricingPage.waitForURL('**/order-confirmed');
-    assert.deepEqual(priceSubmissions.map(request => request.expectedTotal), [18000, 19000, 19750]);
+    assert.deepEqual(priceSubmissions.map(request => [request.expectedSubtotal, request.expectedTotal]), [
+      [17000, 18000], [17500, 19000], [18500, 19000],
+    ]);
     assert.equal(new Set(priceSubmissions.map(request => request.clientRequestId)).size, 3);
     assert.ok(priceSubmissions.every(request => request.generalNotes === 'Keep the delivery note'));
     assert.ok(priceSubmissions.every(request => JSON.stringify(request.items) === JSON.stringify(pricingRequests[0].items)));

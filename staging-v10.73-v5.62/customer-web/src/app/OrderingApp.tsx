@@ -1830,9 +1830,11 @@ export class OrderingApp extends React.Component<Props, State> {
         rounding: Math.abs(rounding) >= 0.5 ? (rounding < 0 ? '−' : '+') + money(Math.abs(rounding)) : null,
       },
       checkoutPriceReview: s.priceReview && {
-        total: s.quote ? fill(t['checkout.totalCompared'], {
+        total: s.quote && s.quote.finalTotal !== s.priceReview.finalTotal ? fill(t['checkout.totalCompared'], {
           before: money(s.priceReview.finalTotal), after: money(s.quote.finalTotal), currency: t['common.currency'],
-        }) : fill(t['checkout.previousTotal'], { amount: money(s.priceReview.finalTotal), currency: t['common.currency'] }),
+        }) : fill(t[s.quote ? 'checkout.totalUnchanged' : 'checkout.previousTotal'], {
+          amount: money(s.priceReview.finalTotal), currency: t['common.currency'],
+        }),
         subtotal: s.quote && s.priceReview.subtotal !== s.quote.subtotal ? fill(t['checkout.subtotalCompared'], {
           before: money(s.priceReview.subtotal), after: money(s.quote.subtotal), currency: t['common.currency'],
         }) : '',
