@@ -37,6 +37,7 @@ export function AppScreens(v: ViewModel) {
     <h1 data-cc-element="item.h3.011">{v.itemName}</h1>
     {v.itemDesc && <p data-cc-element="item.p.012">{v.itemDesc}</p>}
     <div data-cc-element="item.div.013" className="cc-item-price">{v.itemBase} <span data-cc-element="item.span.014">{T['item.basePriceSuffix']}</span></div>
+    {v.editingReorderItem && <p>{T['cart.reorderReviewOptions']}</p>}
     </div>
 
     {v.itemSizes.length > 0 && <section className="cc-item-option-card cc-size-picker">
@@ -146,6 +147,19 @@ export function AppScreens(v: ViewModel) {
     <span data-cc-element="cart.span.005" style={sx("flex:1;min-width:0")}><span data-cc-element="cart.span.006" style={sx("display:block;font:700 16px var(--font-heading)")}>{T['cart.title']}</span><span data-cc-element="cart.span.007" style={sx("display:block;font-size:11.5px;color:var(--cc-muted);margin-top:1px")}>{v.brandName} · {v.areaName} · {v.areaMins} {T['common.minutes']}</span></span>
     <img data-cc-element="cart.img.008" src={v.brandLogo} alt="" style={sx("height:28px;width:auto;max-width:96px;object-fit:contain;flex:none")} />
     </div>
+    {v.reorderReview.length > 0 && <section className="cc-reorder-review" aria-labelledby="cc-reorder-review-title">
+      <h2 id="cc-reorder-review-title">{T['cart.reorderReview']}</h2>
+      <ul>
+        {v.reorderReview.map(line => <li key={line.id}>
+          <strong>{line.title}</strong>
+          <p>{T[line.canReview ? 'cart.reorderReviewOptions' : 'cart.reorderItemUnavailable']}</p>
+          <div className="cc-order-history-actions">
+            {line.canReview && <button type="button" className="cc-link-pill" onClick={line.review}>{T['cart.reorderReviewItem']}</button>}
+            <button type="button" className="cc-link-pill" onClick={line.skip}>{T['cart.reorderSkipItem']}</button>
+          </div>
+        </li>)}
+      </ul>
+    </section>}
     
     {v.cartEmpty ? (<>
     <div data-cc-element="cart.div.009" className="cc-cart-empty">

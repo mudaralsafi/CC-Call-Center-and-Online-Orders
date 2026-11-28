@@ -488,6 +488,97 @@ try {
   const repeated=await page.evaluate(()=>JSON.parse(localStorage.getItem('cc.customer.cart.v1:qa-user')));
   assert.deepEqual(repeated.cart[0].optionIds,['salad','salad','salad','hummus']);
   assert.equal(repeated.cart[0].note,'No salt');
+  const mixedOrder={
+    orderNo:13201,status:'delivered',finalTotal:1,
+    items:[{sku:'legacy',name_snapshot:'Outdated import',quantity:7}],
+    confirmedItems:[
+      {sku:'QA-1',qty:2,note:'Keep this note',unitPrice:1,modifiers:[
+        {optionId:'salad',quantity:3},{optionId:'hummus',quantity:1},
+      ]},
+      {sku:'retired-sku',name:'Retired dish',qty:1},
+      {sku:'QA-1',name:'Saved special',qty:2,note:'For the kitchen',modifiers:[
+        {optionId:'salad',quantity:2},{optionId:'hummus',quantity:1},{optionId:'retired-option',quantity:1},
+      ]},
+    ],
+  };
+  const retiredOrder={orderNo:13202,status:'delivered',finalTotal:4000,
+    items:[{sku:'retired-sku',name_snapshot:'Another retired dish',quantity:2}]};
+  const partial=await browser.newContext({viewport:{width:430,height:900}});
+  await partial.route('**/*',mockCustomer);
+  const ordersForReorder=[mixedOrder,retiredOrder];
+  await partial.route('**/orders',route=>route.request().method()==='POST'
+    ? route.fulfill({json:{orders:ordersForReorder}}) : route.fallback());
+  await partial.route('**/track',route=>route.fulfill({json:{order:ordersForReorder.find(
+    order=>String(order.orderNo)===String(JSON.parse(route.request().postData()).orderNo),
+  )}}));
+  let partialQuote;
+  await partial.route('**/quote',route=>{
+    partialQuote=JSON.parse(route.request().postData());
+    return route.fulfill({json:{quote:{subtotal:25000,deliveryFee:1000,discount:0,finalTotal:26000,branch:'QA',eta:30}}});
+  });
+  await partial.addInitScript(()=>{
+    localStorage.setItem('cc.customer.session.v1',JSON.stringify({
+      access_token:'fixture-only',expires_at:Date.now()/1000+3600,user:{id:'partial-owner'},
+    }));
+    if(sessionStorage.getItem('partial-initialized'))return;
+    sessionStorage.setItem('partial-initialized','yes');
+    localStorage.setItem('cc.customer.cart.v1:partial-owner',JSON.stringify({
+      cart:[{itemKey:'qa-meal',name:'Already in cart',qty:1,unit:5000,note:'Existing note',notes:['Existing note'],
+        optionIds:['salad','salad','salad','salad']}],orderNote:'Original cart note',promo:'',
+    }));
+  });
+  const partialPage=await partial.newPage();
+  const partialElement=id=>partialPage.locator('[data-cc-element="'+id+'"]');
+  const draftState=()=>partialPage.evaluate(()=>JSON.parse(localStorage.getItem('cc.customer.cart.v1:partial-owner')));
+  try {
+    await partialPage.goto(base+'/orders?lang=en');
+    await partialElement('orders.div.005').filter({hasText:'CC-13201'}).getByRole('button',{name:'Order again',exact:true}).click();
+    await partialPage.waitForURL('**/cart');
+    const reviewPanel=partialPage.getByRole('region',{name:'Items that weren’t added'});
+    const changedItem=reviewPanel.getByRole('listitem').filter({hasText:'Saved special'});
+    const retiredItem=reviewPanel.getByRole('listitem').filter({hasText:'Retired dish'});
+    await changedItem.waitFor();
+    assert.equal(await retiredItem.getByRole('button',{name:'Review item'}).count(),0);
+    let draft=await draftState();
+    assert.deepEqual(draft.cart.map(line=>[line.qty,line.unit,line.note]),[[1,5000,'Existing note'],[2,5000,'Keep this note']]);
+    assert.deepEqual(draft.cart[1].optionIds,['salad','salad','salad','hummus']);
+    assert.equal(draft.orderNote,'Original cart note');
+
+    await partialPage.reload();
+    await changedItem.getByRole('button',{name:'Review item'}).click();
+    await partialElement('item.span.025').filter({hasText:'3 of 4 chosen'}).waitFor();
+    assert.equal(await partialElement('item.span.056').innerText(),'2');
+    assert.equal(await partialElement('item.textarea.048').inputValue(),'For the kitchen');
+    assert.equal(await partialElement('item.button.059').isDisabled(),true);
+    await partialPage.reload();
+    await partialElement('item.span.025').filter({hasText:'3 of 4 chosen'}).waitFor();
+    await partialElement('item.button.043').first().click();
+    await partialElement('item.button.059').click();
+    await partialPage.waitForURL('**/cart');
+    assert.equal(await changedItem.count(),0);
+    await retiredItem.getByRole('button',{name:'Skip item'}).click();
+    assert.equal(await reviewPanel.count(),0);
+    draft=await draftState();
+    assert.equal(draft.cart.length,3);
+    assert.equal(draft.cart[2].qty,2);
+    assert.equal(draft.cart[2].note,'For the kitchen');
+    assert.deepEqual(draft.cart[2].optionIds,['salad','salad','salad','hummus']);
+
+    await partialElement('shared.button.020').click();
+    await partialElement('orders.div.005').filter({hasText:'CC-13202'}).getByRole('button',{name:'Order again',exact:true}).click();
+    await reviewPanel.getByText('2 × Another retired dish',{exact:true}).waitFor();
+    assert.deepEqual((await draftState()).cart,draft.cart);
+    await partialElement('cart.button.088').click();
+    await partialPage.waitForURL('**/checkout');
+    assert.deepEqual(partialQuote.items.map(line=>[line.sku,line.qty,line.note]),[
+      ['QA-1',1,'Existing note'],['QA-1',2,'Keep this note'],['QA-1',2,'For the kitchen'],
+    ]);
+    assert.ok(partialQuote.items.every(line=>!line.optionIds.includes('retired-option')));
+  } finally {
+    await partial.close();
+  }
+  console.log('PASS: partial reorder preserves exact items and the existing cart, then reviews changed options at current prices.');
+
   await page.goto(base+'/account?lang=en');
   const notificationSwitch=page.getByRole('switch',{name:/notifications/i});
   assert.equal(await notificationSwitch.getAttribute('aria-checked'),'true');

@@ -16,8 +16,8 @@ const { defaultConfig } = loadTS('src/config/defaultConfig.ts');
 const { saveDraft, readDraft, emptyDraft } = loadTS('src/app/orderDraft.ts');
 const line = { itemKey: 'qa', name: 'QA meal', unit: 5000, qty: 2, notes: ['3 × salad'], optionIds: ['salad','salad','salad'], note: 'no salt' };
 function session(id='qa-user') { localStorage.setItem('cc.customer.session.v1', JSON.stringify({ access_token:'fixture-only', refresh_token:'fixture-refresh', expires_at:Date.now()/1000+3600, user:{id} })); }
-function app() {
-  const a = new OrderingApp({ config: defaultConfig, locale:'en', dir:'ltr', t:{'orders.today':'Today'}, onLocale() {} });
+function app(config = defaultConfig) {
+  const a = new OrderingApp({ config, locale:'en', dir:'ltr', t:{'orders.today':'Today'}, onLocale() {} });
   a.setState = (update, callback) => { const prev = a.state; a.state = {...prev, ...(typeof update === 'function' ? update(prev) : update)}; a.componentDidUpdate(a.props, prev); callback?.(); };
   a.refreshTracking = async () => {};
   return a;
@@ -39,6 +39,37 @@ test('refresh restores cart quantities, repeat modifiers, item and order notes; 
 test('cart storage excludes other React state fields, including sign-in password', () => {
   saveDraft('qa-user',{cart:[line],orderNote:'QA',promo:'',password:'do-not-persist',profile:{private:'test'},history:[{}]});
   assert.deepEqual(Object.keys(JSON.parse(localStorage.getItem('cc.customer.cart.v1:qa-user'))).sort(),['cart','orderNote','promo']);
+});
+test('partial reorder persists valid review entries without affecting another account or discarding the cart', () => {
+  const review = { id:'order-a:1',name:'Saved dish',itemKey:'qa',qty:2,options:[['salad',2]],note:'keep the note' };
+  session('reorder-owner');
+  saveDraft('reorder-owner',{cart:[line],orderNote:'',promo:'',reorderReview:[review,{...review,id:'invalid',options:[['salad',-1]]}]});
+  assert.deepEqual(app().state.reorderReview,[review]);
+  assert.deepEqual(app().state.cart,[line]);
+  session('reorder-other');
+  assert.deepEqual(app().state.reorderReview,[]);
+});
+test('reorder requires a new selection when saved choices exceed the current combined limit', () => {
+  const name = { ar:'اختبار', en:'QA meal' };
+  const config = {
+    ...defaultConfig,
+    items:[{ sku:'QA-1',key:'qa',name,price:6000,enabled:true,modifierGroups:['portion'],removable:[] }],
+    modifierGroups:[{ key:'portion',type:'quota',enabled:true,min:2,max:3,options:[
+      { key:'salad',name,price:0,enabled:true,maxQuantity:3 },
+      { key:'hummus',name,price:0,enabled:true,maxQuantity:2 },
+    ] }],
+  };
+  const a = app(config);
+  const saved = a.planReorderLine('123:0',{
+    sku:'QA-1',name:'Archived meal',qty:2,note:'Saved note',
+    modifiers:[{optionId:'salad',quantity:2},{optionId:'hummus',quantity:2}],
+  });
+  assert.equal(saved.line,undefined);
+  assert.equal(saved.review.itemKey,'qa');
+  const editor = a.reorderEditorValues(config.items[0],saved.review);
+  assert.deepEqual(editor.sel,{});
+  assert.equal(editor.qty,2);
+  assert.equal(editor.notes,'Saved note');
 });
 test('guest cart is persisted under the signed-in account before guest storage is removed', async () => {
   localStorage.removeItem('cc.customer.session.v1'); saveDraft('guest',{cart:[line],orderNote:'guest note',promo:''});

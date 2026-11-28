@@ -169,6 +169,12 @@
 .cc-order-history-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
 .cc-order-history-pagination { padding: 12px 16px 4px; text-align: center; }
 .cc-order-history-pagination p { color: var(--cc-muted); font-size: 13px; }
+.cc-reorder-review { margin: 12px 16px; padding: 14px; border: 1px solid var(--cc-line); }
+.cc-reorder-review h2, .cc-reorder-review ul, .cc-reorder-review p { margin: 0; }
+.cc-reorder-review h2 { font-size: 15px; }
+.cc-reorder-review ul { padding: 0; list-style: none; }
+.cc-reorder-review li { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--cc-line); }
+.cc-reorder-review p { color: var(--cc-muted); font-size: 13px; margin-top: 3px; }
 .cc-confirmation-modifiers, .cc-confirmation-item-note {
   margin: 5px 0 0;
   padding: 0;

@@ -168,6 +168,7 @@ export interface ViewModel {
   itemCat: string; itemName: string; itemDesc: string; itemBase: string; itemImage: string;
   itemIcon: string;
   itemBack: Handler;
+  editingReorderItem: boolean;
   itemSizes: { key: string; label: string; price: string; selected: boolean; pick: Handler }[];
   groups: GroupVM[];
   qty: number; notes: string;
@@ -182,6 +183,7 @@ export interface ViewModel {
   cartCount: string; cartSubtotal: string;
   showCartBar: boolean; hasCart: boolean; cartQty: number;
   cartEmpty: boolean; cartFull: boolean;
+  reorderReview: { id: string; title: string; canReview: boolean; review: Handler; skip: Handler }[];
   emptyCartTitle: string; emptyCartBody: string;
   lines: CartLineVM[];
 
