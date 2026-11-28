@@ -674,6 +674,99 @@ try {
   }
   console.log('PASS: cart editing replaces the selected line, recalculates totals, cancels safely, and fixes a rejected modifier.');
 
+  const pricingContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await pricingContext.route('**/*', mockCustomer);
+  const quoteAmounts = [
+    { unitPrices: [6000, 5500], deliveryFee: 1000 },
+    { unitPrices: [6500, 5500], deliveryFee: 1500 },
+    { unitPrices: [6500, 6000], deliveryFee: 1250 },
+  ];
+  const pricingRequests = [], priceSubmissions = [];
+  const placedOrder = { orderNo: 13501, status: 'waiting', finalTotal: 19750, eta: 30 };
+  let droppedPriceRefresh = false;
+  await pricingContext.route('**/quote', route => {
+    const payload = JSON.parse(route.request().postData());
+    pricingRequests.push(payload);
+    if (priceSubmissions.length === 2 && !droppedPriceRefresh) {
+      droppedPriceRefresh = true;
+      return route.fulfill({ status: 503, json: { error: 'Temporary error' } });
+    }
+    const { unitPrices, deliveryFee } = quoteAmounts[Math.min(priceSubmissions.length, 2)];
+    const items = payload.items.map((item, index) => ({ ...item, unitPrice: unitPrices[index] }));
+    const subtotal = items.reduce((sum, item) => sum + item.unitPrice * item.qty, 0);
+    const discount = 100;
+    const finalTotal = Math.round((subtotal + deliveryFee - discount) / 250) * 250;
+    return route.fulfill({ json: { quote: { items, subtotal, deliveryFee, discount, finalTotal, promoCode: 'QA-PROMO', eta: 30 } } });
+  });
+  await pricingContext.route('**/create-order', route => {
+    priceSubmissions.push(JSON.parse(route.request().postData()));
+    return priceSubmissions.length <= 2
+      ? route.fulfill({ status: 422, json: { error: 'Checkout total changed. Review the new total before sending.' } })
+      : route.fulfill({ json: { order: placedOrder } });
+  });
+  await pricingContext.route('**/track', route => route.fulfill({ json: { order: placedOrder } }));
+  await pricingContext.addInitScript(() => {
+    localStorage.setItem('cc.customer.session.v1', JSON.stringify({
+      access_token: 'fixture-only', expires_at: Date.now() / 1000 + 3600, user: { id: 'checkout-price-owner' },
+    }));
+    if (sessionStorage.getItem('checkout-prices-seeded')) return;
+    sessionStorage.setItem('checkout-prices-seeded', 'yes');
+    const meal = { itemKey: 'qa-meal', name: 'QA meal', unit: 5000, notes: [] };
+    localStorage.setItem('cc.customer.cart.v1:checkout-price-owner', JSON.stringify({
+      cart: [
+        { ...meal, qty: 1, optionIds: ['salad','salad','salad','salad'], note: 'First item note' },
+        { ...meal, qty: 2, optionIds: ['salad','salad','salad','hummus'], note: 'Second item note' },
+      ],
+      orderNote: 'Keep the delivery note', promo: 'QA-PROMO',
+    }));
+  });
+  const pricingPage = await pricingContext.newPage();
+  const priceElement = id => pricingPage.locator('[data-cc-element="' + id + '"]');
+  try {
+    await pricingPage.goto(base + '/cart?lang=en');
+    await priceElement('cart.button.088').click();
+    await pricingPage.waitForURL('**/checkout');
+    const linePrices = priceElement('checkout.span.042');
+    assert.deepEqual(await linePrices.allTextContents(), ['6,000', '11,000']);
+    assert.match(await priceElement('checkout.span.046').innerText(), /17,000/);
+    assert.match(await priceElement('checkout.span.051').innerText(), /QA-PROMO/);
+    assert.match(await pricingPage.locator('.cc-checkout-rounding').innerText(), /\+100/);
+
+    await priceElement('checkout.button.058').click();
+    const notice = priceElement('checkout.div.060');
+    await notice.getByText(/18,000 to 19,000/).waitFor();
+    await notice.getByText(/17,000 to 17,500/).waitFor();
+    assert.deepEqual(await linePrices.allTextContents(), ['6,500', '11,000']);
+    assert.match(await priceElement('checkout.span.049').innerText(), /1,500/);
+    assert.equal(pricingRequests.length, 2, 'A definite price rejection automatically fetches a new quote');
+    assert.equal(priceSubmissions.length, 1, 'The fresh quote never submits an order');
+    assert.equal(await pricingPage.getByTestId('pending-order').count(), 0);
+
+    const confirmTotal = pricingPage.getByRole('button', { name: 'Confirm updated total', exact: true });
+    await confirmTotal.click();
+    const refresh = pricingPage.getByRole('button', { name: 'Refresh prices', exact: true });
+    await refresh.waitFor();
+    assert.equal(await confirmTotal.count(), 0);
+    assert.equal(await priceElement('checkout.span.055').count(), 0);
+    assert.deepEqual(await linePrices.allTextContents(), ['', '']);
+    assert.equal(priceSubmissions.length, 2);
+    await pricingPage.getByRole('alert').filter({ hasText: 'The latest prices couldn’t be loaded' }).waitFor();
+    await refresh.click();
+    await notice.getByText(/19,000 to 19,750/).waitFor();
+    assert.deepEqual(await linePrices.allTextContents(), ['6,500', '12,000']);
+    assert.equal(priceSubmissions.length, 2, 'A manual refresh only requests a quote');
+
+    await confirmTotal.click();
+    await pricingPage.waitForURL('**/order-confirmed');
+    assert.deepEqual(priceSubmissions.map(request => request.expectedTotal), [18000, 19000, 19750]);
+    assert.equal(new Set(priceSubmissions.map(request => request.clientRequestId)).size, 3);
+    assert.ok(priceSubmissions.every(request => request.generalNotes === 'Keep the delivery note'));
+    assert.ok(priceSubmissions.every(request => JSON.stringify(request.items) === JSON.stringify(pricingRequests[0].items)));
+  } finally {
+    await pricingContext.close();
+  }
+  console.log('PASS: checkout quotes current prices, recovers from two price changes, and only submits after explicit confirmation.');
+
   await page.goto(base+'/account?lang=en');
   const notificationSwitch=page.getByRole('switch',{name:/notifications/i});
   assert.equal(await notificationSwitch.getAttribute('aria-checked'),'true');

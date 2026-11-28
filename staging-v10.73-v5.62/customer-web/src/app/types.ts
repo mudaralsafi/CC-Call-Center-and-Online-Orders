@@ -204,6 +204,13 @@ export interface ViewModel {
   checkoutLabel: string; checkoutDisabled: boolean;
 
   /* checkout */
+  checkoutLineTotals: string[];
+  checkoutPricing: {
+    subtotal: string; total: string; deliveryFee: string | null; rounding: string | null;
+    promo: { code: string; discount: string } | null;
+  } | null;
+  checkoutPriceReview: { total: string; subtotal: string } | null;
+  placeOrderLabel: string;
   isLater: boolean;
   asapW: number; asapBc: string; asapBg: string; asapFg: string; pickAsap: Handler;
   cashOnly: boolean; cardOpacity: number; cardTag: string;

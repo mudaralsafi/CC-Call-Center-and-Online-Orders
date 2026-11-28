@@ -318,18 +318,24 @@ export function AppScreens(v: ViewModel) {
     <div data-cc-element="checkout.div.038" data-cc-section="checkout.lines" style={sx("display:flex;gap:10px;padding:10px 16px;border-top:1px solid var(--color-divider);font-size:12.5px")}>
     <span data-cc-element="checkout.span.039" style={sx("font:800 12.5px var(--font-heading);color:var(--color-accent-700)")}>{l.qty}×</span>
     <span data-cc-element="checkout.span.040" style={sx("flex:1;line-height:1.6")}>{l.n}<br /><span data-cc-element="checkout.span.041" style={sx("font-size:11px;color:var(--color-neutral-600)")}>{l.noteLine}</span></span>
-    <span data-cc-element="checkout.span.042" style={sx("font:800 12.5px var(--font-heading);white-space:nowrap")}>{l.total}</span>
+    <span data-cc-element="checkout.span.042" style={sx("font:800 12.5px var(--font-heading);white-space:nowrap")}>{v.checkoutLineTotals[$index]}</span>
     </div>
     </React.Fragment>))}
+    {v.checkoutPricing && <>
     <div data-cc-element="checkout.div.043" data-cc-section="checkout.totals" style={sx("padding:13px 16px;border-top:1px solid var(--cc-line);display:flex;flex-direction:column;gap:8px;font-size:12.5px")}>
-    <div data-cc-element="checkout.div.044" style={sx("display:flex;justify-content:space-between")}><span data-cc-element="checkout.span.045" style={sx("color:var(--color-neutral-700)")}>{T['checkout.subtotal']}</span><span data-cc-element="checkout.span.046" style={sx("font-weight:600")}>{v.cartSubtotal} {T['common.currency']}</span></div>
-    <div data-cc-element="checkout.div.047" style={sx("display:flex;justify-content:space-between")}><span data-cc-element="checkout.span.048" style={sx("color:var(--color-neutral-700)")}>{T['cart.deliveryFeeFor']} {v.areaName}</span><span data-cc-element="checkout.span.049" style={sx("font-weight:600")}>{v.areaFee} {T['common.currency']}</span></div>
-    {v.promoOn ? (<>
-    <div data-cc-element="checkout.div.050" style={sx("display:flex;justify-content:space-between")}><span data-cc-element="checkout.span.051" style={sx("color:var(--color-accent-700)")}>{T['cart.discount']} {v.promoCode}</span><span data-cc-element="checkout.span.052" style={sx("font-weight:600;color:var(--color-accent-700)")}>−{v.discount} {T['common.currency']}</span></div>
-    </>) : null}
+    <div data-cc-element="checkout.div.044" style={sx("display:flex;justify-content:space-between")}><span data-cc-element="checkout.span.045" style={sx("color:var(--color-neutral-700)")}>{T['checkout.subtotal']}</span><span data-cc-element="checkout.span.046" style={sx("font-weight:600")}>{v.checkoutPricing.subtotal} {T['common.currency']}</span></div>
+    {v.checkoutPricing.deliveryFee !== null && <div data-cc-element="checkout.div.047" style={sx("display:flex;justify-content:space-between")}><span data-cc-element="checkout.span.048" style={sx("color:var(--color-neutral-700)")}>{T['cart.deliveryFeeFor']} {v.areaName}</span><span data-cc-element="checkout.span.049" style={sx("font-weight:600")}>{v.checkoutPricing.deliveryFee} {T['common.currency']}</span></div>}
+    {v.checkoutPricing.promo && <div data-cc-element="checkout.div.050" style={sx("display:flex;justify-content:space-between")}><span data-cc-element="checkout.span.051" style={sx("color:var(--color-accent-700)")}>{T['cart.discount']} {v.checkoutPricing.promo.code}</span><span data-cc-element="checkout.span.052" style={sx("font-weight:600;color:var(--color-accent-700)")}>−{v.checkoutPricing.promo.discount} {T['common.currency']}</span></div>}
+    {v.checkoutPricing.rounding && <div className="cc-checkout-rounding"><span>{T['checkout.rounding']}</span><strong>{v.checkoutPricing.rounding} {T['common.currency']}</strong></div>}
     </div>
-    <div data-cc-element="checkout.div.053" data-cc-section="checkout.totals" style={sx("display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-top:2px solid var(--color-divider)")}><span data-cc-element="checkout.span.054" style={sx("font:800 15px var(--font-heading)")}>{T['checkout.total']}</span><span data-cc-element="checkout.span.055" style={sx("font:800 19px var(--font-heading)")}>{v.total} <span data-cc-element="checkout.span.056" style={sx("font-size:11px")}>{T['common.currency']}</span></span></div>
-    <div data-cc-element="checkout.div.057" className="cc-checkout-send"><button data-cc-element="checkout.button.058" disabled={v.busy} onClick={v.placeOrder} className="cc-handoff-primary">{v.busy ? T['checkout.sending'] : T['checkout.placeOrder']}<svg data-cc-element="checkout.svg.059" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button></div>
+    <div data-cc-element="checkout.div.053" data-cc-section="checkout.totals" style={sx("display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-top:2px solid var(--color-divider)")}><span data-cc-element="checkout.span.054" style={sx("font:800 15px var(--font-heading)")}>{T['checkout.total']}</span><span data-cc-element="checkout.span.055" style={sx("font:800 19px var(--font-heading)")}>{v.checkoutPricing.total} <span data-cc-element="checkout.span.056" style={sx("font-size:11px")}>{T['common.currency']}</span></span></div>
+    </>}
+    {v.checkoutPriceReview && <div data-cc-element="checkout.div.060" className="cc-checkout-price-review" role="status">
+      <strong>{T['checkout.priceChanged']}</strong>
+      <p>{v.checkoutPriceReview.total}</p>
+      {v.checkoutPriceReview.subtotal && <p>{v.checkoutPriceReview.subtotal}</p>}
+    </div>}
+    <div data-cc-element="checkout.div.057" className="cc-checkout-send"><button data-cc-element="checkout.button.058" disabled={v.busy} onClick={v.placeOrder} className="cc-handoff-primary">{v.placeOrderLabel}<svg data-cc-element="checkout.svg.059" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button></div>
     </div>
     </>) : null}
     

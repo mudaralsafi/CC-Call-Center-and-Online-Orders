@@ -2404,6 +2404,15 @@ export const elementRegistry: Array<{key:string;page:string;tag:string;translati
     "kind": "icon"
   },
   {
+    "key": "checkout.div.060",
+    "page": "Checkout",
+    "tag": "div",
+    "translation": "",
+    "hint": "Shows the previous and updated checkout amounts after a price change.",
+    "textEditable": false,
+    "kind": "layout"
+  },
+  {
     "key": "confirmation.div.001",
     "page": "Confirmation",
     "tag": "div",

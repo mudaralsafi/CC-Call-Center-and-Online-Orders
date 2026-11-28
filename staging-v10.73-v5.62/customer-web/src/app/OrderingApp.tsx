@@ -84,6 +84,30 @@ interface HistoryOrder extends OrderTracking {
   when: Text; total: number; lines: HistoryLine[]; address?: OrderDeliveryAddress; historyPosition?: CustomerHistoryCursor;
 }
 type HistoryPage = { orders: HistoryOrder[]; nextCursor: CustomerHistoryCursor | null; updates: HistoryOrder[] };
+type CheckoutAmounts = { subtotal: number; finalTotal: number };
+
+function checkoutAmounts(subtotal: unknown, finalTotal: unknown): CheckoutAmounts | null {
+  return typeof subtotal === 'number' && Number.isFinite(subtotal) && subtotal >= 0 &&
+    typeof finalTotal === 'number' && Number.isFinite(finalTotal) && finalTotal >= 0
+    ? { subtotal, finalTotal } : null;
+}
+
+function quotedLineTotals(quote: TrustedQuote, items: { sku: string; qty: number }[]): string[] {
+  // The server quotes one row per requested line in cart order, even for the same SKU.
+  if (!Array.isArray(quote.items) || quote.items.length !== items.length) return [];
+  let subtotal = 0;
+  const totals: string[] = [];
+  for (const [index, { sku, qty }] of items.entries()) {
+    const row = quote.items[index];
+    if (row?.sku !== sku || row.qty !== qty ||
+        typeof row.unitPrice !== 'number' || !Number.isFinite(row.unitPrice) || row.unitPrice < 0) return [];
+    const total = row.unitPrice * qty;
+    subtotal += total;
+    totals.push(money(total));
+  }
+  return Math.abs(subtotal - quote.subtotal) < 0.01 ? totals : [];
+}
+
 const emptyHistory = {
   history: [] as HistoryOrder[], historyNextCursor: null, historyPaged: false,
   historyLoadingMore: false, historyPageError: false,
@@ -130,6 +154,7 @@ interface State {
   editingAddressId: string | null;
   addressAreaIdx: number | null;
   quote: TrustedQuote | null;
+  priceReview: CheckoutAmounts | null;
   desiredAfterAuth: Screen | null;
   pendingOrder: PendingOrder | null;
   lastOrder: HistoryOrder | null;
@@ -197,6 +222,7 @@ export class OrderingApp extends React.Component<Props, State> {
     editingAddressId: null,
     addressAreaIdx: null,
     quote: null,
+    priceReview: null,
     desiredAfterAuth: null,
     pendingOrder: null,
     lastOrder: null,
@@ -407,13 +433,14 @@ export class OrderingApp extends React.Component<Props, State> {
     this.scheduleTrackingClock();
   }
   private onStorage = (event: StorageEvent) => {
-    if ((this.state.screen === 'confirm' || this.state.screen === 'orders' || this.itemEdit || this.state.reorderReview.length > 0) &&
+    if ((this.state.screen === 'checkout' || this.state.screen === 'confirm' || this.state.screen === 'orders' ||
+        this.itemEdit || this.state.reorderReview.length > 0) &&
         (readCustomerSession()?.user?.id ?? 'guest') !== this.scope) {
       window.location.reload();
       return;
     }
     if (event.key === draftKey(this.scope) && !this.submitting) {
-      this.setState({ ...readDraft(this.scope), quote: null });
+      this.setState({ ...readDraft(this.scope), quote: null, priceReview: null });
       void this.restorePending();
     }
   };
@@ -471,6 +498,7 @@ export class OrderingApp extends React.Component<Props, State> {
     }
     this.setState(state => ({
       screen, itemKey: itemKey ?? state.itemKey, addressPickerOpen: false,
+      priceReview: screen === 'checkout' ? state.priceReview : null,
       viewedOrderNo: orderNo ?? null, orderUnavailable: false, trackingInterrupted: false,
       lastOrder: screen === 'confirm'
         ? (routeState?.scope === userId && (!orderNo || routeState?.order?.no === orderNo) ? routeState?.order ?? null : null)
@@ -491,7 +519,8 @@ export class OrderingApp extends React.Component<Props, State> {
   }
 
   private go(screen: Screen) {
-    this.setState({ screen, viewedOrderNo: null, orderUnavailable: false });
+    this.setState(state => ({ screen, viewedOrderNo: null, orderUnavailable: false,
+      priceReview: screen === 'checkout' ? state.priceReview : null }));
     this.push(screen);
     window.scrollTo(0, 0);
   }
@@ -538,9 +567,7 @@ export class OrderingApp extends React.Component<Props, State> {
       error = this.t['checkout.unavailable'];
     }
     if (cause instanceof CustomerRequestError && /^Checkout total changed\./.test(error)) {
-      error = this.props.locale === 'ar'
-        ? 'تغيّر إجمالي الطلب. راجع المبلغ الجديد قبل الإرسال.'
-        : 'The order total changed. Review the new total before sending.';
+      error = this.t['checkout.priceChanged'];
     }
     this.setState({ error: this.cartValidationError(cause) || error, busy: false });
   };
@@ -1143,7 +1170,7 @@ export class OrderingApp extends React.Component<Props, State> {
     if (areaIdx < 0) return;
     localStorage.setItem('cc.customer.address.v1', address.id);
     this.setState((state) => ({
-      selectedAddressId: address.id, areaIdx, quote: null, addressPickerOpen: false,
+      selectedAddressId: address.id, areaIdx, quote: null, priceReview: null, addressPickerOpen: false,
       addr: { ...state.addr, street: address.street, landmark: address.details, label: address.label },
     }), () => {
       if (this.state.screen === 'checkout') void this.reviewCheckout();
@@ -1175,7 +1202,8 @@ export class OrderingApp extends React.Component<Props, State> {
 
   private reviewCheckout = async () => {
     if (this.state.pendingOrder) { await this.placeOrder(); return; }
-    if (!this.state.cart.length || this.state.busy || this.state.accountLoading || this.belowMin) return;
+    if (!this.state.cart.length || this.state.busy || this.state.accountLoading ||
+        (this.belowMin && this.state.screen !== 'checkout')) return;
     if (!this.state.signedIn) {
       this.setState({ desiredAfterAuth: 'checkout', screen: 'signin', authError: '' });
       this.push('signin');
@@ -1186,23 +1214,41 @@ export class OrderingApp extends React.Component<Props, State> {
       return;
     }
     if (!this.state.selectedAddressId) { this.openAddressPicker(); return; }
+    await this.requestCheckoutQuote();
+  };
+
+  private async requestCheckoutQuote() {
+    const scope = this.scope;
+    const { cart, selectedAddressId, screen, promo } = this.state;
+    const address = this.currentAddress();
+    if (!cart.length || !selectedAddressId) return;
+    const currentContext = () => readCustomerSession()?.user?.id === scope && this.scope === scope &&
+      this.state.screen === screen && this.state.cart === cart && this.state.promo === promo &&
+      this.state.selectedAddressId === selectedAddressId && this.currentAddress() === address;
     this.setState({ busy: true, error: '' });
     try {
       const body = await customerRequest<{ quote: TrustedQuote }>('quote', {
         serviceType: 'delivery',
-        addressId: this.state.selectedAddressId,
+        addressId: selectedAddressId,
         items: this.orderItemsPayload(),
-        promoCode: this.state.promo.trim(),
+        promoCode: promo.trim(),
         deliveryWhen: 'now',
       });
-      this.setState({ quote: body.quote, promoOn: Boolean(body.quote.promoCode), screen: 'checkout', busy: false });
+      if (!currentContext()) return;
+      if (!checkoutAmounts(body.quote?.subtotal, body.quote?.finalTotal)) throw new Error(this.t['checkout.priceRefreshFailed']);
+      this.setState({ quote: body.quote, promoOn: Boolean(body.quote.promoCode), screen: 'checkout' });
       this.push('checkout');
-      window.scrollTo(0, 0);
+      if (screen !== 'checkout') window.scrollTo(0, 0);
     } catch (cause) {
-      if (this.state.screen === 'checkout' && this.cartValidationError(cause)) this.go('cart');
-      this.fail(cause);
+      if (currentContext()) {
+        if (screen === 'checkout' && this.cartValidationError(cause)) this.go('cart');
+        this.fail(this.state.priceReview && (!(cause instanceof CustomerRequestError) || cause.status >= 500)
+          ? new Error(this.t['checkout.priceRefreshFailed']) : cause);
+      }
+    } finally {
+      if (this.scope === scope) this.setState({ busy: false });
     }
-  };
+  }
 
   private placeOrder = async () => {
     if (this.state.busy || this.submitting) return;
@@ -1212,6 +1258,7 @@ export class OrderingApp extends React.Component<Props, State> {
     this.submitting = true;
     this.setState({ busy: true, error: '' });
     const scope = this.scope;
+    const submitScreen = this.state.screen;
     let pending: PendingOrder | undefined;
     try {
       // Check the immutable envelope before quoting: the server may have already
@@ -1255,7 +1302,7 @@ export class OrderingApp extends React.Component<Props, State> {
       this.setState(s => ({
         lastOrder: order, history: [order].concat(s.history.filter(o => o.no !== order.no)),
         viewedOrderNo: null, orderUnavailable: false,
-        ...emptyDraft(), quote: null, promoOn: false, screen: 'confirm', busy: false, pendingOrder: null,
+        ...emptyDraft(), quote: null, priceReview: null, promoOn: false, screen: 'confirm', busy: false, pendingOrder: null,
       }));
       sessionStorage.removeItem('cc.customer.pending-order.v1');
       this.push('confirm');
@@ -1268,8 +1315,15 @@ export class OrderingApp extends React.Component<Props, State> {
       // failures, 5xx and idempotency conflicts retain the original envelope.
       if (pending && cause instanceof CustomerRequestError && cause.status === 422) {
         await window.CustomerSubmission.reject(scope, pending.payload.clientRequestId);
-        this.setState({ pendingOrder: null, quote: null });
-        if (scope === this.scope && this.cartValidationError(cause)) this.go('cart');
+        if (scope !== this.scope || readCustomerSession()?.user?.id !== scope) return;
+        const priceReview = this.state.screen === submitScreen && /^Checkout total changed\./.test(cause.message)
+          ? checkoutAmounts(pending.payload.expectedSubtotal, pending.payload.expectedTotal) : null;
+        this.setState({ pendingOrder: null, quote: null, promoOn: false, priceReview });
+        if (priceReview && this.state.selectedAddressId && this.state.cart.length) {
+          await this.requestCheckoutQuote();
+          return;
+        }
+        if (this.cartValidationError(cause)) this.go('cart');
       }
       this.fail(cause);
     } finally {
@@ -1306,7 +1360,7 @@ export class OrderingApp extends React.Component<Props, State> {
       localStorage.setItem('cc.customer.address.v1', body.address.id);
       const target = this.addressReturn;
       this.setState({
-        addresses: body.addresses || [], selectedAddressId: body.address.id, areaIdx, quote: null, busy: false,
+        addresses: body.addresses || [], selectedAddressId: body.address.id, areaIdx, quote: null, priceReview: null, busy: false,
         screen: target, editingAddressId: null, addressAreaIdx: null,
       }, () => { if (target === 'checkout') void this.reviewCheckout(); });
       this.push(target);
@@ -1342,7 +1396,7 @@ export class OrderingApp extends React.Component<Props, State> {
       this.historyPageRequest = null;
       this.reorderRequest = null;
       this.historyRefreshOffset = 0;
-      this.setState({ ...adopted, ...emptyHistory, quote: null, pendingOrder: null, lastOrder: null });
+      this.setState({ ...adopted, ...emptyHistory, quote: null, priceReview: null, pendingOrder: null, lastOrder: null });
       localStorage.removeItem(draftKey('guest'));
       await this.restorePending();
       const profile = await this.loadAccount();
@@ -1372,7 +1426,7 @@ export class OrderingApp extends React.Component<Props, State> {
     this.historyPageRequest = null;
     this.reorderRequest = null;
     this.historyRefreshOffset = 0;
-    this.setState({ ...emptyDraft(), ...emptyHistory, quote: null, pendingOrder: null, signedIn: false, accountLoading: false, profile: null, addresses: [], selectedAddressId: null, lastOrder: null, viewedOrderNo: null, orderUnavailable: false, screen: 'signin' });
+    this.setState({ ...emptyDraft(), ...emptyHistory, quote: null, priceReview: null, pendingOrder: null, signedIn: false, accountLoading: false, profile: null, addresses: [], selectedAddressId: null, lastOrder: null, viewedOrderNo: null, orderUnavailable: false, screen: 'signin' });
     this.push('signin');
   };
 
@@ -1443,6 +1497,11 @@ export class OrderingApp extends React.Component<Props, State> {
 
     const item = this.itemByKey(s.itemKey);
     const editingCart = this.itemEdit?.kind === 'cart';
+    const checkoutAmountsToShow = s.quote ?? checkoutAmounts(
+      s.pendingOrder?.payload.expectedSubtotal, s.pendingOrder?.payload.expectedTotal,
+    );
+    const checkoutLineTotals = s.screen === 'checkout' && s.quote ? quotedLineTotals(s.quote, this.orderItemsPayload()) : [];
+    const rounding = s.quote ? s.quote.finalTotal - Math.max(0, s.quote.subtotal + s.quote.deliveryFee - s.quote.discount) : 0;
     const itemProduct = item ? productByItem.get(item.key) : undefined;
     const miss = item ? this.missing(item, s.sel) : 0;
 
@@ -1748,7 +1807,9 @@ export class OrderingApp extends React.Component<Props, State> {
       promo: s.promo, promoOn: s.promoOn, discount: money(this.discount),
       promoTitle: t['copy.promoTitle'], promoPlaceholder: t['copy.promoPlaceholder'],
       promoCode: this.cfg.payment.promo.code, promoPercent: this.cfg.payment.promo.percent,
-      onPromo: (e: React.ChangeEvent<HTMLInputElement>) => { if (this.canEditCart()) this.setState({ promo: e.target.value }); },
+      onPromo: (e: React.ChangeEvent<HTMLInputElement>) => {
+        if (this.canEditCart()) this.setState({ promo: e.target.value, promoOn: false, quote: null });
+      },
       applyPromo: () => this.setState({ promoOn: false, quote: null }),
 
       total: money(this.total),
@@ -1761,6 +1822,25 @@ export class OrderingApp extends React.Component<Props, State> {
       checkoutDisabled: this.belowMin || s.busy || s.accountLoading,
 
       /* checkout */
+      checkoutLineTotals,
+      checkoutPricing: checkoutAmountsToShow && {
+        subtotal: money(checkoutAmountsToShow.subtotal), total: money(checkoutAmountsToShow.finalTotal),
+        deliveryFee: s.quote ? money(s.quote.deliveryFee) : null,
+        promo: s.quote?.promoCode ? { code: s.quote.promoCode, discount: money(s.quote.discount) } : null,
+        rounding: Math.abs(rounding) >= 0.5 ? (rounding < 0 ? '−' : '+') + money(Math.abs(rounding)) : null,
+      },
+      checkoutPriceReview: s.priceReview && {
+        total: s.quote ? fill(t['checkout.totalCompared'], {
+          before: money(s.priceReview.finalTotal), after: money(s.quote.finalTotal), currency: t['common.currency'],
+        }) : fill(t['checkout.previousTotal'], { amount: money(s.priceReview.finalTotal), currency: t['common.currency'] }),
+        subtotal: s.quote && s.priceReview.subtotal !== s.quote.subtotal ? fill(t['checkout.subtotalCompared'], {
+          before: money(s.priceReview.subtotal), after: money(s.quote.subtotal), currency: t['common.currency'],
+        }) : '',
+      },
+      placeOrderLabel: s.busy
+        ? t[s.quote || s.pendingOrder ? 'checkout.sending' : 'checkout.refreshingPrices']
+        : t[s.pendingOrder ? 'checkout.placeOrder' : !s.quote ? 'checkout.refreshPrices'
+          : s.priceReview ? 'checkout.confirmUpdatedTotal' : 'checkout.placeOrder'],
       isLater: s.timeMode === 'later',
       asapW: s.timeMode === 'asap' ? 800 : 600,
       asapBc: s.timeMode === 'asap' ? red : div,
