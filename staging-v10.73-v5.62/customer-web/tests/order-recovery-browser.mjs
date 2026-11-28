@@ -75,7 +75,10 @@ const mockCustomer=async route=>{
     if(!orders.has(payload.clientRequestId))orders.set(payload.clientRequestId,{
       orderNo:12345,status:'waiting',finalTotal:6000,eta:55,
       address:{area:'Original delivery area',street:'Original delivery street',phone:'07701234567'},
-      items:payload.items.map(item=>({...item,modifiers:item.optionIds.map(optionId=>({optionId}))})),
+      items:payload.items.map(item=>({...item,modifiers:[...new Set(item.optionIds)].map(optionId=>({
+        optionId,name:{salad:'سلطة لهانة',hummus:'حمص'}[optionId],
+        quantity:item.optionIds.filter(chosen=>chosen===optionId).length,
+      }))})),
     });
     if(loseResponse){loseResponse=false;return route.abort();}
     data={order:orders.get(payload.clientRequestId)};
@@ -124,9 +127,14 @@ try {
   await el('checkout.button.058').click();
   await page.getByTestId('pending-order').getByRole('button').waitFor({state:'visible'});
   await page.waitForFunction(()=>!document.querySelector('[data-testid="pending-order"] button').disabled);
+  trackingOffline=true;
   await page.reload();await page.getByTestId('pending-order').getByRole('button').click();
   await page.waitForURL('**/order-confirmed');
   assert.match(await el('confirmation.div.008').innerText(),/\b55\b/);
+  const originalLine=el('confirmation.div.018').filter({hasText:'QA meal'});
+  await originalLine.getByRole('listitem').filter({hasText:'3 × سلطة لهانة'}).waitFor();
+  await originalLine.getByRole('listitem').filter({hasText:'1 × حمص'}).waitFor();
+  await originalLine.getByText('Note: No salt',{exact:true}).waitFor();
   await el('confirmation.div.014').getByText('Original delivery area',{exact:false}).waitFor();
   const originalProfileStreet=addresses[0].street;
   addresses[0].street='Updated profile street';
@@ -134,9 +142,12 @@ try {
   await page.reload();
   await (await updatedProfile).finished();
   assert.match(await el('confirmation.div.008').innerText(),/\b55\b/);
+  await originalLine.getByRole('listitem').filter({hasText:'3 × سلطة لهانة'}).waitFor();
+  await originalLine.getByText('Note: No salt',{exact:true}).waitFor();
   assert.match(await el('confirmation.div.014').innerText(),/Original delivery street/);
   assert.doesNotMatch(await el('confirmation.div.014').innerText(),/Updated profile street/);
   addresses[0].street=originalProfileStreet;
+  trackingOffline=false;
   await page.evaluate(() => history.replaceState({ ...history.state, scope: 'another-customer' }, ''));
   await page.reload();
   assert.equal(await el('confirmation.div.008').count(),0);
@@ -185,14 +196,23 @@ try {
   assert.equal(orders.size,1,'A branch reassignment updates the original confirmation');
   tracked.status='accepted';
   const originalItems=tracked.items;
-  tracked.items=[{sku:'QA-revised',name:'Branch replacement',qty:2}];
+  tracked.items=[{
+    sku:'QA-revised',name:'Branch replacement',qty:2,note:'بدون ملح',
+    modifiers:[{optionId:'hummus',name:'حمص',quantity:2},{name:'بدون بصل',quantity:1}],
+  },{name:'Side dish',qty:1,note:'Serve separately'}];
   await page.clock.fastForward(16_000);
   await currentStatus.filter({hasText:'Preparing your order'}).waitFor({state:'attached'});
-  await el('confirmation.div.018').filter({hasText:'2× Branch replacement'}).waitFor();
+  const replacement=el('confirmation.div.018').filter({hasText:'2× Branch replacement'});
+  await replacement.getByRole('listitem').filter({hasText:'2 × حمص'}).waitFor();
+  await replacement.getByText('Note: بدون ملح',{exact:true}).waitFor();
+  await el('confirmation.div.018').filter({hasText:'Side dish'}).getByText('Note: Serve separately',{exact:true}).waitFor();
+  assert.equal(await replacement.getByText('Serve separately',{exact:false}).count(),0);
+  assert.equal(await replacement.getByText('سلطة لهانة',{exact:false}).count(),0);
   assert.equal(await el('confirmation.div.018').filter({hasText:'QA meal'}).count(),0);
   trackingOffline=true;
   await page.reload();
-  await el('confirmation.div.018').filter({hasText:'2× Branch replacement'}).waitFor();
+  await replacement.getByRole('listitem').filter({hasText:'2 × حمص'}).waitFor();
+  await replacement.getByText('Note: بدون ملح',{exact:true}).waitFor();
   assert.match(await el('confirmation.div.014').innerText(),/Original delivery street/);
   tracked.items=originalItems;
   await page.clock.fastForward(16_000);
@@ -289,7 +309,14 @@ try {
   orders.set('archived-for-order-links',{
     orderNo:'CC-987',status:'delivered',finalTotal:8500,
     address:{street:'Archived delivery street',area:'QA'},
-    items:[{name:'Archived meal',quantity:2}],
+    items:[{
+      name_snapshot:'Archived meal',quantity:2,item_note:'Archive note',
+      modifiers_snapshot:[
+        {option_id:'retired-salad',name:'سلطة لهانة',qty:1},
+        {option_id:'retired-salad',name:'سلطة لهانة',qty:2},
+        {option_id:'retired-hummus',name:'حمص'},
+      ],
+    }],
   });
   const trackLinkedOrder=async route=>{
     const request=route.request();
@@ -317,6 +344,9 @@ try {
   await newTab.goto(base+await completedLink.getAttribute('href'));
   await newTab.getByText('2× Archived meal',{exact:true}).waitFor();
   await newTab.getByText('Archived delivery street',{exact:false}).waitFor();
+  await newTab.getByRole('listitem').filter({hasText:'3 × سلطة لهانة'}).waitFor();
+  await newTab.getByRole('listitem').filter({hasText:'1 × حمص'}).waitFor();
+  await newTab.getByText(/(?:Note|ملاحظة): Archive note/).waitFor();
   assert.equal(await newTab.locator('[data-cc-element="confirmation.div.008"]').count(),0);
   await newTab.close();
 
@@ -357,6 +387,7 @@ try {
   }
   orders.delete('archived-for-order-links');
   console.log('PASS: Order History opens the right active or completed order after refresh, in a new tab and after sign-in, while other accounts are blocked.');
+  console.log('PASS: saved portions and per-item notes appear after checkout, approval, offline refresh and reopening a historical order.');
 
   // IndexedDB transaction prevents simultaneous tabs choosing different submissions.
   const second=await context.newPage();await second.goto(base);

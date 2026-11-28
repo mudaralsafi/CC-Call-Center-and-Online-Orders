@@ -92,6 +92,7 @@ export interface CustomerOrder {
   deliveredAt?: string | null;
   cancelledAt?: string | null;
   items?: JsonObject[];
+  confirmedItems?: JsonObject[];
 }
 
 const SESSION_KEY = 'cc.customer.session.v1';

@@ -1,5 +1,6 @@
 import type { ChangeEvent } from 'react';
 import type { Dictionary } from '../i18n';
+import type { ConfirmedOrderLine } from './orderDetails';
 
 export type Locale = 'ar' | 'en';
 export type Dir = 'rtl' | 'ltr';
@@ -206,7 +207,7 @@ export interface ViewModel {
 
   /* confirmation */
   orderLoaded: boolean; orderUnavailable: boolean; retryTracking: Handler;
-  orderNo: string; orderTotal: string; orderEta: number | null; orderLines: string[]; orderStage: number;
+  orderNo: string; orderTotal: string; orderEta: number | null; orderLines: ConfirmedOrderLine[]; orderStage: number;
   orderDelayed: boolean; orderOverdue: boolean;
   orderAddress: { street: string; area: string; phone: string } | null;
 

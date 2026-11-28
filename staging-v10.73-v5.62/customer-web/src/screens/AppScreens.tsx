@@ -1,6 +1,6 @@
 import React from 'react';
 import { sx } from '../lib/sx';
-import { formatIraqiPhone } from '../lib/format';
+import { fill, formatIraqiPhone } from '../lib/format';
 import { orderProgress } from '../app/orderStatus';
 import { ImageArea } from '../components/ImageArea';
 import { Storefront } from './Storefront';
@@ -346,7 +346,13 @@ export function AppScreens(v: ViewModel) {
     </div>
     <div data-cc-element="confirmation.div.016" style={sx("padding:15px 16px 6px")}><h6 data-cc-element="confirmation.h6.017" style={sx("margin:0;font-size:11px;color:var(--color-neutral-600)")}>{T['confirm.itemsLabel']}</h6></div>
     {(v.orderLines || []).map((ol, $index) => (<React.Fragment key={$index}>
-    <div data-cc-element="confirmation.div.018" style={sx("padding:10px 16px;border-top:1px solid var(--color-divider);font-size:12.5px")}>{ol}</div>
+    <div data-cc-element="confirmation.div.018" style={sx("padding:10px 16px;border-top:1px solid var(--color-divider);font-size:12.5px")}>
+      <strong>{ol.title}</strong>
+      {ol.modifiers.length > 0 && <ul className="cc-confirmation-modifiers">
+        {ol.modifiers.map((option, index) => <li key={index}><bdi dir="ltr">{option.quantity} ×</bdi> <bdi>{option.name}</bdi></li>)}
+      </ul>}
+      {ol.note && <p className="cc-confirmation-item-note">{fill(T['line.note'], { text: ol.note })}</p>}
+    </div>
     </React.Fragment>))}
     <div data-cc-element="confirmation.div.019" style={sx("padding:18px 16px 22px;display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--cc-line)")}>
     {v.orderNeedsSupport && <button type="button" onClick={() => v.goOrderComplaint(v.orderNo)} className="cc-link-pill">{T['tracking.support']}</button>}

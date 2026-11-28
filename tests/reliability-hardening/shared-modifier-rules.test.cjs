@@ -103,7 +103,7 @@ test('both channels reject over-limit portions and honor the shared branch avail
   assert.deepEqual(result, { charged_without_branch: 3 });
 });
 
-test('Call Center and Online Ordering both persist exact modifier portions on branch receipt jobs', async () => {
+test('saved modifier portions and item notes agree with receipts after an approved online edit', async () => {
   const auth = randomUUID(), customer = randomUUID(), address = randomUUID();
   const actor = await q("select to_jsonb(id) from cc_users where username='audit-admin';");
   assert.ok(actor, 'Synthetic administrator must be seeded');
@@ -127,19 +127,43 @@ test('Call Center and Online Ordering both persist exact modifier portions on br
     create temp table online_order as select ${online}->'order' as saved;
     ${accept('phone_order')}
     ${accept('online_order')}
+    create temp table online_accepted as
+      select public.cc_order_projection_one_v1(saved->>'id') saved from online_order;
+    create temp table online_revision as select public.cc_submit_order_change_v1(
+      p_order_id=>saved->>'id', p_idempotency_key=>${lit(randomUUID())},
+      p_expected_status=>'accepted', p_expected_content_version=>(saved->>'contentVersion')::integer,
+      p_change_mode=>'revision',
+      p_snapshot=>jsonb_set(jsonb_set(jsonb_set(saved,
+        '{items,0,modifiers,0,quantity}', '2'), '{items,0,modifiers,1,quantity}', '2'),
+        '{items,0,note}', to_jsonb('بدون ملح'::text)),
+      p_revision=>'{"summary":"Synthetic item edit"}', p_actor=>'Synthetic',
+      p_actor_user_id=>${lit(actor)}, p_actor_role=>'Call Center Agent'
+    ) as result from online_accepted;
+    create temp table awaiting_approval as select snapshot#>'{items,0}' item
+      from cc_orders join online_order on order_id=saved->>'id';
+    select public.cc_ack_order_change_v1(
+      saved->>'id','revision',result->>'changeId','Synthetic',${lit(actor)},'Branch Manager',saved->>'branch'
+    ) from online_accepted,online_revision;
     delete from cc_modifier_options_shared where id=${lit(salad)};
     ${expectRejection(`private.cc_quote_customer_channel_items('customer_web',${branch},
       ${lit([{ sku, qty: 1, optionIds: [saladAlias] }])})`, 'no longer available for this item')}
     delete from cc_modifier_groups_shared where id=${lit(group)};
     select jsonb_build_object(
       'deleted_group_visible',exists(select 1 from cc_effective_channel_modifier_groups where id=${lit(groupAlias)}),
-      'phone',(select receipt_snapshot#>'{items,0,modifiers}' from cc_print_jobs,phone_order where order_id=saved->>'id'),
-      'online',(select receipt_snapshot#>'{items,0,modifiers}' from cc_print_jobs,online_order where order_id=saved->>'id'));
+      'phone',(select receipt_snapshot#>'{items,0,modifiers}' from cc_print_jobs,phone_order where order_id=saved->>'id' and kind='initial'),
+      'online',(select receipt_snapshot#>'{items,0,modifiers}' from cc_print_jobs,online_order where order_id=saved->>'id' and kind='initial'),
+      'pending',(select item->'modifiers' from awaiting_approval),
+      'saved_after_approval',(select snapshot#>'{items,0}' from cc_orders,online_order where order_id=saved->>'id'),
+      'revision_receipt',(select receipt_snapshot#>'{items,0}' from cc_print_jobs,online_order where order_id=saved->>'id' and kind='revision'));
   `);
   const portions = modifiers => modifiers.map(({ optionId, ...modifier }) => modifier);
   assert.equal(result.deleted_group_visible, false);
   assert.deepEqual(portions(result.phone), repeated);
   assert.deepEqual(portions(result.online), repeated);
+  assert.deepEqual(portions(result.pending), repeated);
+  assert.deepEqual(portions(result.saved_after_approval.modifiers), repeated.map(modifier => ({ ...modifier, quantity: 2 })));
+  assert.equal(result.saved_after_approval.note, 'بدون ملح');
+  assert.deepEqual(result.revision_receipt, result.saved_after_approval);
 });
 
 test('online delivery uses the first eligible branch that can fulfill the whole cart', async () => {

@@ -233,7 +233,7 @@ test('customer tracking and history hide delayed estimates and share the revised
   await checkReports(false, 40, '2026-11-27T14:00:00.000Z');
 });
 
-test('customer confirmation returns the saved address on creation and replay', async () => {
+test('customer confirmation returns the saved address and item details on creation and replay', async () => {
   const calls = [];
   const h = edge('city-center-customer-api', async (raw, init) => {
     assert.equal(new URL(raw).pathname, '/rest/v1/rpc/cc_create_customer_channel_order_with_quote_v1');
@@ -243,6 +243,9 @@ test('customer confirmation returns the saved address on creation and replay', a
       order: {
         orderNo: 90001, status: 'waiting', phone: '07701234567',
         address: { street: 'Original street', area: 'Original area', latitude: 33.3, internalNote: 'Staff only' },
+        items: [{ sku: 'CC-2030', name: 'مقبلات وسط', qty: 1, note: 'بدون ملح', internalNote: 'Staff only',
+          modifiers: [{ optionId: 'salad', name: 'سلطة لهانة', quantity: 3, price: 250 },
+            { optionId: 'hummus', name: 'حمص', quantity: 1 }] }],
       },
     });
   });
@@ -255,7 +258,37 @@ test('customer confirmation returns the saved address on creation and replay', a
   assert.equal(replay.created, false);
   assert.deepEqual(original.order.address, { street: 'Original street', area: 'Original area', phone: '07701234567' });
   assert.deepEqual(replay.order.address, original.order.address);
+  assert.deepEqual(original.order.items, [{ sku: 'CC-2030', name: 'مقبلات وسط', qty: 1, note: 'بدون ملح',
+    modifiers: [{ optionId: 'salad', name: 'سلطة لهانة', quantity: 3 },
+      { optionId: 'hummus', name: 'حمص', quantity: 1 }] }]);
+  assert.deepEqual(replay.order.items, original.order.items);
   assert.ok(calls.every(call => call.p_auth_user_id === 'customer-auth-id' && call.p_client_request_id === 'same-request'));
+});
+
+test('historical confirmation prefers the latest committed item details when a current snapshot exists', async () => {
+  let snapshot = { items: [{ name: 'Updated platter', qty: 2, note: 'Fresh note',
+    modifiers: [{ name: 'سلطة لهانة', quantity: 3 }] }] };
+  const historicalItems = [{ name_snapshot: 'Imported platter', quantity: 1,
+    item_note: 'Original note', modifiers_snapshot: [{ optionId: 'legacy', name: 'حمص', quantity: 1 }] }];
+  const h = edge('city-center-customer-api', async raw => {
+    const url = new URL(raw), table = url.pathname.split('/').at(-1);
+    if (table === 'cc_orders' && url.searchParams.has('customer_id')) return Response.json([]);
+    if (table === 'cc_orders_core') {
+      assert.equal(url.searchParams.get('customer_id'), 'eq.owner');
+      return Response.json([{ id: 51, order_no: 90001, status: 'accepted' }]);
+    }
+    assert.equal(url.searchParams.get('order_id'), 'eq.51');
+    if (table === 'cc_orders') return Response.json([{ snapshot }]);
+    return Response.json(table === 'cc_order_items_core' ? historicalItems : []);
+  });
+  const readOrder = async () => JSON.parse(JSON.stringify(await vm.runInContext("trackedOrder('owner', '90001')", h)));
+  const current = await readOrder();
+  assert.deepEqual(current.confirmedItems, snapshot.items);
+  assert.deepEqual(current.items, historicalItems);
+  snapshot = {};
+  const imported = await readOrder();
+  assert.equal(imported.confirmedItems, undefined);
+  assert.deepEqual(imported.items, historicalItems);
 });
 
 test('customer tracking returns details only for the owning account and uses the same 404 for missing orders', async () => {

@@ -309,6 +309,7 @@ async function createOrder(customer: any, body: any, uid: string) {
       serviceType,
       branch: order.branch || "",
       address: orderAddress(order.address, order.phone),
+      items: confirmationItems(order.items),
       ...deliveryTracking(order.status || "waiting", order, order.stateUpdatedAt ?? order.createdAt),
       finalTotal: num(order.finalTotal),
       createdAt: order.createdAt || new Date().toISOString(),
@@ -326,6 +327,26 @@ function orderAddress(address: any, phone: unknown) {
     street: cleanText(address?.street),
     phone: cleanText(phone, 40),
   };
+}
+
+function confirmationItems(items: unknown) {
+  if (!Array.isArray(items)) return undefined;
+  return items.filter(item => item && typeof item === "object").map(item => {
+    const modifiers = item.modifiers ?? item.modifiers_snapshot;
+    return {
+      sku: item.sku ?? item.itemSku,
+      name: item.name ?? item.name_snapshot,
+      qty: item.qty ?? item.quantity,
+      note: item.note ?? item.itemNote ?? item.item_note,
+      modifiers: Array.isArray(modifiers) ? modifiers
+        .filter(option => option && (typeof option === "object" || typeof option === "string"))
+        .map(option => typeof option === "string" ? option : {
+          optionId: option.optionId ?? option.option_id,
+          name: option.name ?? option.name_snapshot,
+          quantity: option.quantity ?? option.qty,
+        }) : [],
+    };
+  });
 }
 
 function expectedDeliveryAt(snapshot: Record<string, unknown>, eta: number | null, fallbackCreatedAt: unknown) {
@@ -491,6 +512,8 @@ async function trackedOrder(customerId: string, orderNoRaw: unknown) {
       ...orderAddress(snapshot.address || o.address_snapshot, snapshot.phone || o.legacy_payload?.phone),
     },
     items,
+    // The current snapshot can contain approved edits to the imported item rows.
+    confirmedItems: confirmationItems(snapshot.items),
     events,
   };
 }

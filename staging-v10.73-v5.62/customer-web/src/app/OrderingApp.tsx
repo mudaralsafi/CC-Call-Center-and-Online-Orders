@@ -6,6 +6,7 @@ import { money, fill, formatIraqiPhone } from '../lib/format';
 import { pathFor, parsePath, returnOrderNumber, validOrderNumber } from './router';
 import { categoryIllustration } from './categoryIllustration';
 import { groupCatalogProducts, type CatalogProduct } from './catalogProducts';
+import { snapshotOrderLines, type ConfirmedOrderLine } from './orderDetails';
 import { activeOrder, deliveryEstimate, orderProgress, orderStatus } from './orderStatus';
 import type { Screen } from './types.routes';
 import type {
@@ -76,7 +77,12 @@ interface OrderTracking {
   no: string; status?: string; eta?: number | null; expectedAt?: string | null;
   deliveryDelayed?: boolean; stateUpdatedAt?: string | null;
 }
-interface HistoryOrder extends OrderTracking { when: Text; total: number; lines: Text[]; address?: OrderDeliveryAddress }
+type HistoryLine = Text | ConfirmedOrderLine;
+interface HistoryOrder extends OrderTracking { when: Text; total: number; lines: HistoryLine[]; address?: OrderDeliveryAddress }
+
+function isOrderLine(line: HistoryLine): line is ConfirmedOrderLine {
+  return Boolean(line && typeof line === 'object' && 'title' in line);
+}
 
 function trackingDetails(order: CustomerOrder, previousEta?: number | null): OrderTracking {
   const deliveryDelayed = orderStatus(order.status) === 'waiting' && order.deliveryDelayed === true;
@@ -633,19 +639,13 @@ export class OrderingApp extends React.Component<Props, State> {
         if (isCurrent()) {
           const tracking = trackingDetails(order, this.confirmationReference()?.eta);
           const previous = this.state.lastOrder?.no === target ? this.state.lastOrder : null;
+          const confirmedItems = order.confirmedItems ?? order.items;
           const latest: HistoryOrder = {
             ...tracking,
             when: previous?.when ?? this.t['orders.today'],
             total: Number(order.finalTotal ?? order.total ?? previous?.total ?? 0),
             address: order.address ?? previous?.address,
-            lines: Array.isArray(order.items) ? order.items.flatMap(item => {
-              const sku = item.sku || item.itemSku;
-              const label = item.name || item.name_snapshot || this.nm(
-                this.cfg.items.find(entry => (entry.sku || entry.key) === sku)?.name
-              ) || sku;
-              const quantity = Number(item.qty ?? item.quantity);
-              return label ? [(quantity > 1 ? quantity + '× ' : '') + label] : [];
-            }) : previous?.lines ?? [],
+            lines: Array.isArray(confirmedItems) ? this.presentOrderLines(confirmedItems) : previous?.lines ?? [],
           };
           this.rememberConfirmationTracking(tracking, latest);
           this.setState({ trackingInterrupted: false, lastOrder: latest });
@@ -675,6 +675,18 @@ export class OrderingApp extends React.Component<Props, State> {
       }
     }
   };
+
+  private presentOrderLines(items: unknown[]) {
+    return snapshotOrderLines(items, sku => {
+      const item = this.cfg.items.find(entry => entry.sku === sku || entry.key === sku);
+      if (!item) return undefined;
+      const choices = this.groupsFor(item).flatMap(group => group.options);
+      return {
+        name: this.nm(item.name),
+        modifierName: id => this.nm(choices.find(choice => choice.key === id)?.name),
+      };
+    });
+  }
 
   private rebuildOrderLine(raw: NonNullable<CustomerOrder['items']>[number]): CartLine | null {
     const item = this.ITEMS.find((entry) => (entry.sku ?? entry.key) === raw.sku);
@@ -995,11 +1007,18 @@ export class OrderingApp extends React.Component<Props, State> {
       if (!body.order?.orderNo) throw new Error('Order confirmation was incomplete. Please retry.');
       if (!pending.response) await window.CustomerSubmission.confirm(scope, pending.payload.clientRequestId, body);
       const created = body.order;
+      const items = Array.isArray(created.items) ? created.items : (pending.draft?.cart || this.state.cart).map(line => ({
+        sku: line.itemKey,
+        name: line.name,
+        qty: line.qty,
+        note: line.note,
+        modifiers: line.optionIds.map(optionId => ({ optionId })),
+      }));
       const order: HistoryOrder = {
         ...trackingDetails(created), when: this.t['orders.today'],
         total: Number(created.finalTotal || 0), status: String(created.status || 'waiting'),
         address: created.address,
-        lines: (pending.draft?.cart || this.state.cart).map(l => (l.qty > 1 ? l.qty + '× ' : '') + l.name),
+        lines: this.presentOrderLines(items),
       };
       // Persist the empty cart before removing the confirmed recovery record.
       saveDraft(scope, emptyDraft());
@@ -1512,7 +1531,9 @@ export class OrderingApp extends React.Component<Props, State> {
       orderDelayed: confirmationDelayed,
       orderOverdue: confirmationEstimate.overdue,
       orderEta: confirmationEstimate.minutes,
-      orderLines: confirmation?.lines.map((l) => this.nm(l)) ?? [],
+      orderLines: confirmation?.lines.map(line => isOrderLine(line) ? line : {
+        title: this.nm(line), modifiers: [], note: '',
+      }) ?? [],
       orderAddress: confirmation?.address ?? null,
       orderStage: orderProgress.findIndex(status => status === confirmationStatus),
       orderStatusLabel: t['tracking.' + confirmationStatus],
@@ -1553,7 +1574,7 @@ export class OrderingApp extends React.Component<Props, State> {
           : { minutes: null, overdue: false };
         return {
           no: o.no, when: this.nm(o.when), total: money(o.total),
-          summary: o.lines.map((l) => this.nm(l)).join(' · '),
+          summary: o.lines.map(line => isOrderLine(line) ? line.title : this.nm(line)).join(' · '),
           status: delayed ? t['tracking.delayed'] : t['tracking.' + status],
           needsSupport: estimate.overdue || status === 'failed' || status === 'cancelled',
           overdue: estimate.overdue,
