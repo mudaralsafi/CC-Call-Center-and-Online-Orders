@@ -46,6 +46,7 @@ export default {
   'cart.reorderSkipItem': 'تخطي الصنف',
   'cart.editItem': 'تعديل',
   'cart.removePromo': 'إزالة الرمز',
+  'cart.reviewWithoutPromo': 'مراجعة الطلب بدون خصم',
   'cart.promoVerified': 'تم تطبيق الرمز {code}. وفّرت {amount} {currency}.',
   'cart.promoInvalid': 'رمز الخصم غير صالح أو لم يعد متاحاً.',
   'cart.promoExpired': 'انتهت صلاحية رمز الخصم.',

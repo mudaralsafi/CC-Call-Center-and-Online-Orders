@@ -197,7 +197,7 @@ export interface ViewModel {
 
   showPromo: boolean; promo: string; promoOn: boolean; discount: string;
   promoTitle: string; promoPlaceholder: string; promoCode: string; promoReadOnly: boolean;
-  promoApplyDisabled: boolean; promoMessage: string; promoMessageIsError: boolean;
+  promoApplyDisabled: boolean; promoMessage: string; promoMessageIsError: boolean; promoRemoveLabel: string;
   onPromo: InputHandler; applyPromo: Handler; removePromo: Handler;
 
   total: string; feeLabel: string; feeFg: string;

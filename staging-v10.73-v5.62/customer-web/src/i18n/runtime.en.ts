@@ -46,6 +46,7 @@ export default {
   'cart.reorderSkipItem': 'Skip item',
   'cart.editItem': 'Edit',
   'cart.removePromo': 'Remove code',
+  'cart.reviewWithoutPromo': 'Review without discount',
   'cart.promoVerified': '{code} applied. You saved {amount} {currency}.',
   'cart.promoInvalid': 'This promo code is invalid or no longer available.',
   'cart.promoExpired': 'This promo code has expired.',

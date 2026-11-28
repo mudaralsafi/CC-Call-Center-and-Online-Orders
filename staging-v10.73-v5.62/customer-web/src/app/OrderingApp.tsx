@@ -87,8 +87,9 @@ type HistoryPage = { orders: HistoryOrder[]; nextCursor: CustomerHistoryCursor |
 type CheckoutAmounts = { subtotal: number; finalTotal: number };
 type PromoIssue =
   | { key: 'cart.promoMinimum'; amount: number }
+  | { key: 'cart.promoFirstOrder'; previous?: CheckoutAmounts }
   | { key: 'cart.promoInvalid' | 'cart.promoExpired' | 'cart.promoInactive' | 'cart.promoOrderType'
-      | 'cart.promoFirstOrder' | 'cart.promoCheckFailed' | 'cart.promoNeedsAddress'; amount?: never };
+      | 'cart.promoCheckFailed' | 'cart.promoNeedsAddress'; amount?: never };
 
 function promoRejection(cause: unknown): PromoIssue | null {
   if (!(cause instanceof CustomerRequestError)) return null;
@@ -1220,6 +1221,17 @@ export class OrderingApp extends React.Component<Props, State> {
     this.setState({ promo, promoIssue: null, quote: null, priceReview: null });
   }
 
+  private removePromo = () => {
+    const issue = this.state.promoIssue;
+    if (issue?.key !== 'cart.promoFirstOrder' || !issue.previous) {
+      this.updatePromo('');
+      return;
+    }
+    if (this.state.busy || !this.canEditCart()) return;
+    this.setState({ promo: '', promoIssue: null, quote: null, priceReview: issue.previous },
+      () => { void this.reviewCheckout(); });
+  };
+
   private applyPromo = async () => {
     if (this.state.screen !== 'cart' || !this.state.promo.trim() || !this.state.cart.length ||
         this.state.busy || this.state.accountLoading || !this.canEditCart()) return;
@@ -1370,7 +1382,11 @@ export class OrderingApp extends React.Component<Props, State> {
       if (pending && cause instanceof CustomerRequestError && cause.status === 422) {
         await window.CustomerSubmission.reject(scope, pending.payload.clientRequestId);
         if (scope !== this.scope || readCustomerSession()?.user?.id !== scope) return;
-        const promoIssue = promoRejection(cause);
+        let promoIssue = promoRejection(cause);
+        if (promoIssue?.key === 'cart.promoFirstOrder') {
+          const previous = checkoutAmounts(pending.payload.expectedSubtotal, pending.payload.expectedTotal);
+          if (previous) promoIssue = { ...promoIssue, previous };
+        }
         const priceReview = this.state.screen === submitScreen && /^Checkout total changed\./.test(cause.message)
           ? checkoutAmounts(pending.payload.expectedSubtotal, pending.payload.expectedTotal) : null;
         this.setState({ pendingOrder: null, quote: null, promoIssue, priceReview });
@@ -1877,9 +1893,11 @@ export class OrderingApp extends React.Component<Props, State> {
           : t[s.promoIssue.key]
         : promoCode ? fill(t['cart.promoVerified'], { code: promoCode, amount: money(this.discount), currency: t['common.currency'] }) : '',
       promoMessageIsError: s.promoIssue != null,
+      promoRemoveLabel: t[s.promoIssue?.key === 'cart.promoFirstOrder' && s.promoIssue.previous
+        ? 'cart.reviewWithoutPromo' : 'cart.removePromo'],
       onPromo: (e: React.ChangeEvent<HTMLInputElement>) => this.updatePromo(e.target.value),
       applyPromo: this.applyPromo,
-      removePromo: () => this.updatePromo(''),
+      removePromo: this.removePromo,
 
       total: money(this.total),
       feeLabel: this.fee === 0 ? t['cart.free'] : money(this.fee) + ' ' + t['common.currency'],

@@ -788,6 +788,7 @@ try {
   });
   const promoQuotes = [], promoOrders = [];
   const promoPlacedOrder = { orderNo: 13502, status: 'waiting', finalTotal: 11000, eta: 30 };
+  let promoSubmissionError = 'promo code is not valid';
   await promoContext.route('**/quote', route => {
     const payload = JSON.parse(route.request().postData());
     promoQuotes.push(payload);
@@ -814,7 +815,7 @@ try {
     const payload = JSON.parse(route.request().postData());
     promoOrders.push(payload);
     return payload.promoCode
-      ? route.fulfill({ status: 422, json: { error: 'promo code is not valid' } })
+      ? route.fulfill({ status: 422, json: { error: promoSubmissionError } })
       : route.fulfill({ json: { order: promoPlacedOrder } });
   });
   await promoContext.route('**/track', route => route.fulfill({ json: { order: promoPlacedOrder } }));
@@ -885,19 +886,31 @@ try {
     assert.equal(await promoPage.getByTestId('pending-order').count(), 0);
     await promoPage.getByRole('button', { name: 'Remove code', exact: true }).click();
     assert.equal(await code.inputValue(), '');
+
+    promoSubmissionError = 'this promo is for the first order only';
+    await code.fill('SAVE');
     await promoElement('cart.button.088').click();
     await promoPage.waitForURL('**/checkout');
     await promoElement('checkout.button.058').click();
+    await promoPage.waitForURL('**/cart');
+    await feedback.filter({ hasText: 'This promo code is for your first order only.' }).waitFor();
+    assert.equal(await promoPage.getByTestId('pending-order').count(), 0);
+    await promoPage.getByRole('button', { name: 'Review without discount', exact: true }).click();
+    await promoPage.waitForURL('**/checkout');
+    await promoElement('checkout.div.060').filter({ hasText: /10,250 to 11,000/ }).waitFor();
+    assert.equal(promoOrders.length, 2, 'Reviewing the undiscounted total does not submit an order');
+    assert.equal(await promoElement('checkout.span.052').count(), 0);
+    await promoPage.getByRole('button', { name: 'Confirm updated total', exact: true }).click();
     await promoPage.waitForURL('**/order-confirmed');
-    assert.deepEqual(promoOrders.map(request => request.promoCode), ['SAVE', '']);
-    assert.notEqual(promoOrders[0].clientRequestId, promoOrders[1].clientRequestId);
-    assert.deepEqual(promoOrders[0].items, promoOrders[1].items);
-    assert.equal(promoOrders[1].items[0].note, 'Item note');
-    assert.equal(promoOrders[1].generalNotes, 'Keep this order note');
+    assert.deepEqual(promoOrders.map(request => request.promoCode), ['SAVE', 'SAVE', '']);
+    assert.equal(new Set(promoOrders.map(request => request.clientRequestId)).size, 3);
+    assert.deepEqual(promoOrders[0].items, promoOrders[2].items);
+    assert.equal(promoOrders[2].items[0].note, 'Item note');
+    assert.equal(promoOrders[2].generalNotes, 'Keep this order note');
   } finally {
     await promoContext.close();
   }
-  console.log('PASS: promo codes validate after sign-in and address setup, show the server discount and rejection reasons, and can be removed after expiration.');
+  console.log('PASS: promo codes validate after sign-in and address setup, show rejection reasons, and require review without a first-order discount.');
 
   await page.goto(base+'/account?lang=en');
   const notificationSwitch=page.getByRole('switch',{name:/notifications/i});

@@ -248,7 +248,7 @@ export function AppScreens(v: ViewModel) {
     <div className="cc-cart-promo-feedback">
       <div data-cc-element="cart.div.065" role="status" data-error={v.promoMessageIsError || undefined}>{v.promoMessage}</div>
       {v.promo.trim() && <button data-cc-element="cart.button.091" type="button" className="cc-link-pill"
-        onClick={v.removePromo}>{T['cart.removePromo']}</button>}
+        onClick={v.removePromo}>{v.promoRemoveLabel}</button>}
     </div>
     </div>
     </>) : null}
