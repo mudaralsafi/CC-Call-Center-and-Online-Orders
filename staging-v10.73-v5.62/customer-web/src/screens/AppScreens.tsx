@@ -22,7 +22,7 @@ export function AppScreens(v: ViewModel) {
     {v.isMenu ? Storefront(v) : null}
     {v.addressPickerOpen && <AddressPicker v={v} />}
     {v.accountLanguage && <CustomerWelcome step="language" onContinue={v.goAccount} onDone={v.goAccount} />}
-    {v.complaintOpen && <ComplaintScreen v={v} />}
+    {v.complaintOpen && <ComplaintScreen key={v.complaintOrderNo ?? 'general'} v={v} />}
 
     {v.isItem ? (<>
     <div data-cc-element="item.div.001" data-cc-section="item.page" data-screen-label="Item" className="cc-item-sheet">
@@ -347,7 +347,7 @@ export function AppScreens(v: ViewModel) {
     <div data-cc-element="confirmation.div.018" style={sx("padding:10px 16px;border-top:1px solid var(--color-divider);font-size:12.5px")}>{ol}</div>
     </React.Fragment>))}
     <div data-cc-element="confirmation.div.019" style={sx("padding:18px 16px 22px;display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--cc-line)")}>
-    {v.orderNeedsSupport && <button type="button" onClick={v.goComplaint} className="cc-link-pill">{T['tracking.support']}</button>}
+    {v.orderNeedsSupport && <button type="button" onClick={() => v.goOrderComplaint(v.orderNo)} className="cc-link-pill">{T['tracking.support']}</button>}
     <button data-cc-element="confirmation.button.020" onClick={v.goOrders} style={sx("display:flex;align-items:center;justify-content:space-between;width:100%;border:0;cursor:pointer;font:800 12.5px var(--font-heading);background:var(--color-accent);color:#fff;padding:14px")}>{T['confirm.trackOrders']}<svg data-cc-element="confirmation.svg.021" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round"><path d="m15 18-6-6 6-6"></path></svg></button>
     <button data-cc-element="confirmation.button.022" onClick={v.goMenu} style={sx("text-align:start;border:2px solid var(--color-divider);background:none;cursor:pointer;font:800 12.5px var(--font-heading);padding:14px")}>{T['confirm.backToMenu']}</button>
     </div>
@@ -468,7 +468,7 @@ export function AppScreens(v: ViewModel) {
     </div>
     {o.eta != null && <small>{T['confirm.etaLabel']} · {o.eta} {T['common.minutes']}</small>}
     <div data-cc-element="orders.div.009" style={sx("font-size:11.5px;color:var(--color-neutral-700);line-height:1.7;margin-top:5px")}><strong role="status">{o.status}</strong>{o.summary && ' · ' + o.summary}</div>
-    {o.needsSupport && <button type="button" onClick={v.goComplaint} className="cc-link-pill">{T['tracking.support']}</button>}
+    {o.needsSupport && <button type="button" onClick={() => v.goOrderComplaint(o.no)} className="cc-link-pill">{T['tracking.support']}</button>}
     <div data-cc-element="orders.div.010" style={sx("display:flex;align-items:center;gap:10px;margin-top:11px")}>
     <span data-cc-element="orders.span.011" style={sx("flex:1;font:800 14px var(--font-heading)")}>{o.total} <span data-cc-element="orders.span.012" style={sx("font-size:9px")}>{T['common.currency']}</span></span>
     <button data-cc-element="orders.button.013" onClick={o.reorder} disabled={v.busy} className="cc-link-pill">{T['orders.reorder']}</button>

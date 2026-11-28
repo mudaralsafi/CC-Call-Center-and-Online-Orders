@@ -131,6 +131,7 @@ export default {
   'complaint.type.app-issue': "App issue",
   'complaint.type.other': "Other",
   'complaint.order': "Related order",
+  'complaint.linkedOrder': 'Order linked to this complaint',
   'complaint.optional': "(optional)",
   'complaint.details': "Details",
   'complaint.example': "Example: The order arrived cold and was missing fries",
