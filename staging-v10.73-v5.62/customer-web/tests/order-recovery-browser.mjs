@@ -140,7 +140,7 @@ try {
   await page.evaluate(() => history.replaceState({ ...history.state, scope: 'another-customer' }, ''));
   await page.reload();
   assert.equal(await el('confirmation.div.008').count(),0);
-  assert.doesNotMatch(await el('confirmation.div.014').innerText(),/Original delivery street/);
+  assert.equal(await el('confirmation.div.014').count(),0);
   assert.equal(orders.size,1);assert.equal(sent.length,2);assert.deepEqual(sent[0],sent[1]);
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('cc.customer.cart.v1:qa-user')).cart.length),0);
   console.log('PASS: cart/options/notes survive refresh; lost response retries one identical order after refresh');
@@ -283,6 +283,81 @@ try {
   console.log('PASS: a delay hides the old ETA on both screens, survives an offline refresh and clears when a new ETA arrives');
   console.log('PASS: overdue orders show linked support on both screens and Confirmation refreshes items and keeps the saved address');
   console.log('PASS: tracking advances on both screens, recovers from a dropped connection, stops after delivery and offers support for terminal failures');
+
+  tracked.status='accepted';
+  tracked.expectedAt=null;
+  orders.set('archived-for-order-links',{
+    orderNo:'CC-987',status:'delivered',finalTotal:8500,
+    address:{street:'Archived delivery street',area:'QA'},
+    items:[{name:'Archived meal',quantity:2}],
+  });
+  const trackLinkedOrder=async route=>{
+    const request=route.request();
+    const requested=String(JSON.parse(request.postData()).orderNo);
+    const order=[...orders.values()].find(entry=>String(entry.orderNo)===requested);
+    if(!order || request.headers().authorization==='Bearer other-account-fixture')
+      return route.fulfill({status:404,contentType:'application/json',body:'{"error":"Order not found"}'});
+    return route.fulfill({contentType:'application/json',body:JSON.stringify({order})});
+  };
+  await context.route('**/track',trackLinkedOrder);
+  await page.goto(base+'/orders?lang=en');
+  const activeLink=historyOrder.filter({hasText:'CC-12345'}).getByRole('link',{name:'Track order',exact:true});
+  const completedLink=historyOrder.filter({hasText:'CC-987'}).getByRole('link',{name:'View order',exact:true});
+  assert.equal(await activeLink.getAttribute('href'),'/orders/12345');
+  assert.equal(await completedLink.getAttribute('href'),'/orders/CC-987');
+  await activeLink.click();
+  await page.waitForURL('**/orders/12345');
+  await currentStatus.filter({hasText:'Preparing your order'}).waitFor({state:'attached'});
+  await el('confirmation.div.014').filter({hasText:'Original delivery street'}).waitFor();
+  await page.reload();
+  await currentStatus.filter({hasText:'Preparing your order'}).waitFor({state:'attached'});
+  await page.goBack();
+  await activeLink.waitFor();
+  const newTab=await context.newPage();
+  await newTab.goto(base+await completedLink.getAttribute('href'));
+  await newTab.getByText('2× Archived meal',{exact:true}).waitFor();
+  await newTab.getByText('Archived delivery street',{exact:false}).waitFor();
+  assert.equal(await newTab.locator('[data-cc-element="confirmation.div.008"]').count(),0);
+  await newTab.close();
+
+  const linkGuest=await browser.newContext({viewport:{width:430,height:900}});
+  await linkGuest.route('**/*',mockCustomer);
+  await linkGuest.route('**/track',trackLinkedOrder);
+  const linked=await linkGuest.newPage();
+  try {
+    await linked.goto(base+'/orders/CC-987?lang=en');
+    await linked.waitForURL('**/sign-in?order=CC-987');
+    await linked.reload();
+    await linked.locator('input[type="email"]').fill('owner@example.test');
+    await linked.getByRole('button',{name:'Continue',exact:true}).click();
+    await linked.waitForURL('**/password?order=CC-987');
+    await linked.reload();
+    await linked.waitForURL('**/sign-in?order=CC-987');
+    await linked.locator('input[type="email"]').fill('owner@example.test');
+    await linked.getByRole('button',{name:'Continue',exact:true}).click();
+    await linked.locator('input[type="password"]').fill('only-for-qa');
+    await linked.getByRole('button',{name:'Sign in',exact:true}).click();
+    await linked.waitForURL('**/orders/CC-987');
+    await linked.getByText('2× Archived meal',{exact:true}).waitFor();
+
+    const accountTab=await linkGuest.newPage();
+    await accountTab.goto(base+'/menu');
+    await accountTab.evaluate(()=>localStorage.setItem('cc.customer.session.v1',JSON.stringify({
+      access_token:'other-account-fixture',expires_at:Date.now()/1000+3600,user:{id:'different-qa-account'},
+    })));
+    const blocked=linked.getByRole('status').filter({hasText:'This order is unavailable for this account.'});
+    await blocked.waitFor();
+    assert.equal(await linked.getByText('Archived delivery street',{exact:false}).count(),0);
+    assert.equal(await linked.getByText('2× Archived meal',{exact:true}).count(),0);
+    await linked.goto(base+'/orders/missing-order');
+    await blocked.waitFor();
+  } finally {
+    await linkGuest.close();
+    await context.unroute('**/track',trackLinkedOrder);
+  }
+  orders.delete('archived-for-order-links');
+  console.log('PASS: Order History opens the right active or completed order after refresh, in a new tab and after sign-in, while other accounts are blocked.');
+
   // IndexedDB transaction prevents simultaneous tabs choosing different submissions.
   const second=await context.newPage();await second.goto(base);
   const attempts=await Promise.all([page,second].map((p,i)=>p.evaluate(i=>window.CustomerSubmission.begin('multi-tab',{clientRequestId:'tab-'+i,items:[i]},{cart:[],orderNote:'',promo:''}),i)));

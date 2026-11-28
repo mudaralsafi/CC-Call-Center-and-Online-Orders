@@ -3,7 +3,7 @@ import { draftKey, emptyDraft, readDraft, saveDraft, type CartLine, type Pending
 import { AppScreens } from '../screens/AppScreens';
 import { customizeTree } from '../config/appearance';
 import { money, fill, formatIraqiPhone } from '../lib/format';
-import { pathFor, parsePath } from './router';
+import { pathFor, parsePath, returnOrderNumber, validOrderNumber } from './router';
 import { categoryIllustration } from './categoryIllustration';
 import { groupCatalogProducts, type CatalogProduct } from './catalogProducts';
 import { activeOrder, deliveryEstimate, orderProgress, orderStatus } from './orderStatus';
@@ -116,6 +116,8 @@ interface State {
   desiredAfterAuth: Screen | null;
   pendingOrder: PendingOrder | null;
   lastOrder: HistoryOrder | null;
+  viewedOrderNo: string | null;
+  orderUnavailable: boolean;
   timeMode: 'asap' | 'later';
   notif: boolean;
   upsellTab: number;
@@ -135,7 +137,7 @@ export class OrderingApp extends React.Component<Props, State> {
   private itemReturnScroll = 0;
   private trackingTimer?: number;
   private trackingClock?: number;
-  private trackingRequest: { scope: string; target: string } | null = null;
+  private trackingRequest: { scope: string; screen: Screen; target: string } | null = null;
   private addressReturn: Screen = 'menu';
   private scope = readCustomerSession()?.user?.id || 'guest';
   private restored = readDraft(this.scope);
@@ -169,6 +171,8 @@ export class OrderingApp extends React.Component<Props, State> {
     desiredAfterAuth: null,
     pendingOrder: null,
     lastOrder: null,
+    viewedOrderNo: null,
+    orderUnavailable: false,
     timeMode: 'asap',
     notif: true,
     upsellTab: 0,
@@ -360,7 +364,8 @@ export class OrderingApp extends React.Component<Props, State> {
       try { saveDraft(this.scope, this.state); }
       catch { this.setState({ error: this.props.locale === 'ar' ? 'تعذر حفظ السلة على هذا الجهاز. لا تغلق الصفحة.' : 'Your cart could not be saved on this device. Keep this page open.' }); }
     }
-    if (previous.screen !== this.state.screen || previous.signedIn !== this.state.signedIn ||
+    if (previous.screen !== this.state.screen || previous.viewedOrderNo !== this.state.viewedOrderNo ||
+        previous.signedIn !== this.state.signedIn ||
         previous.accountLoading !== this.state.accountLoading) {
       if (this.state.trackingInterrupted) this.setState({ trackingInterrupted: false });
       if (!this.submitting && this.state.screen === 'confirm' && this.state.lastOrder &&
@@ -370,6 +375,10 @@ export class OrderingApp extends React.Component<Props, State> {
     this.scheduleTrackingClock();
   }
   private onStorage = (event: StorageEvent) => {
+    if (this.state.screen === 'confirm' && (readCustomerSession()?.user?.id ?? 'guest') !== this.scope) {
+      window.location.reload();
+      return;
+    }
     if (event.key === draftKey(this.scope) && !this.submitting) {
       this.setState({ ...readDraft(this.scope), quote: null });
       void this.restorePending();
@@ -391,36 +400,55 @@ export class OrderingApp extends React.Component<Props, State> {
   }
 
   private onPop = () => {
-    const { screen, itemKey } = parsePath(window.location.pathname);
+    const { screen, itemKey, orderNo } = parsePath(window.location.pathname);
     const userId = readCustomerSession()?.user?.id;
+    const returnTo = screen === 'password' && !this.state.email && returnOrderNumber(window.location.search);
+    if (returnTo) {
+      this.showSignInFor('orders', returnTo);
+      return;
+    }
     if (['checkout', 'confirm', 'complaint'].includes(screen) && !userId) {
-      window.history.replaceState({ screen: 'signin' }, '', pathFor('signin'));
-      this.setState({ screen: 'signin', desiredAfterAuth: screen === 'confirm' ? 'orders' : screen, addressPickerOpen: false });
+      this.showSignInFor(screen === 'confirm' ? 'orders' : screen, orderNo);
       return;
     }
     const routeState = window.history.state;
-    if (screen === 'confirm' && userId === this.scope) {
-      const tracking = this.confirmationReference();
+    if (screen === 'confirm' && userId === this.scope && routeState?.scope === userId) {
+      const tracking = this.confirmationReference(orderNo ?? null);
       if (tracking) this.rememberConfirmationTracking(tracking);
     }
     this.setState(state => ({
       screen, itemKey: itemKey ?? state.itemKey, addressPickerOpen: false,
+      viewedOrderNo: orderNo ?? null, orderUnavailable: false, trackingInterrupted: false,
       lastOrder: screen === 'confirm'
-        ? (routeState?.scope === userId ? routeState?.order ?? null : null)
+        ? (routeState?.scope === userId && (!orderNo || routeState?.order?.no === orderNo) ? routeState?.order ?? null : null)
         : state.lastOrder,
     }));
   };
 
-  private push(screen: Screen, itemKey?: string | null) {
-    const path = pathFor(screen, itemKey ?? undefined);
-    if (window.location.pathname !== path) window.history.pushState({ screen }, '', path);
+  private showSignInFor(screen: Screen, orderNo?: string) {
+    window.history.replaceState({ screen: 'signin' }, '', pathFor('signin', orderNo));
+    this.setState({ screen: 'signin', desiredAfterAuth: screen, addressPickerOpen: false,
+      viewedOrderNo: null, orderUnavailable: false, trackingInterrupted: false, lastOrder: null });
+  }
+
+  private push(screen: Screen, key?: string | null) {
+    const path = pathFor(screen, key ?? undefined);
+    const current = window.location.pathname + ((screen === 'signin' || screen === 'password') ? window.location.search ?? '' : '');
+    if (current !== path) window.history.pushState({ screen }, '', path);
   }
 
   private go(screen: Screen) {
-    this.setState({ screen });
+    this.setState({ screen, viewedOrderNo: null, orderUnavailable: false });
     this.push(screen);
     window.scrollTo(0, 0);
   }
+
+  private openOrder = (orderNo: string) => {
+    if (!validOrderNumber(orderNo)) return;
+    this.push('confirm', orderNo);
+    this.onPop();
+    window.scrollTo(0, 0);
+  };
 
   private openComplaint(orderNo?: string) {
     if (!this.state.signedIn) {
@@ -521,22 +549,26 @@ export class OrderingApp extends React.Component<Props, State> {
     }));
   }
 
-  private confirmationReference(): OrderTracking | null {
+  private confirmationReference(requested = this.state.viewedOrderNo): OrderTracking | null {
+    if (readCustomerSession()?.user?.id !== this.scope) return null;
     const entry = window.history.state;
-    if (entry?.scope && entry.scope !== this.scope) return null;
-    const saved: OrderTracking | null = entry?.orderTracking?.scope === this.scope && entry.orderTracking.no
-      ? entry.orderTracking : entry?.scope === this.scope && entry.order?.no ? entry.order : null;
-    if (!saved) return null;
-    const historyOrder = this.state.history.find(order => order.no === saved.no);
-    if (historyOrder && Date.parse(historyOrder.stateUpdatedAt ?? '') > (Date.parse(saved.stateUpdatedAt ?? '') || 0)) {
+    const scoped = entry?.scope === this.scope ? entry : null;
+    const cached: OrderTracking | null = scoped?.orderTracking?.scope === this.scope && scoped.orderTracking.no
+      ? scoped.orderTracking : scoped?.order?.no ? scoped.order : null;
+    const no = requested ?? cached?.no;
+    if (!no) return null;
+    const saved = cached?.no === no ? cached : null;
+    const historyOrder = this.state.history.find(order => order.no === no);
+    if (historyOrder && (!saved || Date.parse(historyOrder.stateUpdatedAt ?? '') > (Date.parse(saved.stateUpdatedAt ?? '') || 0))) {
       return historyOrder;
     }
-    return saved;
+    return saved ?? { no };
   }
 
   private rememberConfirmationTracking({ no, status, eta, expectedAt, deliveryDelayed, stateUpdatedAt }: OrderTracking, order?: HistoryOrder) {
     window.history.replaceState({
-      ...window.history.state, ...(order ? { order } : {}),
+      ...(window.history.state?.scope === this.scope ? window.history.state : {}),
+      ...(order ? { screen: 'confirm', order, scope: this.scope } : {}),
       orderTracking: { scope: this.scope, no, status, eta, expectedAt, deliveryDelayed, stateUpdatedAt },
     }, '');
   }
@@ -545,7 +577,7 @@ export class OrderingApp extends React.Component<Props, State> {
     const { screen, signedIn, accountLoading } = this.state;
     if (!signedIn || accountLoading || this.scope !== readCustomerSession()?.user?.id) return null;
     if (screen === 'orders') return 'orders';
-    return screen === 'confirm' ? this.confirmationReference()?.no ?? null : null;
+    return screen === 'confirm' && !this.state.orderUnavailable ? this.confirmationReference()?.no ?? null : null;
   }
 
   private onTrackingVisibility = () => {
@@ -572,22 +604,25 @@ export class OrderingApp extends React.Component<Props, State> {
     window.clearTimeout(this.trackingTimer);
     const target = this.trackingTarget();
     if (!target || document.hidden) return;
+    const screen = this.state.screen;
     if (!navigator.onLine) {
-      const active = target === 'orders'
+      const active = screen === 'orders'
         ? this.state.history.length === 0 || this.state.history.some(order => activeOrder(orderStatus(order.status)))
         : !this.confirmationReference()?.status || activeOrder(orderStatus(this.confirmationReference()?.status));
       if (active) this.setState({ trackingInterrupted: true });
       return;
     }
     const scope = this.scope;
-    if (this.trackingRequest?.target === target && this.trackingRequest.scope === scope) return;
-    const request = { scope, target };
+    const pathname = window.location.pathname;
+    if (this.trackingRequest?.target === target && this.trackingRequest.scope === scope && this.trackingRequest.screen === screen) return;
+    const request = { scope, screen, target };
     this.trackingRequest = request;
-    const isCurrent = () => this.trackingRequest === request && scope === this.scope && target === this.trackingTarget();
+    const isCurrent = () => this.trackingRequest === request && scope === this.scope && pathname === window.location.pathname &&
+      screen === this.state.screen && target === this.trackingTarget();
     let poll = true;
     let delay = 15_000;
     try {
-      if (target === 'orders') {
+      if (screen === 'orders') {
         const history = await this.fetchOrderHistory();
         if (isCurrent()) this.setState({ history, trackingInterrupted: false });
         poll = history.some(order => activeOrder(orderStatus(order.status)));
@@ -617,9 +652,21 @@ export class OrderingApp extends React.Component<Props, State> {
         }
       }
     } catch (cause) {
-      if (isCurrent()) this.setState({ trackingInterrupted: true });
-      poll = !(cause instanceof CustomerRequestError && [401, 403].includes(cause.status));
-      delay = 30_000;
+      const status = cause instanceof CustomerRequestError ? cause.status : null;
+      if (screen === 'confirm' && status === 401) {
+        if (isCurrent()) this.showSignInFor('orders', validOrderNumber(target) ?? undefined);
+        poll = false;
+      } else if (screen === 'confirm' && (status === 403 || status === 404)) {
+        if (isCurrent()) {
+          window.history.replaceState({ screen: 'confirm' }, '');
+          this.setState({ orderUnavailable: true, trackingInterrupted: false, lastOrder: null });
+        }
+        poll = false;
+      } else {
+        if (isCurrent()) this.setState({ trackingInterrupted: true });
+        poll = status !== 401 && status !== 403;
+        delay = 30_000;
+      }
     } finally {
       const current = isCurrent();
       if (this.trackingRequest === request) this.trackingRequest = null;
@@ -960,6 +1007,7 @@ export class OrderingApp extends React.Component<Props, State> {
       if (scope !== this.scope) return;
       this.setState(s => ({
         lastOrder: order, history: [order].concat(s.history.filter(o => o.no !== order.no)),
+        viewedOrderNo: null, orderUnavailable: false,
         ...emptyDraft(), quote: null, promoOn: false, screen: 'confirm', busy: false, pendingOrder: null,
       }));
       sessionStorage.removeItem('cc.customer.pending-order.v1');
@@ -1024,7 +1072,8 @@ export class OrderingApp extends React.Component<Props, State> {
   private continueEmail = () => {
     const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(this.state.email.trim());
     if (!valid) { this.setState({ authError: this.props.locale === 'ar' ? 'أدخل بريداً إلكترونياً صحيحاً.' : 'Enter a valid email address.' }); return; }
-    this.setState({ screen: 'password', authError: '' }); this.push('password');
+    const orderNo = returnOrderNumber(window.location.search);
+    this.setState({ screen: 'password', authError: '' }); this.push('password', orderNo);
   };
 
   private submitPassword = async () => {
@@ -1032,6 +1081,7 @@ export class OrderingApp extends React.Component<Props, State> {
       if (this.state.password.length < 8) this.setState({ authError: this.props.locale === 'ar' ? 'كلمة المرور يجب أن تكون 8 أحرف على الأقل.' : 'Password must be at least 8 characters.' });
       return;
     }
+    const orderNo = returnOrderNumber(window.location.search);
     this.setState({ busy: true, authError: '' });
     try {
       await signInCustomer(this.state.email.trim().toLowerCase(), this.state.password);
@@ -1044,12 +1094,17 @@ export class OrderingApp extends React.Component<Props, State> {
         promo: guest.promo || draft.promo,
       } : draft;
       saveDraft(this.scope, adopted);
-      this.setState({ ...adopted, quote: null, pendingOrder: null });
+      this.setState({ ...adopted, quote: null, pendingOrder: null, history: [], lastOrder: null });
       localStorage.removeItem(draftKey('guest'));
       await this.restorePending();
       const profile = await this.loadAccount();
       const target = this.state.desiredAfterAuth || 'menu';
       const resume = target === 'checkout' ? 'cart' : target;
+      if (orderNo) {
+        this.setState({ signedIn: true, profile: profile || this.state.profile, busy: false, password: '', desiredAfterAuth: null },
+          () => this.openOrder(orderNo));
+        return;
+      }
       this.push(resume);
       this.setState({ signedIn: true, profile: profile || this.state.profile, busy: false, password: '', desiredAfterAuth: null, screen: resume }, () => {
         if (target === 'checkout') void this.reviewCheckout();
@@ -1066,7 +1121,7 @@ export class OrderingApp extends React.Component<Props, State> {
     }
     await signOutCustomer();
     this.scope = 'guest';
-    this.setState({ ...emptyDraft(), quote: null, pendingOrder: null, signedIn: false, accountLoading: false, profile: null, addresses: [], selectedAddressId: null, history: [], lastOrder: null, screen: 'signin' });
+    this.setState({ ...emptyDraft(), quote: null, pendingOrder: null, signedIn: false, accountLoading: false, profile: null, addresses: [], selectedAddressId: null, history: [], lastOrder: null, viewedOrderNo: null, orderUnavailable: false, screen: 'signin' });
     this.push('signin');
   };
 
@@ -1449,6 +1504,9 @@ export class OrderingApp extends React.Component<Props, State> {
       placeOrder: this.placeOrder,
 
       /* confirmation */
+      orderLoaded: confirmation !== null,
+      orderUnavailable: s.orderUnavailable || (s.screen === 'confirm' && !confirmationNo),
+      retryTracking: this.refreshTracking,
       orderNo: confirmationNo || '',
       orderTotal: confirmation ? money(confirmation.total) : '0',
       orderDelayed: confirmationDelayed,
@@ -1500,6 +1558,8 @@ export class OrderingApp extends React.Component<Props, State> {
           needsSupport: estimate.overdue || status === 'failed' || status === 'cancelled',
           overdue: estimate.overdue,
           eta: estimate.minutes,
+          detailsHref: validOrderNumber(o.no) ? pathFor('confirm', o.no) : null,
+          detailsLabel: t[activeOrder(status) ? 'orders.trackOrder' : 'orders.viewOrder'],
           reorder: () => { void this.reorder(o.no); },
         };
       }),
@@ -1558,7 +1618,7 @@ export class OrderingApp extends React.Component<Props, State> {
       tabAccountSw: tabOn('account') ? 2.4 : 1.9,
 
       goMenu: () => this.go('catalog'), goCart: () => this.go('cart'), goCheckout: this.reviewCheckout,
-      goOrders: () => this.go('orders'), goAccount: () => this.go('account'), goAddress: this.openAddressPicker,
+      goOrders: () => this.go('orders'), goOrder: this.openOrder, goAccount: () => this.go('account'), goAddress: this.openAddressPicker,
       goSignin: this.accountAction,
     };
   }

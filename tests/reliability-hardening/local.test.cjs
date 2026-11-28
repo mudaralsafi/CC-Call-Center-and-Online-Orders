@@ -258,6 +258,50 @@ test('customer confirmation returns the saved address on creation and replay', a
   assert.ok(calls.every(call => call.p_auth_user_id === 'customer-auth-id' && call.p_client_request_id === 'same-request'));
 });
 
+test('customer tracking returns details only for the owning account and uses the same 404 for missing orders', async () => {
+  assert.match(read('backend-supabase/config.toml'), /\[functions\.city-center-customer-api\]\s+verify_jwt = true/);
+  const order = { order_id: 'synthetic-order', order_no: '90001', status: 'accepted',
+    snapshot: { address: { street: 'Saved street', area: 'Saved area' }, items: [{ name: 'Meal', qty: 2 }] } };
+  const reads = [];
+  const h = edge('city-center-customer-api', async raw => {
+    const url = new URL(raw), table = url.pathname.split('/').at(-1);
+    reads.push([table, url.searchParams.get('customer_id'), url.searchParams.get('order_no')]);
+    if (table === 'cc_customers_core') {
+      const account = url.searchParams.get('auth_user_id');
+      return Response.json([{ id: account === 'eq.owner-auth' ? 'owner-customer' : 'other-customer' }]);
+    }
+    if (table === 'cc_order_events') {
+      assert.equal(url.searchParams.get('order_id'), 'eq.synthetic-order');
+      return Response.json([]);
+    }
+    assert.ok(table === 'cc_orders' || table === 'cc_orders_core');
+    return Response.json(table === 'cc_orders' && url.searchParams.get('customer_id') === 'eq.owner-customer' &&
+      url.searchParams.get('order_no') === 'eq.90001' ? [order] : []);
+  });
+  // Identities represent tokens already verified by the Supabase gateway.
+  h.claims = request => {
+    const identity = request.headers.get('Authorization');
+    return identity ? { uid: identity } : null;
+  };
+  h.ComplaintError = class extends Error {};
+  const track = (identity, orderNo = '90001') => h.handler(new Request('https://synthetic.invalid/track', {
+    method: 'POST', headers: identity ? { Authorization: identity } : {}, body: JSON.stringify({ orderNo }),
+  }));
+  assert.equal((await track(null)).status, 401);
+  assert.equal(reads.length, 0);
+  const owner = await track('owner-auth');
+  assert.equal(owner.status, 200);
+  const details = (await owner.json()).order;
+  assert.equal(details.address.street, 'Saved street');
+  assert.deepEqual(details.items, [{ name: 'Meal', qty: 2 }]);
+  const denied = await track('other-auth');
+  const missing = await track('owner-auth', 'no-such-order');
+  assert.equal(denied.status, 404);
+  assert.equal(missing.status, 404);
+  assert.deepEqual(await denied.json(), await missing.json());
+  assert.equal(reads.filter(([table]) => table === 'cc_order_events').length, 1);
+});
+
 test('visible late commit is returned even with timestamp before cursor',async()=>{
  let fingerprint='before',snapshots=0;
  const h=edge('city-center-live-api',async url=>{

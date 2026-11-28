@@ -101,6 +101,7 @@ export interface AddressLabelVM { n: string; w: number; bc: string; bg: string; 
 export interface HistoryRowVM {
   no: string; when: string; total: string; summary: string;
   status: string; needsSupport: boolean; overdue: boolean; eta: number | null; reorder: Handler;
+  detailsHref: string | null; detailsLabel: string;
 }
 export interface OtpBoxVM { ch: string; bc: string; bg: string }
 export interface KeypadKeyVM { label: string; bg: string; fg: string; press: Handler }
@@ -204,6 +205,7 @@ export interface ViewModel {
   placeOrder: Handler;
 
   /* confirmation */
+  orderLoaded: boolean; orderUnavailable: boolean; retryTracking: Handler;
   orderNo: string; orderTotal: string; orderEta: number | null; orderLines: string[]; orderStage: number;
   orderDelayed: boolean; orderOverdue: boolean;
   orderAddress: { street: string; area: string; phone: string } | null;
@@ -241,5 +243,5 @@ export interface ViewModel {
   tabAccountW: number; tabAccountSw: number;
 
   goMenu: Handler; goCart: Handler; goCheckout: Handler;
-  goOrders: Handler; goAccount: Handler; goAddress: Handler; goSignin: Handler;
+  goOrders: Handler; goOrder: (orderNo: string) => void; goAccount: Handler; goAddress: Handler; goSignin: Handler;
 }

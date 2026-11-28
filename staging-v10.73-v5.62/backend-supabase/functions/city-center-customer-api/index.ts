@@ -414,6 +414,10 @@ async function orderHistory(customerId: string) {
     .slice(0, 50);
 }
 
+class CustomerOrderNotFound extends Error {
+  constructor() { super("Order not found"); }
+}
+
 async function trackedOrder(customerId: string, orderNoRaw: unknown) {
   const orderNo = cleanText(orderNoRaw, 40);
   if (!orderNo) throw new Error("Order number is required");
@@ -448,7 +452,7 @@ async function trackedOrder(customerId: string, orderNoRaw: unknown) {
     };
   }
   const orders = await readRows(`cc_orders_core?select=*&customer_id=eq.${encodeURIComponent(customerId)}&order_no=eq.${encodeURIComponent(orderNo)}&limit=1`);
-  if (!orders.length) throw new Error("Order not found");
+  if (!orders.length) throw new CustomerOrderNotFound();
   const o = orders[0];
   const [items, legacyEvents, currentRows] = await Promise.all([
     readRows(`cc_order_items_core?select=line_no,sku,name_snapshot,category_snapshot,quantity,base_price,unit_price,line_total,item_note,modifiers_snapshot&order_id=eq.${encodeURIComponent(o.id)}&order=line_no.asc`),
@@ -587,6 +591,7 @@ Deno.serve(async (req) => {
   } catch (error) {
     if (error instanceof ComplaintError) return json({ error: error.message }, error.status);
     if (error instanceof CustomerCreateError) return json({ error: error.message }, error.status);
+    if (error instanceof CustomerOrderNotFound) return json({ error: error.message }, 404);
     console.error(error);
     const message = error instanceof Error ? error.message : String(error);
     return json({ error: message || "Server error" }, 409);

@@ -320,6 +320,7 @@ export function AppScreens(v: ViewModel) {
     
     {v.isConfirm ? (<>
     <div data-cc-element="confirmation.div.001" data-cc-section="confirm.page" data-screen-label="Confirmation" style={sx("flex:1")}>
+    {v.orderLoaded ? <>
     <div data-cc-element="confirmation.div.002" className="cc-confirmation-hero" data-needs-support={v.orderNeedsSupport}>
     {v.orderNo && <span className="cc-confirmation-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d={v.orderNeedsSupport ? 'M12 6v7m0 4h.01' : 'm5 13 4 4 10-10'} /></svg></span>}
     <div data-cc-element="confirmation.div.003" className="cc-confirmation-number">{T['confirm.orderNo']} <bdi dir="ltr">{/^\d+$/.test(v.orderNo) ? 'CC-' + v.orderNo : v.orderNo}</bdi></div>
@@ -352,6 +353,11 @@ export function AppScreens(v: ViewModel) {
     <button data-cc-element="confirmation.button.020" onClick={v.goOrders} style={sx("display:flex;align-items:center;justify-content:space-between;width:100%;border:0;cursor:pointer;font:800 12.5px var(--font-heading);background:var(--color-accent);color:#fff;padding:14px")}>{T['confirm.trackOrders']}<svg data-cc-element="confirmation.svg.021" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round"><path d="m15 18-6-6 6-6"></path></svg></button>
     <button data-cc-element="confirmation.button.022" onClick={v.goMenu} style={sx("text-align:start;border:2px solid var(--color-divider);background:none;cursor:pointer;font:800 12.5px var(--font-heading);padding:14px")}>{T['confirm.backToMenu']}</button>
     </div>
+    </> : <div className="cc-confirmation-hero">
+      <p role="status">{T[v.orderUnavailable ? 'tracking.orderUnavailable' : v.trackingInterrupted ? 'tracking.loadFailed' : 'tracking.loadingOrder']}</p>
+      {!v.orderUnavailable && v.trackingInterrupted && <button type="button" className="cc-link-pill" onClick={v.retryTracking}>{T['tracking.retry']}</button>}
+      <button type="button" className="cc-link-pill" onClick={v.goOrders}>{T['tracking.backToOrders']}</button>
+    </div>}
     </div>
     </>) : null}
     
@@ -470,7 +476,14 @@ export function AppScreens(v: ViewModel) {
     {o.eta != null && <small>{T['confirm.etaLabel']} · {o.eta} {T['common.minutes']}</small>}
     <div data-cc-element="orders.div.009" style={sx("font-size:11.5px;color:var(--color-neutral-700);line-height:1.7;margin-top:5px")}><strong role="status">{o.status}</strong>{o.summary && ' · ' + o.summary}</div>
     {o.overdue && <small role="status">{T['tracking.overdue']}</small>}
-    {o.needsSupport && <button type="button" onClick={() => v.goOrderComplaint(o.no)} className="cc-link-pill">{T['tracking.support']}</button>}
+    {(o.detailsHref || o.needsSupport) && <div className="cc-order-history-actions">
+      {o.detailsHref && <a href={o.detailsHref} className="cc-link-pill" onClick={event => {
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        v.goOrder(o.no);
+      }}>{o.detailsLabel}</a>}
+      {o.needsSupport && <button type="button" onClick={() => v.goOrderComplaint(o.no)} className="cc-link-pill">{T['tracking.support']}</button>}
+    </div>}
     <div data-cc-element="orders.div.010" style={sx("display:flex;align-items:center;gap:10px;margin-top:11px")}>
     <span data-cc-element="orders.span.011" style={sx("flex:1;font:800 14px var(--font-heading)")}>{o.total} <span data-cc-element="orders.span.012" style={sx("font-size:9px")}>{T['common.currency']}</span></span>
     <button data-cc-element="orders.button.013" onClick={o.reorder} disabled={v.busy} className="cc-link-pill">{T['orders.reorder']}</button>
