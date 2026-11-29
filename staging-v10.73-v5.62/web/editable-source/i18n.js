@@ -64,7 +64,7 @@
     'Clear Draft':'مسح المسودة',
     'Test a Point':'اختبار نقطة',
     'Save Draft Boundary':'حفظ مسودة الحدود',
-    'Publish Boundary':'نشر الحدود','Unpublish Boundary':'إلغاء نشر الحدود',
+    'Publish Boundary':'نشر الحدود','Unpublish Boundary':'إلغاء نشر الحدود','Check Overlaps Again':'تحقق من التداخل مجدداً',
     'None':'لا يوجد', 'OPEN':'مفتوح', 'CLOSED':'مغلق', 'BUSY':'مشغول',
     'City Center LIVE Operations':'عمليات سيتي سنتر — مباشر',
     'Call Center Operations':'عمليات مركز الاتصال', 'Branch:':'الفرع:',

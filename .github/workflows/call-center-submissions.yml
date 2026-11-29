@@ -73,6 +73,10 @@ jobs:
           node-version: '24'
       - name: Install local SQL client
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Install PostGIS in the isolated PostgreSQL service
+        run: |
+          docker exec '${{ job.services.postgres.id }}' apt-get update
+          docker exec '${{ job.services.postgres.id }}' apt-get install -y postgresql-17-postgis-3
       - name: Rebuild from empty (explicit PostgreSQL platform, no pg_net)
         run: node tools/database-rebuild/rebuild.cjs --local-platform
       - name: Seed synthetic identities separately and run real database cases

@@ -381,6 +381,18 @@ Deno.serve(async (req) => {
     }
 
     const body = await req.json().catch(() => ({}));
+    if (action === "delivery-boundary-check" && req.method === "POST") {
+      const areaKey = text(body.areaKey, 150);
+      if (!/^[A-Za-z0-9_-]+$/.test(areaKey) || !body.updatedAt) {
+        return json(req, { error: "A saved delivery boundary is required" }, 400);
+      }
+      const response = await rest("rpc/cc_check_delivery_boundary_v1", {
+        method: "POST",
+        body: JSON.stringify({ p_area_key: areaKey, p_expected_updated_at: text(body.updatedAt, 80) }),
+      });
+      const result = await response.json();
+      return response.ok ? json(req, result) : json(req, { error: result?.message || "Could not check the boundary" }, 409);
+    }
     if (action === "delivery-boundary-publication" && req.method === "POST") {
       const areaKey = text(body.areaKey, 150);
       if (!/^[A-Za-z0-9_-]+$/.test(areaKey) || typeof body.publish !== "boolean" || !body.updatedAt) {
@@ -392,7 +404,12 @@ Deno.serve(async (req) => {
           p_expected_published_at: text(body.publishedAt, 80) || null, p_publish: body.publish, p_actor: session.user.id }),
       });
       const boundary = await response.json();
-      if (!response.ok) return json(req, { error: boundary?.message || "Could not update boundary publication" }, 409);
+      if (!response.ok) {
+        if (boundary?.code === "PZ001" && typeof boundary.details === "string") {
+          return json(req, { error: boundary.message, conflicts: JSON.parse(boundary.details) }, 409);
+        }
+        return json(req, { error: boundary?.message || "Could not update boundary publication" }, 409);
+      }
       await audit(session, body.publish ? "publish" : "unpublish", "delivery_boundary", areaKey, null,
         { published_at: boundary.publishedAt });
       return json(req, boundary);

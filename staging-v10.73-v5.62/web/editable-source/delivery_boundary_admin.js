@@ -8,7 +8,8 @@
   const save = document.getElementById('saveDeliveryBoundary');
   const publish = document.getElementById('publishDeliveryBoundary');
   const unpublish = document.getElementById('unpublishDeliveryBoundary');
-  const controls = [el('Undo'), el('Clear'), el('Test'), save, publish, unpublish];
+  const recheck = el('Recheck');
+  const controls = [el('Undo'), el('Clear'), el('Test'), save, publish, unpublish, recheck];
   const tileUrl = window.CC_DELIVERY_MAP_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
   let leaflet;
   let editor;
@@ -50,6 +51,27 @@
   const vertex = ({ lat, lng }) => [Number(lng.toFixed(6)), Number(lat.toFixed(6))];
   function status(message) { el('Status').textContent = message; }
 
+  async function checkBoundary(current) {
+    const updatedAt = current.updatedAt;
+    if (current.checking || current.vertices.length < 3 || !updatedAt) return;
+    current.checking = true;
+    current.validation = null;
+    renderShape(current);
+    try {
+      const result = await window.CCCustomerChannelAdmin.checkDeliveryBoundary({ areaKey: current.area.id, updatedAt });
+      if (editor === current && current.updatedAt === updatedAt) {
+        current.validation = Array.isArray(result.conflicts) ? result : { failed: true };
+      }
+    } catch {
+      if (editor === current && current.updatedAt === updatedAt) current.validation = { failed: true };
+    } finally {
+      if (editor === current && current.updatedAt === updatedAt) {
+        current.checking = false;
+        renderShape(current);
+      }
+    }
+  }
+
   function renderBranches(area) {
     const branches = [area.branch, ...(area.backups || []).map(backup => typeof backup === 'string' ? backup : backup.branch)];
     el('Branches').replaceChildren(...[...new Set(branches.filter(Boolean))].map((branch, index) => {
@@ -68,12 +90,21 @@
     layer.clearLayers();
     const draft = JSON.stringify(vertices);
     const published = current.publishedVertices && JSON.stringify(current.publishedVertices);
+    const dirty = draft !== current.saved;
+    const needsCheck = vertices.length >= 3 && draft !== published;
+    const validation = !dirty && needsCheck ? current.validation : null;
+    const conflicts = validation?.conflicts || [];
     if (published && draft !== published) {
       L.polygon(current.publishedVertices.map(latLng), { color: '#087643', dashArray: '6 5', weight: 2, fill: false, interactive: false }).addTo(layer);
     }
     const path = vertices.map(latLng);
     if (path.length >= 3) L.polygon(path, { color: '#a51d2d', fillOpacity: 0.16, interactive: false }).addTo(layer);
     else if (path.length === 2) L.polyline(path, { color: '#a51d2d', interactive: false }).addTo(layer);
+    for (const conflict of conflicts) {
+      L.geoJSON(conflict.geometry, {
+        interactive: false, style: { className: 'delivery-boundary-overlap', color: '#8d4900', fillColor: '#ffad32', fillOpacity: 0.55, weight: 2 },
+      }).addTo(layer);
+    }
     for (const [index, point] of path.entries()) {
       L.marker(point, {
         draggable: !testing && !saving,
@@ -92,11 +123,18 @@
     el('Test').disabled = saving || vertices.length < 3;
     el('Test').setAttribute('aria-pressed', String(testing));
     current.map.getContainer().classList.toggle('is-testing', testing);
-    const dirty = draft !== current.saved;
-    save.disabled = saving || !dirty || (vertices.length > 0 && vertices.length < 3);
-    publish.disabled = saving || dirty || draft === published || vertices.length < 3;
+    save.disabled = saving || current.checking || !dirty || (vertices.length > 0 && vertices.length < 3);
+    publish.disabled = saving || !needsCheck || dirty || !Array.isArray(validation?.conflicts) || conflicts.length > 0;
     unpublish.hidden = !current.publishedAt;
-    unpublish.disabled = saving || dirty;
+    unpublish.disabled = saving || current.checking || dirty;
+    const canRetry = Boolean(conflicts.length || validation?.failed);
+    recheck.hidden = !canRetry;
+    recheck.disabled = saving || current.checking || !canRetry;
+    el('Conflicts').textContent = conflicts.length
+      ? text('Overlaps published areas: ', 'تتداخل مع مناطق منشورة: ') + conflicts.map(area => text(area.nameEn, area.nameAr)).join(text(', ', '، '))
+      : validation?.failed ? text('Could not check the boundary. Check again before publishing.', 'تعذر التحقق من الحدود. أعد التحقق قبل النشر.')
+      : needsCheck && dirty ? text('Save the draft to check for overlaps.', 'احفظ المسودة للتحقق من التداخل.')
+      : needsCheck && current.checking ? text('Checking for overlaps…', 'جارٍ التحقق من التداخل…') : '';
     el('Publication').textContent = !published ? text('No boundary published.', 'لا توجد حدود منشورة.')
       : draft === published ? text('Published for online delivery.', 'منشورة للتوصيل أونلاين.')
       : text('The published boundary is shown in green. Save and publish to replace it.', 'الحدود المنشورة باللون الأخضر. احفظ المسودة وانشرها لتحديث الحدود.');
@@ -113,6 +151,8 @@
     controls.forEach(button => { button.disabled = true; });
     unpublish.hidden = true;
     el('Publication').textContent = '';
+    el('Conflicts').textContent = '';
+    recheck.hidden = true;
     el('Test').setAttribute('aria-pressed', 'false');
     renderBranches(area);
     status(text('Loading boundary…', 'جارٍ تحميل الحدود…'));
@@ -152,6 +192,7 @@
       map.invalidateSize({ pan: false });
       renderShape(current);
       status('');
+      if (vertices.length >= 3 && current.saved !== JSON.stringify(current.publishedVertices)) void checkBoundary(current);
     } catch (error) { if (editor === current) status(error.message); }
   }
 
@@ -186,7 +227,9 @@
       });
       current.saved = JSON.stringify(result.vertices);
       current.updatedAt = result.updatedAt;
+      current.validation = null;
       status(text('Boundary draft saved.', 'تم حفظ مسودة الحدود.'));
+      if (result.vertices.length >= 3 && current.saved !== JSON.stringify(current.publishedVertices)) void checkBoundary(current);
     } catch (error) {
       status(error.message);
     } finally {
@@ -212,8 +255,12 @@
       current.publishedAt = result.publishedAt;
       current.publishedVertices = result.publishedVertices;
       status(publishing ? text('Boundary published.', 'تم نشر الحدود.') : text('Boundary unpublished.', 'تم إلغاء نشر الحدود.'));
+      if (!publishing) void checkBoundary(current);
     } catch (error) {
-      status(error.message);
+      if (Array.isArray(error.details?.conflicts) && error.details.conflicts.length) {
+        current.validation = { conflicts: error.details.conflicts };
+        status(text('Adjust the draft and save again.', 'عدّل المسودة واحفظها مجدداً.'));
+      } else status(error.message);
     } finally {
       current.saving = false;
       renderShape(current);
@@ -221,6 +268,7 @@
   }
   publish.onclick = () => changePublication(true);
   unpublish.onclick = () => changePublication(false);
+  recheck.onclick = () => { if (editor && !recheck.disabled) void checkBoundary(editor); };
   document.getElementById('openDeliveryBoundary').onclick = () => open(zones().find(area => area.id === state.editingAreaRouteId));
   document.getElementById('closeDeliveryBoundary').onclick = requestClose;
   dialog.addEventListener('cancel', event => { event.preventDefault(); requestClose(); });
