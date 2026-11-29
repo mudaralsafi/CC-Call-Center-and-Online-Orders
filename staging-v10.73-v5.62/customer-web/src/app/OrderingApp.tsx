@@ -19,6 +19,7 @@ import type { Dictionary } from '../i18n';
 import {
   customerRequest,
   CustomerRequestError,
+  getOrderingAvailability,
   readCustomerSession,
   signInCustomer,
   signOutCustomer,
@@ -52,6 +53,8 @@ const asCounts = (v: ModifierValue | undefined): ModifierCounts =>
   v != null && typeof v === 'object' && !Array.isArray(v) ? v : {};
 
 const MAX_CART_LINE_QUANTITY = 100;
+const ORDERING_STATUS_INTERVAL_MS = 15_000;
+const DISABLED_CHANNEL_ERROR = /^(Customer|Delivery|Pickup) channel is disabled$/i;
 
 function mergeCartLine(cart: CartLine[], line: CartLine): CartLine[] {
   const optionKey = JSON.stringify([...line.optionIds].sort());
@@ -89,6 +92,7 @@ interface State {
   authError: string;
   busy: boolean;
   error: string;
+  orderingPaused: boolean;
   signedIn: boolean;
   accountLoading: boolean;
   profile: CustomerProfile | null;
@@ -118,6 +122,8 @@ type Group = ModifierGroupConfig;
 
 export class OrderingApp extends React.Component<Props, State> {
   private submitting = false;
+  private orderingStatusTimer?: number;
+  private orderingStatusRequest?: AbortController;
   private itemReturn: Screen = 'catalog';
   private itemReturnScroll = 0;
   private addressReturn: Screen = 'menu';
@@ -140,6 +146,7 @@ export class OrderingApp extends React.Component<Props, State> {
     authError: '',
     busy: false,
     error: '',
+    orderingPaused: false,
     signedIn: Boolean(readCustomerSession()),
     accountLoading: Boolean(readCustomerSession()),
     profile: null,
@@ -324,12 +331,22 @@ export class OrderingApp extends React.Component<Props, State> {
     this.onPop();
     window.addEventListener('popstate', this.onPop);
     window.addEventListener('storage', this.onStorage);
+    window.addEventListener('focus', this.refreshOrderingStatus);
+    window.addEventListener('online', this.refreshOrderingStatus);
+    document.addEventListener('visibilitychange', this.refreshOrderingStatus);
+    this.orderingStatusTimer = window.setInterval(this.refreshOrderingStatus, ORDERING_STATUS_INTERVAL_MS);
+    void this.refreshOrderingStatus();
     void this.restorePending();
     if (readCustomerSession()) void this.loadAccount();
   }
   componentWillUnmount() {
     window.removeEventListener('popstate', this.onPop);
     window.removeEventListener('storage', this.onStorage);
+    window.removeEventListener('focus', this.refreshOrderingStatus);
+    window.removeEventListener('online', this.refreshOrderingStatus);
+    document.removeEventListener('visibilitychange', this.refreshOrderingStatus);
+    window.clearInterval(this.orderingStatusTimer);
+    this.orderingStatusRequest?.abort();
   }
   componentDidUpdate(_props: Props, previous: State) {
     if (previous.cart !== this.state.cart || previous.orderNote !== this.state.orderNote || previous.promo !== this.state.promo) {
@@ -341,6 +358,28 @@ export class OrderingApp extends React.Component<Props, State> {
     if (event.key === draftKey(this.scope) && !this.submitting) {
       this.setState({ ...readDraft(this.scope), quote: null });
       void this.restorePending();
+    }
+  };
+  private refreshOrderingStatus = async () => {
+    if (document.hidden || this.orderingStatusRequest) return;
+    const request = new AbortController();
+    this.orderingStatusRequest = request;
+    const timeout = window.setTimeout(() => request.abort(), 6_000);
+    try {
+      const orderingPaused = !await getOrderingAvailability(request.signal);
+      if (request.signal.aborted) return;
+      this.setState(state => state.orderingPaused === orderingPaused ? null : {
+        orderingPaused,
+        quote: null,
+        error: state.error === this.t['checkout.unavailable'] ? '' : state.error,
+      }, () => {
+        if (orderingPaused && this.state.screen === 'checkout' && !this.submitting && !this.state.pendingOrder) this.go('cart');
+      });
+    } catch {
+      // Keep the last known state on network failure. The server still validates checkout.
+    } finally {
+      window.clearTimeout(timeout);
+      this.orderingStatusRequest = undefined;
     }
   };
   private restorePending = async () => {
@@ -385,8 +424,11 @@ export class OrderingApp extends React.Component<Props, State> {
     if (cause instanceof CustomerRequestError && error === 'Delivery map pin needs to be confirmed again') {
       error = this.t['address.mapNeedsConfirmation'];
     }
-    if (cause instanceof CustomerRequestError &&
-        /^(No customer-web branch (?:is )?available|Delivery channel is disabled|No customer delivery rule for this area)$/i.test(error)) {
+    if (cause instanceof CustomerRequestError && DISABLED_CHANNEL_ERROR.test(error)) {
+      void this.refreshOrderingStatus();
+      error = this.t['checkout.unavailable'];
+    } else if (cause instanceof CustomerRequestError &&
+        /^(No customer-web branch (?:is )?available|No customer delivery rule for this area)$/i.test(error)) {
       error = this.t['checkout.unavailable'];
     }
     if (cause instanceof CustomerRequestError && /^Checkout total changed\./.test(error)) {
@@ -729,7 +771,7 @@ export class OrderingApp extends React.Component<Props, State> {
 
   private reviewCheckout = async () => {
     if (this.state.pendingOrder) { await this.placeOrder(); return; }
-    if (!this.state.cart.length || this.state.busy || this.state.accountLoading || this.belowMin) return;
+    if (this.state.orderingPaused || !this.state.cart.length || this.state.busy || this.state.accountLoading || this.belowMin) return;
     if (!this.state.signedIn) {
       this.setState({ desiredAfterAuth: 'checkout', screen: 'signin', authError: '' });
       this.push('signin');
@@ -769,6 +811,7 @@ export class OrderingApp extends React.Component<Props, State> {
       // created the order even though its response never reached this browser.
       pending = await window.CustomerSubmission.peek(scope) || this.state.pendingOrder || undefined;
       if (!pending) {
+        if (this.state.orderingPaused) return;
         if (!this.state.quote) {
           this.submitting = false;
           this.setState({ busy: false }, () => { void this.reviewCheckout(); });
@@ -1259,9 +1302,10 @@ export class OrderingApp extends React.Component<Props, State> {
       feeFg: this.fee === 0 ? 'var(--color-accent-700)' : 'inherit',
       showFreeHint: this.freeOver > 0 && this.subtotal < this.freeOver && this.subtotal > 0,
       freeHint: fill(t['cart.freeHint'], { amount: money(Math.max(0, this.freeOver - this.subtotal)) }),
-      checkoutLabel: s.busy || s.accountLoading ? t['cart.checking']
+      orderingPauseNotice: s.orderingPaused && ['menu', 'catalog', 'cats', 'item', 'cart', 'checkout'].includes(s.screen),
+      checkoutLabel: s.orderingPaused && !s.pendingOrder ? t['cart.orderingPaused'] : s.busy || s.accountLoading ? t['cart.checking']
         : this.belowMin ? fill(t['cart.minOrder'], { amount: money(this.minOrder) }) : t['checkout.title'],
-      checkoutDisabled: this.belowMin || s.busy || s.accountLoading,
+      checkoutDisabled: this.belowMin || s.busy || s.accountLoading || (s.orderingPaused && !s.pendingOrder),
 
       /* checkout */
       isLater: s.timeMode === 'later',
@@ -1272,6 +1316,7 @@ export class OrderingApp extends React.Component<Props, State> {
       pickAsap: () => this.setState({ timeMode: 'asap' }),
       cashOnly, cardOpacity: cashOnly ? 0.45 : 1,
       cardTag: cashOnly ? t['common.comingSoon'] : t['common.enabled'],
+      placeOrderDisabled: s.busy || (s.orderingPaused && !s.pendingOrder),
       placeOrder: this.placeOrder,
 
       /* confirmation */

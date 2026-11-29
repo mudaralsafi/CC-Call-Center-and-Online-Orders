@@ -27,6 +27,7 @@ const base='http://127.0.0.1:'+server.address().port;
 const exe=process.env.CC_BROWSER_EXE||(process.platform==='win32'?'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe':undefined);
 const browser=await chromium.launch(exe?{executablePath:exe,headless:true,ignoreDefaultArgs:['--headless=old'],args:['--headless=new']}:{headless:true});
 const sent=[],orders=new Map();let loseResponse=true;
+let acceptingOrders=true;
 const complaints=[];let loseComplaintResponse=true;
 let deliveryUnavailable=false;
 let profilePause;
@@ -41,6 +42,7 @@ const mockCustomer=async route=>{
   if(url.hostname!=='crtaidddnnybksaupidx.supabase.co')return route.abort();
   const action=url.pathname.split('/').pop();let data={};
   if(action==='city-center-customer-public-api')data=bootstrap;
+  else if(action==='ordering-status')data={acceptingOrders};
   else if(action==='token')data={access_token:'fixture-only',expires_at:Date.now()/1000+3600,user:{id:'newly-signed-in'}};
   else if(action==='profile'){
     await profilePause;
@@ -58,11 +60,13 @@ const mockCustomer=async route=>{
     data={reference:'CP-42'};
   }
   else if(action==='quote'){
+    if(!acceptingOrders)return route.fulfill({status:409,contentType:'application/json',body:'{"error":"Delivery channel is disabled"}'});
     if(deliveryUnavailable)return route.fulfill({status:409,contentType:'application/json',body:'{"error":"No customer-web branch is available"}'});
     data={quote:{subtotal:5000,deliveryFee:1000,discount:0,finalTotal:6000,branch:'QA',eta:30}};
   }
   else if(action==='create-order'){
     const payload=JSON.parse(req.postData());sent.push(payload);
+    if(!acceptingOrders&&!orders.has(payload.clientRequestId))return route.fulfill({status:422,contentType:'application/json',body:'{"error":"Delivery channel is disabled"}'});
     if(!orders.has(payload.clientRequestId))orders.set(payload.clientRequestId,{
       orderNo:12345,status:'waiting',finalTotal:6000,
       items:payload.items.map(item=>({...item,modifiers:item.optionIds.map(optionId=>({optionId}))})),
@@ -108,11 +112,37 @@ try {
     profilePause=undefined;
   }
   assert.match(await page.locator('body').innerText(),/Salad/);
+  const pauseNotice=page.locator('.cc-ordering-paused');
+  const pulse=()=>page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  const readCart=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('cc.customer.cart.v1:qa-user')));
+  acceptingOrders=false;
+  await pulse();await pauseNotice.filter({hasText:'Online ordering is temporarily paused'}).waitFor();
+  assert.equal(await el('cart.button.088').isDisabled(),true);
+  assert.deepEqual(await readCart(),saved);
+  await page.goto(base+'/menu?lang=ar');
+  await pauseNotice.filter({hasText:'الطلبات أونلاين متوقفة مؤقتاً'}).waitFor();
+  await el('menu.button.041').waitFor();
+  await page.goto(base+'/cart?lang=en');await pauseNotice.waitFor();
+  assert.deepEqual(await readCart(),saved);
+  acceptingOrders=true;
+  await pulse();await pauseNotice.waitFor({state:'hidden'});
+  await el('cart.button.088').click();await page.waitForURL('**/checkout');
+  acceptingOrders=false;
+  await pulse();await page.waitForURL('**/cart');await pauseNotice.waitFor();
+  assert.equal(await el('cart.button.088').isDisabled(),true);
+  assert.equal(sent.length,0);
+  assert.deepEqual(await readCart(),saved);
+  acceptingOrders=true;
+  await pulse();await pauseNotice.waitFor({state:'hidden'});
+  console.log('PASS: online pause is bilingual, keeps the same cart across reload, and checkout reopens with the same order details');
   await el('cart.button.088').click();await el('checkout.button.058').click();
   await page.getByTestId('pending-order').getByRole('button').waitFor({state:'visible'});
   await page.waitForFunction(()=>!document.querySelector('[data-testid="pending-order"] button').disabled);
-  await page.reload();await page.getByTestId('pending-order').getByRole('button').click();
+  acceptingOrders=false;
+  await page.reload();await pauseNotice.waitFor();await page.getByTestId('pending-order').getByRole('button').click();
   await page.waitForURL('**/order-confirmed');
+  acceptingOrders=true;
+  await pulse();
   assert.equal(orders.size,1);assert.equal(sent.length,2);assert.deepEqual(sent[0],sent[1]);
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('cc.customer.cart.v1:qa-user')).cart.length),0);
   console.log('PASS: cart/options/notes survive refresh; lost response retries one identical order after refresh');

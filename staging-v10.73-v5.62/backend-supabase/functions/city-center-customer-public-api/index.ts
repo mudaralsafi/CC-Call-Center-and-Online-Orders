@@ -24,6 +24,7 @@ const cors = {
 };
 const json = (data: unknown, status = 200, extra: Record<string, string> = {}) =>
   new Response(JSON.stringify(data), { status, headers: { ...cors, ...extra } });
+const noStore = { "Cache-Control": "no-store" };
 
 type BootstrapData = Record<(typeof REQUIRED_ARRAYS)[number], unknown[]> & {
   settings?: Record<string, unknown>;
@@ -176,6 +177,19 @@ Deno.serve(async (req) => {
   const parts = new URL(req.url).pathname.split("/").filter(Boolean);
   const path = parts[parts.length - 1] || "bootstrap";
   const action = path === "city-center-customer-public-api" ? "bootstrap" : path;
+  if (action === "ordering-status") {
+    if (req.method !== "GET") return json({ error: "Method not allowed" }, 405, noStore);
+    try {
+      const response = await rest(`cc_sales_channels?select=active&code=eq.${CUSTOMER_CHANNEL}&limit=1`);
+      if (!response.ok) throw new Error(`Ordering status read failed (${response.status})`);
+      const rows = await response.json();
+      if (!Array.isArray(rows) || typeof rows[0]?.active !== "boolean") throw new Error("Customer channel status is missing");
+      return json({ acceptingOrders: rows[0].active }, 200, noStore);
+    } catch (error) {
+      console.error("Customer ordering status read failed", error);
+      return json({ error: "Ordering status is temporarily unavailable" }, 503, noStore);
+    }
+  }
   if (action !== "bootstrap") return json({ error: "Not found" }, 404);
   try {
     return json(await loadBootstrap(), 200, { "X-City-Center-Cache": "fresh" });

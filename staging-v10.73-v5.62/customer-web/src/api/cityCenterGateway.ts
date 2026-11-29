@@ -137,6 +137,15 @@ export async function getBootstrap(force = false): Promise<JsonObject> {
   return bootstrapPromise;
 }
 
+export async function getOrderingAvailability(signal: AbortSignal): Promise<boolean> {
+  const url = runtime().publicApi.replace(/\/$/, '').replace(/\/bootstrap$/, '');
+  if (!url) return true;
+  const response = await fetch(`${url}/ordering-status`, { headers: publicHeaders(), cache: 'no-store', signal });
+  const status = await responseJson(response);
+  if (typeof status.acceptingOrders !== 'boolean') throw new Error('Invalid ordering status');
+  return status.acceptingOrders;
+}
+
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
