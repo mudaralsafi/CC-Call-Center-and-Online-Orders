@@ -292,13 +292,15 @@ export function AppScreens(v: ViewModel) {
     <span data-cc-element="checkout.span.005" className="cc-action-page-title">{T['checkout.title']}</span>
     <span data-cc-element="checkout.span.006" style={sx("width:20px")}></span>
     </div>
-    <div data-cc-element="checkout.div.007" data-cc-section="checkout.eta" style={sx("background:#201e1d;color:#f3f2f2;padding:13px 16px;display:flex;align-items:center;gap:11px")}>
+    {v.checkoutEta !== null && v.checkoutPricing?.deliveryFee != null && <div data-cc-element="checkout.div.007" data-cc-section="checkout.eta" style={sx("background:#201e1d;color:#f3f2f2;padding:13px 16px;display:flex;align-items:center;gap:11px")}>
     <svg data-cc-element="checkout.svg.008" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent-400)" strokeWidth="2.2" strokeLinecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3.5 2"></path></svg>
-    <div data-cc-element="checkout.div.009" style={sx("flex:1")}><div data-cc-element="checkout.div.010" style={sx("font:800 13px var(--font-heading)")}>{v.areaName} {T['checkout.etaPrefix']} {v.areaMins} {T['common.minutes']}</div><div data-cc-element="checkout.div.011" style={sx("font-size:11px;color:var(--color-neutral-400);margin-top:3px")}>{T['checkout.areaFeeLabel']} {v.areaFee} {T['common.currency']}</div></div>
-    </div>
+    <div data-cc-element="checkout.div.009" style={sx("flex:1")}><div data-cc-element="checkout.div.010" style={sx("font:800 13px var(--font-heading)")}>{v.areaName} {T['checkout.etaPrefix']} {v.checkoutEta} {T['common.minutes']}</div><div data-cc-element="checkout.div.011" style={sx("font-size:11px;color:var(--color-neutral-400);margin-top:3px")}>{T['checkout.areaFeeLabel']} {v.checkoutPricing.deliveryFee} {T['common.currency']}</div></div>
+    </div>}
     <div data-cc-element="checkout.div.012" data-cc-section="checkout.address" style={sx("padding:14px 16px;border-bottom:1px solid var(--color-divider)")}>
     <div data-cc-element="checkout.div.013" style={sx("display:flex;align-items:center;justify-content:space-between;margin-bottom:8px")}><h6 data-cc-element="checkout.h6.014" style={sx("margin:0;font-size:11px;color:var(--color-neutral-600)")}>{T['checkout.addressLabel']}</h6><button data-cc-element="checkout.button.015" onClick={v.goAddress} style={sx("background:none;border:0;padding:0;cursor:pointer;font:700 11px var(--font-heading);color:var(--color-accent-700)")}>{T['common.edit']}</button></div>
-    <div data-cc-element="checkout.div.016" style={sx("font-size:13px;font-weight:600;line-height:1.7")}>{v.addrStreet}<br /><span data-cc-element="checkout.span.017" style={sx("font-weight:400;color:var(--color-neutral-700);font-size:12px")}>{v.addrLandmark} · <bdi dir="ltr">{formatIraqiPhone(v.addrPhone)}</bdi></span></div>
+    <div data-cc-element="checkout.div.016" style={sx("font-size:13px;font-weight:600;line-height:1.7")}>
+      {v.checkoutAddress ? <>{v.checkoutAddress.street}<br /><span data-cc-element="checkout.span.017" style={sx("font-weight:400;color:var(--color-neutral-700);font-size:12px")}>{v.checkoutAddress.details && <>{v.checkoutAddress.details} · </>}<bdi dir="ltr">{formatIraqiPhone(v.addrPhone)}</bdi></span></> : T['checkout.chooseAddress']}
+    </div>
     </div>
     <div data-cc-element="checkout.div.018" data-cc-section="checkout.time" style={sx("padding:14px 16px;border-bottom:1px solid var(--color-divider)")}>
     <h6 data-cc-element="checkout.h6.019" style={sx("margin:0 0 9px;font-size:11px;color:var(--color-neutral-600)")}>{T['checkout.timeLabel']}</h6>
@@ -311,7 +313,7 @@ export function AppScreens(v: ViewModel) {
     <h6 data-cc-element="checkout.h6.025" style={sx("margin:0 0 9px;font-size:11px;color:var(--color-neutral-600)")}>{T['checkout.paymentLabel']}</h6>
     <div data-cc-element="checkout.div.026" style={sx("display:flex;align-items:center;gap:11px;border:2px solid var(--color-accent);background:var(--color-accent-100);padding:13px 12px")}>
     <span data-cc-element="checkout.span.027" style={sx("width:17px;height:17px;border:2px solid var(--color-accent);border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none")}><span data-cc-element="checkout.span.028" style={sx("width:7px;height:7px;background:var(--color-accent);border-radius:50%")}></span></span>
-    <span data-cc-element="checkout.span.029" style={sx("flex:1")}><span data-cc-element="checkout.span.030" style={sx("display:block;font:800 13px var(--font-heading)")}>{T['payment.cash']}</span><span data-cc-element="checkout.span.031" style={sx("display:block;font-size:11px;color:var(--color-neutral-700);margin-top:3px")}>{T['checkout.prepareCash']} {v.total} {T['checkout.forDriver']}</span></span>
+    <span data-cc-element="checkout.span.029" style={sx("flex:1")}><span data-cc-element="checkout.span.030" style={sx("display:block;font:800 13px var(--font-heading)")}>{T['payment.cash']}</span>{v.checkoutPricing && <span data-cc-element="checkout.span.031" style={sx("display:block;font-size:11px;color:var(--color-neutral-700);margin-top:3px")}>{T['checkout.prepareCash']} {v.checkoutPricing.total} {T['checkout.forDriver']}</span>}</span>
     </div>
     <div data-cc-element="checkout.div.032" style={sx(`display:flex;align-items:center;gap:11px;border:2px solid var(--color-divider);border-top:0;padding:13px 12px;opacity:${v.cardOpacity}`)}>
     <span data-cc-element="checkout.span.033" style={sx("width:17px;height:17px;border:2px solid var(--color-neutral-500);border-radius:50%;flex:none")}></span>

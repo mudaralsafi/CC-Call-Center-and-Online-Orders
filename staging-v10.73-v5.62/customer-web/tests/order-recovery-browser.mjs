@@ -920,7 +920,13 @@ try {
   let savedAddresses = [homeAddress, workAddress, retiredAddress];
   await addressContext.route('**/profile', route => route.fulfill({ json: { customer, addresses: savedAddresses } }));
   const removed = [], addressQuotes = [];
-  let removeUnavailable = true;
+  let removeUnavailable = true, addressQuoteUnavailable = false;
+  await addressContext.route('**/address-save', route => {
+    const payload = JSON.parse(route.request().postData());
+    const saved = { ...savedAddresses.find(address => address.id === payload.id), ...payload };
+    savedAddresses = savedAddresses.map(address => address.id === saved.id ? saved : address);
+    return route.fulfill({ json: { address: saved, addresses: savedAddresses } });
+  });
   await addressContext.route('**/address-delete', route => {
     const { id } = JSON.parse(route.request().postData());
     removed.push(id);
@@ -932,8 +938,15 @@ try {
     return route.fulfill({ json: { addresses: savedAddresses } });
   });
   await addressContext.route('**/quote', route => {
-    addressQuotes.push(JSON.parse(route.request().postData()));
-    return route.fulfill({ json: { quote: { subtotal: 5000, deliveryFee: 1000, discount: 0, finalTotal: 6000, eta: 30 } } });
+    const payload = JSON.parse(route.request().postData());
+    addressQuotes.push(payload);
+    if (addressQuoteUnavailable) {
+      addressQuoteUnavailable = false;
+      return route.fulfill({ status: 503, json: { error: 'Temporary error' } });
+    }
+    const moved = savedAddresses.find(address => address.id === payload.addressId)?.area === 'QA2';
+    const deliveryFee = moved ? 2000 : 1000;
+    return route.fulfill({ json: { quote: { subtotal: 5000, deliveryFee, discount: 0, finalTotal: 5000 + deliveryFee, eta: moved ? 47 : 30 } } });
   });
   await addressContext.route('**/track', route => route.fulfill({ json: { order: {
     orderNo: 13511, status: 'delivered', finalTotal: 6000, address: { ...homeAddress, phone: '07701234567' },
@@ -962,6 +975,54 @@ try {
     await addressElement('cart.button.088').click();
     await addressPage.waitForURL('**/checkout');
     assert.deepEqual(addressQuotes.map(quote => quote.addressId), ['qa-home']);
+    const showAddress = addressElement('checkout.div.016');
+    const editSaved = async label => {
+      await addressElement('checkout.button.015').click();
+      await addressPage.getByRole('button', { name: 'Edit ' + label, exact: true }).click();
+    };
+
+    await editSaved('Work');
+    await addressElement('address.input.027').fill('Unsaved work street');
+    await addressElement('address.button.003').click();
+    await addressPage.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+    await showAddress.filter({ hasText: 'Original home street' }).waitFor();
+    assert.equal(addressQuotes.length, 1);
+
+    await editSaved('Work');
+    await addressElement('address.input.027').fill('Updated work street');
+    await addressElement('address.button.041').click();
+    await addressPage.waitForURL('**/checkout');
+    await showAddress.filter({ hasText: 'Original home street' }).waitFor();
+    assert.equal(addressQuotes.length, 1, 'Saving another address leaves the active quote intact');
+    await addressElement('checkout.button.015').click();
+    await savedChoices().filter({ hasText: 'Updated work street' }).waitFor();
+    assert.equal(await savedChoices().filter({ hasText: 'Home' }).getAttribute('aria-pressed'), 'true');
+    await addressPage.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+
+    await editSaved('Home');
+    await addressElement('address.button.015').filter({ hasText: 'Other QA area' }).click();
+    await addressElement('address.input.027').fill('Updated home street');
+    await addressElement('address.button.041').click();
+    await addressPage.waitForURL('**/checkout');
+    await showAddress.filter({ hasText: 'Updated home street' }).waitFor();
+    await addressElement('checkout.div.010').filter({ hasText: /47/ }).waitFor();
+    await addressElement('checkout.span.049').filter({ hasText: /2,000/ }).waitFor();
+    assert.deepEqual(addressQuotes.map(quote => quote.addressId), ['qa-home', 'qa-home']);
+
+    await editSaved('Home');
+    await addressElement('address.input.030').fill('New delivery landmark');
+    addressQuoteUnavailable = true;
+    await addressElement('address.button.041').click();
+    await addressPage.waitForURL('**/checkout');
+    await addressPage.getByRole('alert').filter({ hasText: 'Couldn’t update the delivery fee and arrival time' }).waitFor();
+    assert.equal(await addressElement('checkout.div.007').count(), 0);
+    assert.equal(await addressElement('checkout.span.055').count(), 0);
+    await addressPage.getByRole('button', { name: 'Refresh prices', exact: true }).click();
+    await addressElement('checkout.div.010').filter({ hasText: /47/ }).waitFor();
+    await showAddress.filter({ hasText: 'New delivery landmark' }).waitFor();
+    const quotesBeforeRemoval = addressQuotes.length;
+    assert.equal(quotesBeforeRemoval, 4);
+
     await addressElement('checkout.button.015').click();
     await addressPage.getByRole('button', { name: 'Edit Old address', exact: true }).click();
     await addressElement('address.button.043').click();
@@ -978,7 +1039,7 @@ try {
     assert.deepEqual(removed, ['qa-old', 'qa-old']);
     assert.equal(await savedChoices().filter({ hasText: 'Home' }).getAttribute('aria-pressed'), 'true');
     assert.equal(await savedChoices().filter({ hasText: 'Old address' }).count(), 0);
-    assert.equal(addressQuotes.length, 1);
+    assert.equal(addressQuotes.length, quotesBeforeRemoval);
 
     await addressPage.getByRole('button', { name: 'Edit Home', exact: true }).click();
     await addressElement('address.button.043').click();
@@ -990,11 +1051,12 @@ try {
     await addressElement('cart.button.088').click();
     const remaining = savedChoices().filter({ hasText: 'Work' });
     assert.equal(await remaining.getAttribute('aria-pressed'), 'false');
-    assert.equal(addressQuotes.length, 1, 'Checkout waits for an explicit selection after reload');
+    assert.equal(addressQuotes.length, quotesBeforeRemoval, 'Checkout waits for an explicit selection after reload');
     await remaining.click();
     await addressElement('cart.button.088').click();
     await addressPage.waitForURL('**/checkout');
-    assert.deepEqual(addressQuotes.map(quote => quote.addressId), ['qa-home', 'qa-work']);
+    assert.equal(addressQuotes.length, quotesBeforeRemoval + 1);
+    assert.equal(addressQuotes.at(-1).addressId, 'qa-work');
     assert.equal(addressQuotes.at(-1).items[0].note, 'Retain item note');
 
     await addressPage.goto(base + '/checkout?lang=ar');
@@ -1013,7 +1075,7 @@ try {
   } finally {
     await addressContext.close();
   }
-  console.log('PASS: saved address removal confirms, retries safely, requires a new selection after reload, and preserves past delivery addresses.');
+  console.log('PASS: address edits preserve the chosen destination, refresh selected-address delivery details, and coexist with removal and order history.');
 
   await page.goto(base+'/account?lang=en');
   const notificationSwitch=page.getByRole('switch',{name:/notifications/i});

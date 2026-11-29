@@ -632,11 +632,6 @@ export class OrderingApp extends React.Component<Props, State> {
         addresses,
         selectedAddressId,
         areaIdx: Math.max(0, areaIdx),
-        addr: chosen ? {
-          street: chosen.street,
-          landmark: chosen.details,
-          label: chosen.label || { ar: 'البيت', en: 'Home' },
-        } : this.state.addr,
         quote: state.selectedAddressId === selectedAddressId ? state.quote : null,
       }));
       if (chosen || savedChoice !== null) rememberAddressChoice(scope, selectedAddressId);
@@ -1202,10 +1197,9 @@ export class OrderingApp extends React.Component<Props, State> {
     const areaIdx = this.areaIndexForAddress(address);
     if (areaIdx < 0) return;
     rememberAddressChoice(this.scope, address.id);
-    this.setState((state) => ({
+    this.setState({
       selectedAddressId: address.id, areaIdx, quote: null, priceReview: null, promoIssue: null, addressPickerOpen: false,
-      addr: { ...state.addr, street: address.street, landmark: address.details, label: address.label },
-    }), () => {
+    }, () => {
       if (this.state.screen === 'checkout') void this.reviewCheckout();
       else if (this.state.screen === 'cart' && this.resumePromo) void this.applyPromo();
     });
@@ -1224,7 +1218,7 @@ export class OrderingApp extends React.Component<Props, State> {
       desiredAfterAuth: route === 'signin' ? 'address' : null,
       addressAreaIdx: address ? Math.max(0, this.areaIndexForAddress(address)) : state.areaIdx,
       addr: {
-        ...state.addr, street: address?.street ?? '', landmark: address?.details ?? '',
+        street: address?.street ?? '', landmark: address?.details ?? '',
         label: address?.label || { ar: 'البيت', en: 'Home' },
       },
     }), () => window.scrollTo(0, 0));
@@ -1313,7 +1307,7 @@ export class OrderingApp extends React.Component<Props, State> {
       return;
     }
     this.resumePromo = false;
-    await this.requestCheckoutQuote('cart');
+    await this.requestCheckoutQuote('cart', 'promo');
   };
 
   private reviewCheckout = async () => {
@@ -1333,7 +1327,7 @@ export class OrderingApp extends React.Component<Props, State> {
     await this.requestCheckoutQuote();
   };
 
-  private async requestCheckoutQuote(target: 'checkout' | 'cart' = 'checkout') {
+  private async requestCheckoutQuote(target: Screen = 'checkout', reason: 'checkout' | 'promo' | 'address' = 'checkout') {
     const scope = this.scope;
     const { cart, selectedAddressId, screen, promo } = this.state;
     const address = this.currentAddress();
@@ -1368,13 +1362,14 @@ export class OrderingApp extends React.Component<Props, State> {
           if (screen === 'checkout') this.go('cart');
           return;
         }
-        if (target === 'cart' && (!(cause instanceof CustomerRequestError) || cause.status >= 500)) {
+        const unavailable = !(cause instanceof CustomerRequestError) || cause.status >= 500;
+        if (reason === 'promo' && unavailable) {
           this.setState({ quote: null, promoIssue: { key: 'cart.promoCheckFailed' } });
           return;
         }
         if (screen === 'checkout' && this.cartValidationError(cause)) this.go('cart');
-        this.fail(this.state.priceReview && (!(cause instanceof CustomerRequestError) || cause.status >= 500)
-          ? new Error(this.t['checkout.priceRefreshFailed']) : cause);
+        if (reason === 'address' && unavailable) this.fail(new Error(this.t['checkout.deliveryRefreshFailed']));
+        else this.fail(this.state.priceReview && unavailable ? new Error(this.t['checkout.priceRefreshFailed']) : cause);
       }
     } finally {
       if (this.scope === scope) this.setState({ busy: false });
@@ -1482,8 +1477,15 @@ export class OrderingApp extends React.Component<Props, State> {
     const areaIdx = this.state.addressAreaIdx ?? this.state.areaIdx;
     const area = this.AREAS[areaIdx];
     if (!area) return;
+    const scope = this.scope;
+    const { editingAddressId } = this.state;
+    const previous = this.state.addresses.find((address) => address.id === editingAddressId);
+    if (editingAddressId && !previous) {
+      this.setState({ error: this.t['address.saveFailed'] });
+      return;
+    }
+    const sameAccount = () => this.scope === scope && readCustomerSession()?.user?.id === scope;
     this.setState({ busy: true, error: '' });
-    const previous = this.state.addresses.find((address) => address.id === this.state.editingAddressId);
     const preserveCoordinates = previous && this.areaIndexForAddress(previous) === areaIdx;
     try {
       const body = await customerRequest<{ address: CustomerAddress; addresses: CustomerAddress[] }>('address-save', {
@@ -1495,17 +1497,36 @@ export class OrderingApp extends React.Component<Props, State> {
         latitude: preserveCoordinates ? previous.latitude : undefined,
         longitude: preserveCoordinates ? previous.longitude : undefined,
       });
-      rememberAddressChoice(this.scope, body.address.id);
-      const target = this.addressReturn;
-      this.setState({
-        addresses: body.addresses || [], selectedAddressId: body.address.id, areaIdx, quote: null, priceReview: null, promoIssue: null, busy: false,
-        screen: target, editingAddressId: null, addressRemoval: null, addressAreaIdx: null,
-      }, () => {
-        if (target === 'checkout') void this.reviewCheckout();
-        else if (target === 'cart' && this.resumePromo) void this.applyPromo();
+      if (!sameAccount()) return;
+      if (!Array.isArray(body.addresses) || !body.address?.id ||
+          (editingAddressId && body.address.id !== editingAddressId) ||
+          !body.addresses.some(address => address.id === body.address.id)) throw new Error(this.t['address.saveFailed']);
+      const editing = this.state.screen === 'address' && this.state.editingAddressId === editingAddressId;
+      const currentId = this.state.selectedAddressId;
+      const preferred = currentId ?? (!editingAddressId && editing ? body.address.id : null);
+      const chosen = body.addresses.find(address => address.id === preferred);
+      const selectedAddressId = chosen?.id ?? null;
+      const selectedChanged = selectedAddressId !== currentId || selectedAddressId === body.address.id;
+      if (selectedChanged) rememberAddressChoice(scope, selectedAddressId);
+      const returnTo = editing ? this.addressReturn : this.state.screen;
+      const target = selectedChanged && !chosen && returnTo === 'checkout' ? 'cart' : returnTo;
+      if (editing || target !== this.state.screen) this.push(target);
+      this.setState(state => ({
+        addresses: body.addresses, selectedAddressId, busy: false, screen: target,
+        areaIdx: chosen ? Math.max(0, this.areaIndexForAddress(chosen)) : state.areaIdx,
+        quote: selectedChanged ? null : state.quote,
+        priceReview: selectedChanged ? null : state.priceReview,
+        promoIssue: selectedChanged ? null : state.promoIssue,
+        addressPickerOpen: (!chosen && returnTo === 'checkout') || state.addressPickerOpen,
+        editingAddressId: editing ? null : state.editingAddressId,
+        addressRemoval: editing ? null : state.addressRemoval,
+        addressAreaIdx: editing ? null : state.addressAreaIdx,
+      }), () => {
+        if (!selectedChanged || !chosen) return;
+        if (target === 'cart' && this.resumePromo) void this.applyPromo();
+        else if (this.state.cart.length) void this.requestCheckoutQuote(target, 'address');
       });
-      this.push(target);
-    } catch (cause) { this.fail(cause); }
+    } catch (cause) { if (sameAccount()) this.fail(cause); }
   };
 
   private continueEmail = () => {
@@ -1976,6 +1997,8 @@ export class OrderingApp extends React.Component<Props, State> {
       checkoutDisabled: this.belowMin || s.busy || s.accountLoading,
 
       /* checkout */
+      checkoutAddress: this.currentAddress(),
+      checkoutEta: s.quote && Number.isFinite(s.quote.eta) && s.quote.eta > 0 ? s.quote.eta : null,
       checkoutLineTotals,
       checkoutPricing: checkoutAmountsToShow && {
         subtotal: money(checkoutAmountsToShow.subtotal), total: money(checkoutAmountsToShow.finalTotal),

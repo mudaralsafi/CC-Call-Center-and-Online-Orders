@@ -205,6 +205,8 @@ export interface ViewModel {
   checkoutLabel: string; checkoutDisabled: boolean;
 
   /* checkout */
+  checkoutAddress: { street: string; details: string } | null;
+  checkoutEta: number | null;
   checkoutLineTotals: string[];
   checkoutPricing: {
     subtotal: string; total: string; deliveryFee: string | null; rounding: string | null;
