@@ -58,6 +58,7 @@ function applyTheme(config: CCConfig) {
 
 function CustomerSite() {
   const { config, ready, error, reload } = useConfig();
+  const inDesignPreview = useRef(window.parent !== window && new URLSearchParams(window.location.search).get('preview') === 'design').current;
   const [locale, setLocale] = useState<Locale>(() => initialLocale(config));
   const [splashDone, setSplashDone] = useState(() => window.parent !== window);
   const [welcome, setWelcome] = useState<'language' | 'welcome' | null>(() => {
@@ -79,7 +80,7 @@ function CustomerSite() {
   }, [splashDone]);
 
   useEffect(() => { if (ready && !explicitLocale.current) setLocale(config.locale.default); }, [ready, config.locale.default]);
-  useEffect(() => { if (ready) localStorage.setItem(LOCALE_KEY, locale); }, [locale, ready]);
+  useEffect(() => { if (ready && !inDesignPreview) localStorage.setItem(LOCALE_KEY, locale); }, [locale, ready, inDesignPreview]);
   useEffect(() => {
     document.documentElement.lang = locale;
     document.documentElement.dir = localeDir(locale);
