@@ -4,7 +4,7 @@ For empty disposable **local engineering fixtures only**. Not a Supabase deploym
 
 ## Run
 
-Requirements: Node 24, dedicated PostgreSQL 17.6 at **127.0.0.1:55437**, pgcrypto, local user postgres with fixture-creation privileges. Never forward this port to hosted infrastructure. Set CC_TEST_PSQL to a local psql executable and CC_TEST_DB to a NEW city_center_rebuild_<unique> name.
+Requirements: Node 24, dedicated PostgreSQL 17 at **127.0.0.1:55437**, pgcrypto and PostGIS available on that server, and a local postgres user with fixture-creation privileges. Never forward this port to hosted infrastructure. Set CC_TEST_PSQL to a local psql executable and CC_TEST_DB to a NEW city_center_rebuild_<unique> name.
 
 ```sh
 node tools/database-rebuild/rebuild.cjs --local-platform
@@ -14,9 +14,9 @@ node --test --test-isolation=none tests/reliability-hardening/database.test.cjs 
 
 PowerShell variables: `$env:CC_TEST_DB='city_center_rebuild_unique'`; POSIX: `export CC_TEST_DB=city_center_rebuild_unique`. Choose a fresh name for each run; existing databases are preserved.
 
-The first command creates a database from template0, synthetic platform prerequisites, a source-verified legacy foundation, and runs all **98 migrations in filename order** using the recipe below. It verifies zero staff/shared credentials/sessions/orders. Per-step hashes, adjustments, durations and results go to ignored outputs/local-rebuild-<database>.json. The second command separately creates two synthetic audit identities, not business accounts.
+The first command creates a database from template0, synthetic platform prerequisites, a source-verified legacy foundation, and runs the migrations in filename order using the recipe below. It verifies zero staff/shared credentials/sessions/orders. Per-step hashes, adjustments, durations and results go to ignored outputs/local-rebuild-<database>.json. The second command separately creates two synthetic audit identities, not business accounts.
 
-Only --local-platform execution is enabled. Unverified full Supabase platform execution deliberately fails before creating a database. CI uses official postgres:17.6 pinned by digest, an ephemeral service, and loopback-only port mapping. Its trust authentication is solely for that isolated CI service.
+Only --local-platform execution is enabled. Unverified full Supabase platform execution deliberately fails before creating a database. CI uses PostgreSQL 17 with PostGIS in an image pinned by digest, an ephemeral service, and loopback-only port mapping. Its trust authentication is solely for that isolated CI service.
 
 ## Source provenance and explicit adjustments
 

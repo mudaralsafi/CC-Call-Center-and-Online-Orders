@@ -41,6 +41,11 @@ async function main() {
       name_ar: 'منطقة تجريبية', primary_branch_id: 'qa-branch', delivery_fee: 2000, base_eta_minutes: 45,
       online_enabled: true, active: true, minimum_order: 0 };
     let boundary = { vertices: [], updatedAt: null, publishedVertices: null, publishedAt: null };
+    let checkOverlaps = true;
+    let conflictOnPublish = true;
+    const conflict = { areaKey: 'nearby', nameEn: 'Nearby area', nameAr: 'منطقة مجاورة', geometry: {
+      type: 'Polygon', coordinates: [[[44.31, 33.29], [44.34, 33.29], [44.34, 33.32], [44.31, 33.29]]],
+    } };
     const onlineCategory = { id: 'qa-category', name_en: 'Online specials', name_ar: 'عروض أونلاين', is_active: true };
     const onlineOnly = [];
     let item = { id: 'qa-online-item', sku: 'CC-1001', base_sku: 'CC-1001', base_price: 5000, price: 5000,
@@ -158,9 +163,19 @@ async function main() {
         assert.equal(payload.areaKey, testArea.id);
         assert.equal(payload.updatedAt, boundary.updatedAt);
         assert.equal(payload.publishedAt, boundary.publishedAt);
+        if (payload.publish && conflictOnPublish) {
+          conflictOnPublish = false;
+          return route.fulfill({ status: 409, json: { error: 'Boundary overlaps', conflicts: [conflict] } });
+        }
         boundary = { ...boundary, publishedVertices: payload.publish ? boundary.vertices : null,
           publishedAt: payload.publish ? '2026-11-27T12:00:01Z' : null };
         return route.fulfill({ json: boundary });
+      }
+      if (endpoint === 'delivery-boundary-check') {
+        assert.equal(token, 'qa-admin');
+        assert.equal(req.postDataJSON().areaKey, testArea.id);
+        assert.equal(req.postDataJSON().updatedAt, boundary.updatedAt);
+        return route.fulfill({ json: { conflicts: checkOverlaps ? [conflict] : [] } });
       }
       if (endpoint === 'bootstrap') return route.fulfill({ json: { user: users[token],
         state: { cc74_menu: [{sku:'CC-1001',name:'Synthetic Burger',category:'Burgers',price:item.base_price}],
@@ -350,6 +365,16 @@ async function main() {
     await page.locator('#saveDeliveryBoundary').click();
     await page.locator('#deliveryBoundaryStatus').filter({ hasText: 'Boundary draft saved.' }).waitFor();
     assert.equal(boundary.publishedAt, null);
+    await page.locator('#deliveryBoundaryConflicts').getByText('Overlaps published areas: Nearby area', { exact: true }).waitFor();
+    assert.equal(await map.locator('.delivery-boundary-overlap').count(), 1);
+    assert.equal(await page.locator('#publishDeliveryBoundary').isDisabled(), true);
+    checkOverlaps = false;
+    await page.locator('#deliveryBoundaryRecheck').click();
+    page.once('dialog', confirmation => confirmation.accept());
+    await page.locator('#publishDeliveryBoundary').click();
+    await page.locator('#deliveryBoundaryConflicts').getByText('Overlaps published areas: Nearby area', { exact: true }).waitFor();
+    assert.equal(boundary.publishedAt, null);
+    await page.locator('#deliveryBoundaryRecheck').click();
     page.once('dialog', confirmation => confirmation.accept());
     await page.locator('#publishDeliveryBoundary').click();
     await page.locator('#deliveryBoundaryStatus').getByText('Boundary published.', { exact: true }).waitFor();
@@ -364,7 +389,7 @@ async function main() {
     assert.equal(boundary.publishedAt, null);
     await page.locator('#closeDeliveryBoundary').click();
     await page.locator('#closeAreaDrawer').click();
-    console.log('PASS Delivery Settings saves, publishes and unpublishes a boundary without changing branch closures');
+    console.log('PASS Delivery Settings highlights named overlaps, blocks a conflicting publish, and publishes after a clean check');
 
     await page.locator('#adminNavigation [data-atab="home"]').click();
     await page.locator('#adminHome').waitFor();

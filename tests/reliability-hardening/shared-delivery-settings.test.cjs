@@ -23,11 +23,11 @@ function updateRoute(fee, eta, backups) {
     where key='cc6_area_routes';`;
 }
 
-function rejects(expression, reason) {
+function rejects(expression, reason, code = 'P0001') {
   return `do $case$ begin
     perform ${expression};
     raise exception 'The operation was expected to fail';
-    exception when raise_exception then
+    exception when sqlstate ${lit(code)} then
       if position(${lit(reason)} in sqlerrm)=0 then raise; end if;
   end $case$;`;
 }
@@ -148,13 +148,55 @@ test('a published sample pin routes to the backup during a primary closure and r
   });
 });
 
-test('overlapping published areas return an ambiguous pin instead of selecting either area', async () => {
+test('adjacent areas can publish and overlapping drafts leave their published map intact', async () => {
+  const adjacentKey = 'ar_demo_karrada';
+  const left = [[44.31, 33.29], [44.35, 33.29], [44.35, 33.35], [44.31, 33.35]];
+  const right = [[44.35, 33.29], [44.39, 33.29], [44.39, 33.35], [44.35, 33.35]];
+  const overlapping = [[44.33, 33.31], [44.38, 33.31], [44.38, 33.34], [44.33, 33.34]];
+  const contained = [[44.32, 33.30], [44.34, 33.30], [44.34, 33.33], [44.32, 33.33]];
+  const date = (table, key = 'updatedAt') => `(select (result->>'${key}')::timestamptz from ${table})`;
+  const save = (key, shape, version = 'null') => `public.cc_save_delivery_boundary_v1(${lit(key)},${lit(shape)},${version},null)`;
+  const check = (key, draft) => `public.cc_check_delivery_boundary_v1(${lit(key)},${date(draft)})`;
+  const publish = (key, draft, previous = 'null') =>
+    `public.cc_publish_delivery_boundary_v1(${lit(key)},${date(draft)},${previous},true,null)`;
   const result = await q(`begin;
-    create temp table map_drafts as
-      select area_key, public.cc_save_delivery_boundary_v1(area_key,${lit(boundary)},null,null) as saved
-      from (values (${lit(areaKey)}), ('ar_demo_karrada')) areas(area_key);
-    select public.cc_publish_delivery_boundary_v1(area_key,(saved->>'updatedAt')::timestamptz,null,true,null) from map_drafts;
-    select public.cc_resolve_delivery_location_v1('customer_web',33.32,44.35);
+    create temp table left_draft as select ${save(areaKey, left)} as result;
+    select ${publish(areaKey, 'left_draft')};
+    create temp table right_draft as select ${save(adjacentKey, right)} as result;
+    create temp table adjacency as select ${check(adjacentKey,'right_draft')} as result;
+    create temp table right_publication as select ${publish(adjacentKey, 'right_draft')} as result;
+    create temp table crossing_draft as select ${save(adjacentKey, overlapping, date('right_draft'))} as result;
+    create temp table conflict_check as select ${check(adjacentKey,'crossing_draft')} as result;
+    ${rejects(publish(adjacentKey,'crossing_draft', date('right_publication','publishedAt')), 'Boundary overlaps', 'PZ001')}
+    create temp table contained_draft as select ${save(adjacentKey, contained, date('crossing_draft'))} as result;
+    select jsonb_build_object(
+      'touching',(select result->'conflicts' from adjacency),
+      'conflicts',(select jsonb_array_length(result->'conflicts') from conflict_check),
+      'name',(select result#>>'{conflicts,0,nameEn}' from conflict_check),
+      'conflictingKey',(select result#>>'{conflicts,0,areaKey}' from conflict_check),
+      'overlay',(select result#>>'{conflicts,0,geometry,type}' from conflict_check),
+      'contained',jsonb_array_length(${check(adjacentKey,'contained_draft')}->'conflicts'),
+      'oldOutline',(select b.published_vertices from cc_delivery_area_boundaries b join cc_area_routes_core r on r.id=b.route_id where r.legacy_id=${lit(adjacentKey)}),
+      'left',public.cc_resolve_delivery_location_v1('customer_web',33.32,44.34)#>>'{area,routingKey}',
+      'right',public.cc_resolve_delivery_location_v1('customer_web',33.32,44.36)#>>'{area,routingKey}',
+      'private',not has_function_privilege('authenticated','public.cc_check_delivery_boundary_v1(text,timestamptz)','execute'));
     rollback;`);
-  assert.deepEqual(result, { status: 'overlap' });
+  assert.deepEqual(result, {
+    touching: [], conflicts: 1, name: 'Mansour', conflictingKey: areaKey, overlay: 'Polygon',
+    contained: 1, oldOutline: right, left: 'Mansour', right: 'Karrada', private: true,
+  });
+});
+
+test('simultaneous overlapping publishes can only publish one area', async () => {
+  const keys = [areaKey, 'ar_demo_karrada'];
+  try {
+    const starts = await Promise.all(keys.map(key => q(`select public.cc_save_delivery_boundary_v1(${lit(key)},${lit(boundary)},null,null);`)));
+    const published = await Promise.allSettled(keys.map((key, index) => q(`
+      select public.cc_publish_delivery_boundary_v1(${lit(key)},${lit(starts[index].updatedAt)},null,true,null);`)));
+    assert.equal(published.filter(entry => entry.status === 'fulfilled').length, 1);
+    assert.match(String(published.find(entry => entry.status === 'rejected').reason), /Boundary overlaps/);
+  } finally {
+    await q(`delete from cc_delivery_area_boundaries where route_id in
+      (select id from cc_area_routes_core where legacy_id in (${keys.map(lit).join(',')}));`);
+  }
 });

@@ -23,13 +23,13 @@
   const checked=value=>yes(value)?'checked':'';
   const selected=(a,b)=>String(a??'')===String(b??'')?'selected':'';
   const validTabs=new Set(['overview','menu','modifiers','delivery','branches','providers','history']);
-  async function request(action,method='GET',body=null){
+  async function request(action,method='GET',body=null,signal){
     if(typeof liveToken==='undefined'||!liveToken)throw new Error('Sign in again to manage Customer Web.');
     const form=body instanceof FormData;
     const headers={'Authorization':'Bearer '+liveToken};if(!form)headers['Content-Type']='application/json';
-    const response=await fetch(`${API}/${action}`,{method,headers,body:body==null?undefined:(form?body:JSON.stringify(body))});
+    const response=await fetch(`${API}/${action}`,{method,headers,signal,body:body==null?undefined:(form?body:JSON.stringify(body))});
     let payload={};try{payload=await response.json()}catch{payload={error:'Invalid server response'}}
-    if(!response.ok)throw new Error(payload.error||`Request failed (${response.status})`);
+    if(!response.ok)throw Object.assign(new Error(payload.error||`Request failed (${response.status})`),{details:payload});
     return payload;
   }
 
@@ -333,6 +333,7 @@
     openItemPricing,
     loadDeliveryBoundary(areaKey){return request('delivery-boundary?areaKey='+encodeURIComponent(areaKey))},
     saveDeliveryBoundary(body){return request('delivery-boundary','POST',body)},
+    checkDeliveryBoundary(body){return request('delivery-boundary-check','POST',body,AbortSignal.timeout(8000))},
     publishDeliveryBoundary(body){return request('delivery-boundary-publication','POST',body)},
     invalidateCatalog(){
       lastLoadedAt=0;
