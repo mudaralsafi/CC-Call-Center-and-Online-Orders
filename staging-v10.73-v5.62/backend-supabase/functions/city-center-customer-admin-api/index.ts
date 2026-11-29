@@ -344,8 +344,9 @@ Deno.serve(async (req) => {
       if (!/^[A-Za-z0-9_-]+$/.test(areaKey)) return json(req, { error: "Area is required" }, 400);
       const [area] = await readRows(`cc_area_routes_core?select=id&active=eq.true&legacy_id=eq.${encodeURIComponent(areaKey)}&limit=1`);
       if (!area) return json(req, { error: "Delivery area was not found" }, 404);
-      const [boundary] = await readRows(`cc_delivery_area_boundaries?select=vertices,updated_at&route_id=eq.${area.id}&limit=1`);
-      return json(req, { vertices: boundary?.vertices || [], updatedAt: boundary?.updated_at || null });
+      const [boundary] = await readRows(`cc_delivery_area_boundaries?select=vertices,updated_at,published_vertices,published_at&route_id=eq.${area.id}&limit=1`);
+      return json(req, { vertices: boundary?.vertices || [], updatedAt: boundary?.updated_at || null,
+        publishedVertices: boundary?.published_vertices || null, publishedAt: boundary?.published_at || null });
     }
 
     if (action === "item-pricing" && req.method === "GET") {
@@ -380,6 +381,22 @@ Deno.serve(async (req) => {
     }
 
     const body = await req.json().catch(() => ({}));
+    if (action === "delivery-boundary-publication" && req.method === "POST") {
+      const areaKey = text(body.areaKey, 150);
+      if (!/^[A-Za-z0-9_-]+$/.test(areaKey) || typeof body.publish !== "boolean" || !body.updatedAt) {
+        return json(req, { error: "A saved delivery boundary is required" }, 400);
+      }
+      const response = await rest("rpc/cc_publish_delivery_boundary_v1", {
+        method: "POST",
+        body: JSON.stringify({ p_area_key: areaKey, p_expected_updated_at: text(body.updatedAt, 80),
+          p_expected_published_at: text(body.publishedAt, 80) || null, p_publish: body.publish, p_actor: session.user.id }),
+      });
+      const boundary = await response.json();
+      if (!response.ok) return json(req, { error: boundary?.message || "Could not update boundary publication" }, 409);
+      await audit(session, body.publish ? "publish" : "unpublish", "delivery_boundary", areaKey, null,
+        { published_at: boundary.publishedAt });
+      return json(req, boundary);
+    }
 
     if (action === "delivery-boundary" && req.method === "POST") {
       const areaKey = text(body.areaKey, 150);

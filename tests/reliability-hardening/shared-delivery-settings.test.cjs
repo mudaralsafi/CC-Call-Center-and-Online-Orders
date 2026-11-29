@@ -98,3 +98,63 @@ test('the drawing draft is tied to the same area, checks shape and edit version,
     rollback;`);
   assert.deepEqual(result, { saved: boundary, cleared: [], same_route: true, private: true });
 });
+
+test('a published sample pin routes to the backup during a primary closure and returns to the primary on reopening', async () => {
+  const inside = "public.cc_resolve_delivery_location_v1('customer_web',33.32,44.35)";
+  const outside = "public.cc_resolve_delivery_location_v1('customer_web',33.47,44.57)";
+  const quote = "public.cc_quote_customer_channel_order_secure('customer_web','d543746d-3dc2-425a-bcd5-0df32d3f43f3','d8aff313-a66c-47ca-a4b6-960c62312040','[{\"sku\":\"CC-1001\",\"qty\":1}]','now',null,'2026-11-27T10:00:00Z')";
+  const originalDraft = "(select (saved->>'updatedAt')::timestamptz from boundary_draft)";
+  const publishedAt = "(select (saved->>'publishedAt')::timestamptz from boundary_publication)";
+  const publish = (draft, version, on = true) =>
+    `public.cc_publish_delivery_boundary_v1(${lit(areaKey)},${draft},${version},${on},null)`;
+  const result = await q(`begin;
+    ${updateRoute(2000, 45, [{ branch: backup, rank: 1 }])}
+    insert into cc_customers_core(id,phone,normalized_phone,first_name,last_name)
+      values('d543746d-3dc2-425a-bcd5-0df32d3f43f3','07000000000','qa-map-customer','Synthetic','Customer');
+    insert into cc_customer_addresses_core(id,customer_id,area,street,latitude,longitude,location_source)
+      values('d8aff313-a66c-47ca-a4b6-960c62312040','d543746d-3dc2-425a-bcd5-0df32d3f43f3','Mansour','Sample street',33.32,44.35,'customer_web_boundary');
+    create temp table boundary_draft as select public.cc_save_delivery_boundary_v1(${lit(areaKey)},${lit(boundary)},null,null) as saved;
+    create temp table before_publish as select ${inside} as location;
+    ${rejects(quote, 'Delivery map pin needs to be confirmed again')}
+    create temp table boundary_publication as select ${publish(originalDraft, 'null')} as saved;
+    ${rejects(publish(originalDraft, 'null'), 'Boundary changed')}
+    create temp table boundary_catalog as select public.cc_customer_public_bootstrap_v2('customer_web') as data;
+    create temp table primary_quote as select ${quote} as result;
+    ${areaSwitch(primary, true)}
+    create temp table backup_quote as select ${quote} as result;
+    ${areaSwitch(backup, true)}
+    ${rejects(quote, 'No customer-web branch')}
+    ${areaSwitch(primary, false)}
+    create temp table reopened_quote as select ${quote} as result;
+    create temp table cleared_draft as select public.cc_save_delivery_boundary_v1(${lit(areaKey)},'[]',${originalDraft},null) as saved;
+    ${rejects(publish(originalDraft, publishedAt), 'Boundary changed')}
+    create temp table after_draft_change as select ${inside} as location;
+    select ${publish("(select (saved->>'updatedAt')::timestamptz from cleared_draft)", publishedAt, false)};
+    ${rejects(quote, 'Delivery map pin needs to be confirmed again')}
+    select jsonb_build_object(
+      'draft_status',(select location->>'status' from before_publish),
+      'public_coverage',(select entry->'has_published_boundary' from boundary_catalog,jsonb_array_elements(data->'areas') entry where entry->>'area'='Mansour'),
+      'outside',${outside}->>'status',
+      'area',(select location#>>'{area,routingKey}' from after_draft_change),
+      'primary',(select result#>>'{route,branch}' from primary_quote),
+      'backup',(select result#>>'{route,branch}' from backup_quote),
+      'reopened',(select result#>>'{route,branch}' from reopened_quote),
+      'unpublished',${inside}->>'status',
+      'private',not has_function_privilege('authenticated','public.cc_resolve_delivery_location_v1(text,double precision,double precision)','execute'));
+    rollback;`);
+  assert.deepEqual(result, {
+    draft_status: 'outside', public_coverage: true, outside: 'outside', area: 'Mansour',
+    primary, backup, reopened: primary, unpublished: 'outside', private: true,
+  });
+});
+
+test('overlapping published areas return an ambiguous pin instead of selecting either area', async () => {
+  const result = await q(`begin;
+    create temp table map_drafts as
+      select area_key, public.cc_save_delivery_boundary_v1(area_key,${lit(boundary)},null,null) as saved
+      from (values (${lit(areaKey)}), ('ar_demo_karrada')) areas(area_key);
+    select public.cc_publish_delivery_boundary_v1(area_key,(saved->>'updatedAt')::timestamptz,null,true,null) from map_drafts;
+    select public.cc_resolve_delivery_location_v1('customer_web',33.32,44.35);
+    rollback;`);
+  assert.deepEqual(result, { status: 'overlap' });
+});

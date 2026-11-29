@@ -22,6 +22,7 @@ import {
   readCustomerSession,
   signInCustomer,
   signOutCustomer,
+  type ConfirmedDeliveryPin,
   type CustomerAddress,
   type CustomerOrder,
   type CustomerProfile,
@@ -97,6 +98,8 @@ interface State {
   addressPickerOpen: boolean;
   editingAddressId: string | null;
   addressAreaIdx: number | null;
+  addressMapOpen: boolean;
+  addressPin: ConfirmedDeliveryPin | null;
   quote: TrustedQuote | null;
   desiredAfterAuth: Screen | null;
   pendingOrder: PendingOrder | null;
@@ -146,6 +149,8 @@ export class OrderingApp extends React.Component<Props, State> {
     addressPickerOpen: false,
     editingAddressId: null,
     addressAreaIdx: null,
+    addressMapOpen: false,
+    addressPin: null,
     quote: null,
     desiredAfterAuth: null,
     pendingOrder: null,
@@ -377,6 +382,9 @@ export class OrderingApp extends React.Component<Props, State> {
 
   private fail = (cause: unknown) => {
     let error = cause instanceof Error ? cause.message : String(cause);
+    if (cause instanceof CustomerRequestError && error === 'Delivery map pin needs to be confirmed again') {
+      error = this.t['address.mapNeedsConfirmation'];
+    }
     if (cause instanceof CustomerRequestError &&
         /^(No customer-web branch (?:is )?available|Delivery channel is disabled|No customer delivery rule for this area)$/i.test(error)) {
       error = this.t['checkout.unavailable'];
@@ -526,7 +534,7 @@ export class OrderingApp extends React.Component<Props, State> {
     }
   };
 
-  private areaIndexForAddress(address: CustomerAddress) {
+  private areaIndexForAddress(address: Pick<CustomerAddress, 'area'>) {
     return this.AREAS.findIndex((area) =>
       area.routingKey === address.area || area.name.ar === address.area || area.name.en === address.area);
   }
@@ -696,6 +704,9 @@ export class OrderingApp extends React.Component<Props, State> {
       screen: route,
       addressPickerOpen: false,
       editingAddressId: address?.id ?? null,
+      addressMapOpen: false,
+      addressPin: address?.hasMapPin && typeof address.latitude === 'number' && typeof address.longitude === 'number'
+        ? { latitude: address.latitude, longitude: address.longitude, routingKey: address.area } : null,
       desiredAfterAuth: route === 'signin' ? 'address' : null,
       addressAreaIdx: address ? Math.max(0, this.areaIndexForAddress(address)) : state.areaIdx,
       addr: {
@@ -707,7 +718,13 @@ export class OrderingApp extends React.Component<Props, State> {
 
   private backFromAddress = () => {
     this.push(this.addressReturn);
-    this.setState({ screen: this.addressReturn, addressPickerOpen: true, editingAddressId: null, addressAreaIdx: null });
+    this.setState({ screen: this.addressReturn, addressPickerOpen: true, editingAddressId: null, addressAreaIdx: null,
+      addressMapOpen: false, addressPin: null });
+  };
+
+  private confirmAddressPin = (pin: ConfirmedDeliveryPin) => {
+    const index = this.areaIndexForAddress({ area: pin.routingKey });
+    this.setState({ addressPin: pin, addressMapOpen: false, addressAreaIdx: index < 0 ? null : index, error: '' });
   };
 
   private reviewCheckout = async () => {
@@ -811,7 +828,8 @@ export class OrderingApp extends React.Component<Props, State> {
     }
     const areaIdx = this.state.addressAreaIdx ?? this.state.areaIdx;
     const area = this.AREAS[areaIdx];
-    if (!area) return;
+    const mapPin = this.state.addressPin;
+    if (!mapPin && !area) return;
     this.setState({ busy: true, error: '' });
     const previous = this.state.addresses.find((address) => address.id === this.state.editingAddressId);
     const preserveCoordinates = previous && this.areaIndexForAddress(previous) === areaIdx;
@@ -819,17 +837,21 @@ export class OrderingApp extends React.Component<Props, State> {
       const body = await customerRequest<{ address: CustomerAddress; addresses: CustomerAddress[] }>('address-save', {
         id: previous?.id,
         label: this.nm(this.state.addr.label),
-        area: area.routingKey || this.nm(area.name),
+        area: mapPin?.routingKey || area?.routingKey || this.nm(area?.name),
         street,
         details: this.nm(this.state.addr.landmark),
-        latitude: preserveCoordinates ? previous.latitude : undefined,
-        longitude: preserveCoordinates ? previous.longitude : undefined,
+        ...(mapPin ? { useMapPin: true, latitude: mapPin.latitude, longitude: mapPin.longitude } : {
+          latitude: preserveCoordinates ? previous.latitude : undefined,
+          longitude: preserveCoordinates ? previous.longitude : undefined,
+        }),
       });
       localStorage.setItem('cc.customer.address.v1', body.address.id);
       const target = this.addressReturn;
+      const savedAreaIndex = this.areaIndexForAddress(body.address);
       this.setState({
-        addresses: body.addresses || [], selectedAddressId: body.address.id, areaIdx, quote: null, busy: false,
-        screen: target, editingAddressId: null, addressAreaIdx: null,
+        addresses: body.addresses || [], selectedAddressId: body.address.id,
+        areaIdx: savedAreaIndex < 0 ? this.state.areaIdx : savedAreaIndex, quote: null, busy: false,
+        screen: target, editingAddressId: null, addressAreaIdx: null, addressMapOpen: false, addressPin: null,
       }, () => { if (target === 'checkout') void this.reviewCheckout(); });
       this.push(target);
     } catch (cause) { this.fail(cause); }
@@ -1107,7 +1129,8 @@ export class OrderingApp extends React.Component<Props, State> {
       areaName: this.nm(A.name), areaMins: Number(s.quote?.eta || A.deliveryMinutes), areaFee: money(this.fee),
       addrStreet: this.nm(s.addr.street), addrLandmark: this.nm(s.addr.landmark),
       addrPhone: formatIraqiPhone(s.profile?.phone || ''), addrLabel: this.nm(s.addr.label),
-      addressAreaName: this.nm((this.AREAS[addressAreaIdx] ?? A).name),
+      addressAreaName: s.addressPin ? this.nm(this.AREAS.find(area => area.routingKey === s.addressPin?.routingKey)?.name)
+        || s.addressPin.routingKey : this.nm((this.AREAS[addressAreaIdx] ?? A).name),
 
 
       catName: this.nm(activeCategory?.name),
@@ -1266,7 +1289,14 @@ export class OrderingApp extends React.Component<Props, State> {
       addrBack: this.backFromAddress,
       saveAddress: this.saveAddress,
       addressSaveLabel: !this.nm(s.addr.street).trim() ? t['address.enterStreet'] : (s.editingAddressId ? t['address.saveEdit'] : t['address.saveLabel']),
-      canSaveAddress: Boolean(this.nm(s.addr.street).trim() && this.AREAS[addressAreaIdx]) && !s.busy,
+      canSaveAddress: Boolean(this.nm(s.addr.street).trim() && (s.addressPin || this.AREAS[addressAreaIdx])) && !s.busy,
+      addressPinned: Boolean(s.addressPin),
+      addressMap: s.addressPin || this.AREAS.some(area => area.hasPublishedBoundary) ? {
+        open: s.addressMapOpen, pin: s.addressPin,
+        show: () => this.setState({ addressMapOpen: true, error: '' }, () => window.scrollTo(0, 0)),
+        close: () => this.setState({ addressMapOpen: false }),
+        confirm: this.confirmAddressPin,
+      } : null,
       areas: this.AREAS.map((a, i): AreaRowVM => ({
         n: this.nm(a.name),
         meta: fill(t['area.meta'], { fee: money(a.deliveryFee), mins: a.deliveryMinutes }),

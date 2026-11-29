@@ -221,6 +221,7 @@
   background: var(--cc-accent-soft);
 }
 .cc-address-area svg { color: var(--color-accent-700); flex: none; }
+.cc-address-area .cc-address-map-link { margin-inline-start: auto; }
 .cc-address-picker {
   box-sizing: border-box; width: min(100vw, var(--cc-app-max)); max-width: none; max-height: 85dvh;
   inset: auto 0 0; margin: 0 auto; padding: 0; border: 0;

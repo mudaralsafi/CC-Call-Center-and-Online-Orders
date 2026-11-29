@@ -51,7 +51,13 @@ export interface CustomerAddress {
   details: string;
   latitude?: number | null;
   longitude?: number | null;
+  hasMapPin?: boolean;
 }
+
+export interface DeliveryPin { latitude: number; longitude: number }
+export interface DeliveryMapArea { routingKey: string; nameAr: string; nameEn: string; deliveryFee: number; baseEta: number }
+export type DeliveryLocation = { status: 'matched'; area: DeliveryMapArea } | { status: 'outside' | 'overlap' };
+export type ConfirmedDeliveryPin = DeliveryPin & { routingKey: string };
 
 export interface TrustedQuote {
   serviceType: 'delivery' | 'pickup';
@@ -262,6 +268,7 @@ function mapBackendContent(base: CCConfig, payload: JsonObject): CCConfig {
   config.areas = areaRows.filter((row) => row.active !== false).map((row, index) => ({
     key: String(row.id),
     routingKey: String(row.area || row.name_en || row.name_ar || ''),
+    hasPublishedBoundary: row.has_published_boundary === true,
     name: l10n(row),
     deliveryFee: Number(row.delivery_fee || 0),
     deliveryMinutes: Number(row.base_eta_minutes || 0),

@@ -10,6 +10,8 @@ import { CustomerWelcome } from '../components/CustomerWelcome';
 import type { ViewModel } from '../app/types';
 import { version } from '../../package.json';
 
+const AddressPinMap = React.lazy(() => import('./AddressPinMap'));
+
 /** Keep element and section keys stable. Published appearance settings use them. */
 export function AppScreens(v: ViewModel) {
   const T = v.t;
@@ -407,7 +409,12 @@ export function AppScreens(v: ViewModel) {
     </div>
     </>) : null}
     
-    {v.isAddress ? (<>
+    {v.isAddress && v.addressMap?.open && (
+      <React.Suspense fallback={<p className="cc-pin-loading" role="status">{T['address.mapChecking']}</p>}>
+        <AddressPinMap t={T} lang={v.lang} initial={v.addressMap.pin} close={v.addressMap.close} confirm={v.addressMap.confirm} />
+      </React.Suspense>
+    )}
+    {v.isAddress && !v.addressMap?.open ? (<>
     <div data-cc-element="address.div.001" data-screen-label="Address" style={sx("flex:1")}>
     <div data-cc-element="address.div.002" data-cc-section="header" style={sx("display:flex;align-items:center;justify-content:space-between;padding:11px 16px;border-bottom:1px solid var(--cc-line)")}>
     <button data-cc-element="address.button.003" type="button" aria-label={T['common.back']} onClick={v.addrBack} style={sx("background:none;border:0;padding:0;cursor:pointer;display:flex")}><svg data-cc-element="address.svg.004" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#201e1d" strokeWidth="2.4" strokeLinecap="round"><path d="m12 19 7-7-7-7"></path><path d="M5 12h14"></path></svg></button>
@@ -417,9 +424,12 @@ export function AppScreens(v: ViewModel) {
     <div data-cc-element="address.div.007" data-cc-section="address.map" className="cc-address-area">
     <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
     <span data-cc-element="address.span.008">{v.addressAreaName}</span>
+    {v.addressMap && <button type="button" className="cc-link-pill cc-address-map-link" onClick={v.addressMap.show}>
+      {v.addressPinned ? T['address.changeMapPin'] : T['address.chooseOnMap']}
+    </button>}
     </div>
     <div data-cc-element="address.div.009" style={sx("padding:16px 16px 6px")}><h3 data-cc-element="address.h3.010" style={sx("margin:0;font-size:20px;line-height:1.3")}>{T['address.heading']}</h3><p data-cc-element="address.p.011" style={sx("margin:7px 0 0;font-size:11.5px;color:var(--color-neutral-700);line-height:1.6")}>{T['address.body']}</p></div>
-    <div data-cc-element="address.div.012" style={sx("padding:12px 16px 0")}>
+    {!v.addressPinned && <div data-cc-element="address.div.012" style={sx("padding:12px 16px 0")}>
     <h6 data-cc-element="address.h6.013" style={sx("margin:0 0 7px;font-size:11px;color:var(--color-neutral-600)")}>{T['address.areaLabel']}</h6>
     <div data-cc-element="address.div.014" style={sx("border:1px solid var(--color-divider);background:#fff")}>
     {(v.areas || []).map((ar, $index) => (<React.Fragment key={$index}>
@@ -435,7 +445,7 @@ export function AppScreens(v: ViewModel) {
     <span data-cc-element="address.span.023" style={sx("font-size:11.5px")}>{T['address.outsideZone']}</span>
     </div>
     </div>
-    </div>
+    </div>}
     <div data-cc-element="address.div.024" data-cc-section="address.form" style={sx("padding:14px 16px 0;display:flex;flex-direction:column;gap:12px")}>
     <div data-cc-element="address.div.025"><h6 data-cc-element="address.h6.026" style={sx("margin:0 0 6px;font-size:11px;color:var(--color-neutral-600)")}>{T['address.streetLabel']}</h6><input data-cc-element="address.input.027" value={v.addrStreet} onChange={v.onStreet} style={sx("width:100%;box-sizing:border-box;border:1px solid var(--color-divider);background:#fff;padding:12px;font-size:13px;font-weight:600")} /></div>
     <div data-cc-element="address.div.028"><h6 data-cc-element="address.h6.029" style={sx("margin:0 0 6px;font-size:11px;color:var(--color-neutral-600)")}>{T['address.landmarkLabel']}</h6><input data-cc-element="address.input.030" value={v.addrLandmark} onChange={v.onLandmark} placeholder={T['address.landmarkPlaceholder']} style={sx("width:100%;box-sizing:border-box;border:2px solid var(--color-divider);background:#fff;padding:12px;font-size:13px")} /></div>
