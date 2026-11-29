@@ -1,5 +1,6 @@
 import type { ChangeEvent } from 'react';
 import type { Dictionary } from '../i18n';
+import type { ConfirmedDeliveryPin, DeliveryPin } from '../api/cityCenterGateway';
 
 export type Locale = 'ar' | 'en';
 export type Dir = 'rtl' | 'ltr';
@@ -205,6 +206,8 @@ export interface ViewModel {
 
   /* address */
   addrBack: Handler; saveAddress: Handler; addressSaveLabel: string; canSaveAddress: boolean;
+  addressMap: { open: boolean; pin: DeliveryPin | null; show: Handler; close: Handler; confirm: (pin: ConfirmedDeliveryPin) => void } | null;
+  addressPinned: boolean;
   areas: AreaRowVM[];
   onStreet: InputHandler; onLandmark: InputHandler;
   labels: AddressLabelVM[];

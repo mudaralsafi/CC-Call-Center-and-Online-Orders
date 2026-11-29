@@ -40,7 +40,7 @@ async function main() {
     const onlineArea = { id: 'qa-online-area', area: testArea.area, source_route_id: 'qa-route-uuid', name_en: testArea.area,
       name_ar: 'منطقة تجريبية', primary_branch_id: 'qa-branch', delivery_fee: 2000, base_eta_minutes: 45,
       online_enabled: true, active: true, minimum_order: 0 };
-    let boundary = { vertices: [], updatedAt: null };
+    let boundary = { vertices: [], updatedAt: null, publishedVertices: null, publishedAt: null };
     const onlineCategory = { id: 'qa-category', name_en: 'Online specials', name_ar: 'عروض أونلاين', is_active: true };
     const onlineOnly = [];
     let item = { id: 'qa-online-item', sku: 'CC-1001', base_sku: 'CC-1001', base_price: 5000, price: 5000,
@@ -148,8 +148,18 @@ async function main() {
           assert.equal(request.areaKey, testArea.id);
           assert.equal(request.updatedAt, boundary.updatedAt);
           assert.equal(request.vertices.length, 3);
-          boundary = { vertices: request.vertices, updatedAt: '2026-11-27T12:00:00Z' };
+          boundary = { ...boundary, vertices: request.vertices, updatedAt: '2026-11-27T12:00:00Z' };
         } else assert.equal(url.searchParams.get('areaKey'), testArea.id);
+        return route.fulfill({ json: boundary });
+      }
+      if (endpoint === 'delivery-boundary-publication') {
+        assert.equal(token, 'qa-admin');
+        const payload = req.postDataJSON();
+        assert.equal(payload.areaKey, testArea.id);
+        assert.equal(payload.updatedAt, boundary.updatedAt);
+        assert.equal(payload.publishedAt, boundary.publishedAt);
+        boundary = { ...boundary, publishedVertices: payload.publish ? boundary.vertices : null,
+          publishedAt: payload.publish ? '2026-11-27T12:00:01Z' : null };
         return route.fulfill({ json: boundary });
       }
       if (endpoint === 'bootstrap') return route.fulfill({ json: { user: users[token],
@@ -336,14 +346,25 @@ async function main() {
     await page.locator('#deliveryBoundaryTest').click();
     await map.click({ position: { x: 250, y: 135 } });
     assert.equal(await page.locator('#deliveryBoundaryStatus').textContent(), 'Inside this boundary.', errors.join('\n'));
+    assert.equal(await page.locator('#publishDeliveryBoundary').isEnabled(), false);
     await page.locator('#saveDeliveryBoundary').click();
     await page.locator('#deliveryBoundaryStatus').filter({ hasText: 'Boundary draft saved.' }).waitFor();
+    assert.equal(boundary.publishedAt, null);
+    page.once('dialog', confirmation => confirmation.accept());
+    await page.locator('#publishDeliveryBoundary').click();
+    await page.locator('#deliveryBoundaryStatus').getByText('Boundary published.', { exact: true }).waitFor();
+    assert.deepEqual(boundary.publishedVertices, boundary.vertices);
     await page.locator('#closeDeliveryBoundary').click();
     await page.locator('#openDeliveryBoundary').click();
     await page.waitForFunction(() => document.querySelectorAll('#deliveryBoundaryMap .delivery-boundary-vertex').length === 3);
+    await page.locator('#deliveryBoundaryPublication').getByText('Published for online delivery.').waitFor();
+    page.once('dialog', confirmation => confirmation.accept());
+    await page.locator('#unpublishDeliveryBoundary').click();
+    await page.locator('#deliveryBoundaryStatus').getByText('Boundary unpublished.', { exact: true }).waitFor();
+    assert.equal(boundary.publishedAt, null);
     await page.locator('#closeDeliveryBoundary').click();
     await page.locator('#closeAreaDrawer').click();
-    console.log('PASS Delivery Settings shows shared values and drafts an area boundary without changing branch closures');
+    console.log('PASS Delivery Settings saves, publishes and unpublishes a boundary without changing branch closures');
 
     await page.locator('#adminNavigation [data-atab="home"]').click();
     await page.locator('#adminHome').waitFor();

@@ -138,6 +138,7 @@ function publicAddress(a: any) {
     details: a.details || "",
     latitude: a.latitude ?? null,
     longitude: a.longitude ?? null,
+    hasMapPin: a.location_source === "customer_web_boundary",
     sortOrder: Number(a.sort_order || 0),
   };
 }
@@ -156,8 +157,23 @@ function uniquePublicAddresses(rows: any[]) {
   });
 }
 async function addressesFor(customerId: string) {
-  const rows = await readRows(`cc_customer_addresses_core?select=id,label,city,area,street,details,latitude,longitude,sort_order&customer_id=eq.${encodeURIComponent(customerId)}&is_active=eq.true&order=sort_order.asc,created_at.asc`);
+  const rows = await readRows(`cc_customer_addresses_core?select=id,label,city,area,street,details,latitude,longitude,location_source,sort_order&customer_id=eq.${encodeURIComponent(customerId)}&is_active=eq.true&order=sort_order.asc,created_at.asc`);
   return uniquePublicAddresses(rows.map(publicAddress));
+}
+
+function deliveryPin(data: { latitude?: unknown; longitude?: unknown }) {
+  const { latitude, longitude } = data;
+  if (typeof latitude !== "number" || typeof longitude !== "number" || !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude) || Math.abs(latitude) > 85 || Math.abs(longitude) > 180) return null;
+  return { latitude, longitude };
+}
+
+async function lookupDeliveryLocation(pin: { latitude: number; longitude: number }) {
+  const result = await rpc("cc_resolve_delivery_location_v1", {
+    p_channel: CUSTOMER_CHANNEL, p_latitude: pin.latitude, p_longitude: pin.longitude,
+  });
+  if (!result.response.ok) throw new CustomerCreateError("Could not check the delivery map pin", 503);
+  return result.body;
 }
 
 async function promotionFor(codeRaw: string, customerId: string, serviceType: string, subtotal: number) {
@@ -452,6 +468,11 @@ Deno.serve(async (req) => {
     if (action === "complaint-submit" && Number(req.headers.get("content-length")) > 3 * 1024 * 1024)
       return json({ error: "Photo exceeds 2 MB." }, 413);
     const body = await req.json().catch(() => ({}));
+    if (action === "delivery-location") {
+      const pin = deliveryPin(body || {});
+      if (!pin) return json({ error: "Invalid delivery map pin" }, 400);
+      return json(await lookupDeliveryLocation(pin));
+    }
     let customer = await ensureCustomer(auth, body.phone);
 
     if (action === "profile") {
@@ -472,30 +493,48 @@ Deno.serve(async (req) => {
     }
 
     if (action === "address-save") {
-      const area = cleanText(body.area, 120);
+      let area = cleanText(body.area, 120);
       const street = cleanText(body.street, 200);
       const details = cleanText(body.details, 400);
       const label = cleanText(body.label || "Home", 60) || "Home";
-      if (!area || !street) return json({ error: "Area and street are required" }, 400);
-      const routes = await readRows(`cc_channel_delivery_areas?select=id&channel_code=eq.${CUSTOMER_CHANNEL}&active=eq.true&area=eq.${encodeURIComponent(area)}&limit=1`);
-      if (!routes.length) return json({ error: "This area is not currently covered for delivery" }, 409);
+      if (!street) return json({ error: "Area and street are required" }, 400);
+      const addressId = cleanText(body.id, 80);
+      const ownedAddress = addressId
+        ? `cc_customer_addresses_core?id=eq.${encodeURIComponent(addressId)}&customer_id=eq.${encodeURIComponent(customer.id)}&is_active=eq.true`
+        : null;
+      const previous = ownedAddress ? (await readRows(ownedAddress + "&select=location_source,latitude,longitude&limit=1"))[0] : null;
+      if (ownedAddress && !previous) return json({ error: "Address not found" }, 404);
+      const usePin = body.useMapPin === true || previous?.location_source === "customer_web_boundary";
+      const pin = usePin ? deliveryPin(body.useMapPin === true ? body : previous) : null;
+      if (usePin) {
+        if (!pin) return json({ error: "Invalid delivery map pin" }, 400);
+        const location = await lookupDeliveryLocation(pin);
+        if (location.status !== "matched") return json({ error: "Delivery map pin needs to be confirmed again" }, 409);
+        if (area && area !== location.area.routingKey) return json({ error: "Delivery map pin needs to be confirmed again" }, 409);
+        area = location.area.routingKey;
+      } else {
+        if (!area) return json({ error: "Area and street are required" }, 400);
+        const routes = await readRows(`cc_effective_channel_delivery_areas?select=id&channel_code=eq.${CUSTOMER_CHANNEL}&active=eq.true&area=eq.${encodeURIComponent(area)}&limit=1`);
+        if (!routes.length) return json({ error: "This area is not currently covered for delivery" }, 409);
+      }
       const record: any = {
         label, city: "Baghdad", area, street, details,
-        latitude: body.latitude == null ? null : num(body.latitude),
-        longitude: body.longitude == null ? null : num(body.longitude),
-        location_source: body.latitude != null && body.longitude != null ? "customer_web" : "manual",
+        latitude: pin?.latitude ?? (body.latitude == null ? null : num(body.latitude)),
+        longitude: pin?.longitude ?? (body.longitude == null ? null : num(body.longitude)),
+        location_source: pin ? "customer_web_boundary" : body.latitude != null && body.longitude != null ? "customer_web" : "manual",
         updated_at: new Date().toISOString(),
       };
       let response: Response;
-      const addressId = cleanText(body.id, 80);
-      if (addressId) {
-        response = await rest(`cc_customer_addresses_core?id=eq.${encodeURIComponent(addressId)}&customer_id=eq.${encodeURIComponent(customer.id)}`, {
+      const current = ownedAddress ? [] : await addressesFor(customer.id);
+      const duplicate = current.find(address => addressFingerprint(address) === addressFingerprint(record));
+      if (duplicate && !pin) return json({ address: duplicate, addresses: current, duplicate: true });
+      const existing = ownedAddress || (duplicate &&
+        `cc_customer_addresses_core?id=eq.${encodeURIComponent(duplicate.id)}&customer_id=eq.${encodeURIComponent(customer.id)}&is_active=eq.true`);
+      if (existing) {
+        response = await rest(existing, {
           method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(record),
         });
       } else {
-        const current = await addressesFor(customer.id);
-        const duplicate = current.find(address => addressFingerprint(address) === addressFingerprint(record));
-        if (duplicate) return json({ address: duplicate, addresses: current, duplicate: true });
         response = await rest("cc_customer_addresses_core", {
           method: "POST", headers: { Prefer: "return=representation" },
           body: JSON.stringify({ ...record, customer_id: customer.id, sort_order: current.length, legacy_payload: { source: "customer_web" } }),
@@ -503,6 +542,7 @@ Deno.serve(async (req) => {
       }
       if (!response.ok) return json({ error: "Could not save address" }, 409);
       const rows = await response.json();
+      if (!rows[0]) return json({ error: "Address not found" }, 404);
       return json({ address: publicAddress(rows[0]), addresses: await addressesFor(customer.id) });
     }
 

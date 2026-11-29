@@ -5,7 +5,10 @@
   if (!dialog) return;
   const el = suffix => document.getElementById('deliveryBoundary' + suffix);
   const text = (en, ar) => (window.CCI18N?.language || document.documentElement.lang) === 'ar' ? ar : en;
-  const controls = [el('Undo'), el('Clear'), el('Test'), document.getElementById('saveDeliveryBoundary')];
+  const save = document.getElementById('saveDeliveryBoundary');
+  const publish = document.getElementById('publishDeliveryBoundary');
+  const unpublish = document.getElementById('unpublishDeliveryBoundary');
+  const controls = [el('Undo'), el('Clear'), el('Test'), save, publish, unpublish];
   const tileUrl = window.CC_DELIVERY_MAP_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
   let leaflet;
   let editor;
@@ -63,6 +66,11 @@
   function renderShape(current) {
     const { L, vertices, layer, testing, probe, saving } = current;
     layer.clearLayers();
+    const draft = JSON.stringify(vertices);
+    const published = current.publishedVertices && JSON.stringify(current.publishedVertices);
+    if (published && draft !== published) {
+      L.polygon(current.publishedVertices.map(latLng), { color: '#087643', dashArray: '6 5', weight: 2, fill: false, interactive: false }).addTo(layer);
+    }
     const path = vertices.map(latLng);
     if (path.length >= 3) L.polygon(path, { color: '#a51d2d', fillOpacity: 0.16, interactive: false }).addTo(layer);
     else if (path.length === 2) L.polyline(path, { color: '#a51d2d', interactive: false }).addTo(layer);
@@ -84,18 +92,27 @@
     el('Test').disabled = saving || vertices.length < 3;
     el('Test').setAttribute('aria-pressed', String(testing));
     current.map.getContainer().classList.toggle('is-testing', testing);
-    controls[3].disabled = saving || JSON.stringify(vertices) === current.saved || (vertices.length > 0 && vertices.length < 3);
+    const dirty = draft !== current.saved;
+    save.disabled = saving || !dirty || (vertices.length > 0 && vertices.length < 3);
+    publish.disabled = saving || dirty || draft === published || vertices.length < 3;
+    unpublish.hidden = !current.publishedAt;
+    unpublish.disabled = saving || dirty;
+    el('Publication').textContent = !published ? text('No boundary published.', 'لا توجد حدود منشورة.')
+      : draft === published ? text('Published for online delivery.', 'منشورة للتوصيل أونلاين.')
+      : text('The published boundary is shown in green. Save and publish to replace it.', 'الحدود المنشورة باللون الأخضر. احفظ المسودة وانشرها لتحديث الحدود.');
     renderBranches(current.area);
   }
 
   async function open(area) {
     if (!area || dialog.open) return;
-    const current = { area, saving: false, testing: false, probe: null };
+    const current = { area, saving: false, testing: false, probe: null, publishedAt: null, publishedVertices: null };
     editor = current;
     el('Title').textContent = area.area;
     el('Hint').textContent = text('Tap the map to draw. Drag points to adjust the boundary. This draft will not change order routing.',
       'اضغط على الخريطة للرسم واسحب النقاط لتعديل الحدود. هذه المسودة لا تغيّر توجيه الطلبات.');
     controls.forEach(button => { button.disabled = true; });
+    unpublish.hidden = true;
+    el('Publication').textContent = '';
     el('Test').setAttribute('aria-pressed', 'false');
     renderBranches(area);
     status(text('Loading boundary…', 'جارٍ تحميل الحدود…'));
@@ -106,12 +123,16 @@
       const map = L.map(el('Map'), { maxZoom: 19, zoomAnimation: false, fadeAnimation: false })
         .setView([33.3128, 44.3615], 12);
       L.tileLayer(tileUrl, {
+        referrerPolicy: 'strict-origin-when-cross-origin',
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
         maxZoom: 19,
       }).addTo(map);
       const vertices = Array.isArray(saved.vertices) ? saved.vertices : [];
       Object.assign(current, { L, map, vertices, updatedAt: saved.updatedAt, saved: JSON.stringify(vertices), layer: L.layerGroup().addTo(map) });
-      if (vertices.length) map.fitBounds(vertices.map(latLng), { maxZoom: 17, padding: [30, 30], animate: false });
+      current.publishedAt = saved.publishedAt || null;
+      current.publishedVertices = saved.publishedVertices || null;
+      const outline = [...vertices, ...(current.publishedVertices || [])];
+      if (outline.length) map.fitBounds(outline.map(latLng), { maxZoom: 17, padding: [30, 30], animate: false });
       map.on('click', event => {
         if (current.saving) return;
         const point = vertex(event.latlng);
@@ -154,7 +175,7 @@
     renderShape(editor);
     status(editor.testing ? text('Tap a location to test the boundary.', 'اضغط على موقع للتحقق من الحدود.') : '');
   };
-  controls[3].onclick = async () => {
+  save.onclick = async () => {
     const current = editor;
     current.saving = true;
     renderShape(current);
@@ -173,6 +194,33 @@
       renderShape(current);
     }
   };
+  async function changePublication(publishing) {
+    const current = editor;
+    const button = publishing ? publish : unpublish;
+    if (!current || button.disabled) return;
+    const confirmed = publishing ? text('Publish this saved boundary for online delivery?', 'نشر هذه الحدود المحفوظة للتوصيل أونلاين؟')
+      : text('Unpublish this boundary? Customers with a saved pin in this area may need to confirm their address again.',
+        'إلغاء نشر هذه الحدود؟ قد يحتاج الزبائن الذين حفظوا موقعاً هنا إلى تأكيد عنوانهم مجدداً.');
+    if (!window.confirm(confirmed) || editor !== current || button.disabled) return;
+    current.saving = true;
+    renderShape(current);
+    status(text('Saving…', 'جارٍ الحفظ…'));
+    try {
+      const result = await window.CCCustomerChannelAdmin.publishDeliveryBoundary({
+        areaKey: current.area.id, updatedAt: current.updatedAt, publishedAt: current.publishedAt, publish: publishing,
+      });
+      current.publishedAt = result.publishedAt;
+      current.publishedVertices = result.publishedVertices;
+      status(publishing ? text('Boundary published.', 'تم نشر الحدود.') : text('Boundary unpublished.', 'تم إلغاء نشر الحدود.'));
+    } catch (error) {
+      status(error.message);
+    } finally {
+      current.saving = false;
+      renderShape(current);
+    }
+  }
+  publish.onclick = () => changePublication(true);
+  unpublish.onclick = () => changePublication(false);
   document.getElementById('openDeliveryBoundary').onclick = () => open(zones().find(area => area.id === state.editingAreaRouteId));
   document.getElementById('closeDeliveryBoundary').onclick = requestClose;
   dialog.addEventListener('cancel', event => { event.preventDefault(); requestClose(); });

@@ -26,6 +26,9 @@
 .delivery-boundary-dialog header h2 { margin: 0; }
 .delivery-boundary-dialog footer { margin-block-start: .75rem; }
 .delivery-boundary-dialog footer p { margin: 0; font-size: .9rem; }
+.delivery-boundary-dialog footer { flex-wrap: wrap; }
+.delivery-boundary-publication { margin: .7rem 0; font-size: .9rem; font-weight: 700; }
+.delivery-boundary-publication-actions { display: flex; flex-wrap: wrap; gap: .45rem; margin-inline-start: auto; }
 .delivery-boundary-controls { justify-content: flex-start; flex-wrap: wrap; margin-bottom: .6rem; }
 .delivery-boundary-controls button[aria-pressed="true"] { background: #152131; color: white; }
 #deliveryBoundaryMap {

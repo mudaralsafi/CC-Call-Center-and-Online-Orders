@@ -333,6 +333,7 @@
     openItemPricing,
     loadDeliveryBoundary(areaKey){return request('delivery-boundary?areaKey='+encodeURIComponent(areaKey))},
     saveDeliveryBoundary(body){return request('delivery-boundary','POST',body)},
+    publishDeliveryBoundary(body){return request('delivery-boundary-publication','POST',body)},
     invalidateCatalog(){
       lastLoadedAt=0;
       if(rootVisible())load(true);

@@ -86,11 +86,11 @@ test('online admin reads all modifier options and sends shared edits to the shar
     assert.match((await response.json()).error, /shared Modifiers/);
   }
 });
-test('only an Admin can load or save a boundary draft and save uses the current version', async () => {
+test('only an Admin can load, save, or publish a boundary with the expected versions', async () => {
   const areaKey = 'qa-area', route = 'aeb80fcf-31da-4450-b347-c0b17059872b';
   const updatedAt = '2026-11-27T12:00:00Z';
   const vertices = [[44.31, 33.29], [44.39, 33.29], [44.38, 33.35]];
-  let role = 'Branch Manager', writes = 0;
+  let role = 'Branch Manager', writes = 0, publishedAt = null;
   const h = edge('city-center-customer-admin-api', async (raw, options = {}) => {
     const url = new URL(raw), table = url.pathname.split('/').at(-1);
     if (table === 'cc_sessions') return Response.json([{ user_id: 'qa-user', token_hash: 'synthetic', expires_at: '2099-01-01' }]);
@@ -99,12 +99,25 @@ test('only an Admin can load or save a boundary draft and save uses the current 
       assert.equal(url.searchParams.get('legacy_id'), 'eq.' + areaKey);
       return Response.json([{ id: route }]);
     }
-    if (table === 'cc_delivery_area_boundaries') return Response.json([{ vertices, updated_at: updatedAt }]);
+    if (table === 'cc_delivery_area_boundaries') return Response.json([{ vertices, updated_at: updatedAt,
+      published_at: publishedAt, published_vertices: publishedAt ? vertices : null }]);
     if (table === 'cc_save_delivery_boundary_v1') {
       writes++;
       assert.deepEqual(JSON.parse(options.body), { p_area_key: areaKey, p_vertices: vertices,
         p_expected_updated_at: updatedAt, p_actor: 'qa-user' });
       return Response.json({ vertices, updatedAt });
+    }
+    if (table === 'cc_publish_delivery_boundary_v1') {
+      writes++;
+      const input = JSON.parse(options.body);
+      assert.equal(input.p_area_key, areaKey);
+      assert.equal(input.p_expected_updated_at, updatedAt);
+      assert.equal(input.p_actor, 'qa-user');
+      if (input.p_expected_published_at !== publishedAt) {
+        return Response.json({ message: 'Boundary changed' }, { status: 400 });
+      }
+      publishedAt = input.p_publish ? '2026-11-27T12:00:01Z' : null;
+      return Response.json({ vertices, updatedAt, publishedAt, publishedVertices: publishedAt ? vertices : null });
     }
     assert.equal(table, 'cc_channel_admin_audit');
     return Response.json([]);
@@ -114,13 +127,56 @@ test('only an Admin can load or save a boundary draft and save uses the current 
   const put = () => h.handler(new Request('https://synthetic.invalid/delivery-boundary', {
     method: 'POST', headers, body: JSON.stringify({ areaKey, vertices, updatedAt }),
   }));
+  const publish = (version = null, enabled = true) => h.handler(new Request('https://synthetic.invalid/delivery-boundary-publication', {
+    method: 'POST', headers, body: JSON.stringify({ areaKey, updatedAt, publishedAt: version, publish: enabled }),
+  }));
   assert.equal((await get()).status, 403);
   assert.equal((await put()).status, 403);
+  assert.equal((await publish()).status, 403);
   assert.equal(writes, 0);
   role = 'Admin';
-  assert.deepEqual(await (await get()).json(), { vertices, updatedAt });
+  assert.deepEqual(await (await get()).json(), { vertices, updatedAt, publishedAt: null, publishedVertices: null });
   assert.deepEqual(await (await put()).json(), { vertices, updatedAt });
-  assert.equal(writes, 1);
+  assert.equal((await publish()).status, 200);
+  assert.deepEqual(await (await get()).json(), { vertices, updatedAt, publishedAt, publishedVertices: vertices });
+  assert.equal((await publish()).status, 409);
+  assert.equal((await publish(publishedAt, false)).status, 200);
+  assert.equal(publishedAt, null);
+  assert.equal(writes, 4);
+});
+test('the customer address API checks coordinates and saves only the server-resolved area', async () => {
+  let stored = null, lookups = 0;
+  const h = edge('city-center-customer-api', async (raw, options = {}) => {
+    const url = new URL(raw), table = url.pathname.split('/').at(-1);
+    if (table === 'cc_resolve_delivery_location_v1') {
+      lookups++;
+      const args = JSON.parse(options.body);
+      assert.equal(args.p_channel, 'customer_web');
+      return Response.json(args.p_longitude > 44.39 ? { status: 'outside' }
+        : { status: 'matched', area: { routingKey: 'Covered area' } });
+    }
+    if (table === 'cc_customers_core') return Response.json([{ id: 'qa-profile' }]);
+    assert.equal(table, 'cc_customer_addresses_core');
+    if (options.method === 'POST') stored = { id: 'qa-address', ...JSON.parse(options.body) };
+    return Response.json(stored ? [stored] : []);
+  });
+  vm.runInContext('class ComplaintError extends Error {}', h);
+  const auth = 'synthetic.' + Buffer.from(JSON.stringify({ sub: 'qa-auth' })).toString('base64url') + '.synthetic';
+  const post = (action, body) => h.handler(new Request('https://synthetic.invalid/' + action, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + auth }, body: JSON.stringify(body),
+  }));
+  assert.equal((await post('delivery-location', { latitude: '33.32', longitude: 44.35 })).status, 400);
+  assert.equal(lookups, 0);
+  assert.deepEqual(await (await post('delivery-location', { latitude: 33.32, longitude: 44.57 })).json(), { status: 'outside' });
+  const address = { street: 'Sample street', useMapPin: true, latitude: 33.32, longitude: 44.35 };
+  assert.equal((await post('address-save', { ...address, area: 'Wrong area' })).status, 409);
+  assert.equal((await post('address-save', { ...address, longitude: 44.57 })).status, 409);
+  assert.equal(stored, null);
+  const response = await post('address-save', address);
+  assert.equal(response.status, 200);
+  assert.equal(stored.location_source, 'customer_web_boundary');
+  assert.equal(stored.area, 'Covered area');
+  assert.equal((await response.json()).address.hasMapPin, true);
 });
 test('visible late commit is returned even with timestamp before cursor',async()=>{
  let fingerprint='before',snapshots=0;

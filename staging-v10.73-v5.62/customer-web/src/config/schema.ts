@@ -52,6 +52,7 @@ export interface AreaConfig {
   key: string; name: L10n;
   /** Stable backend routing value. Display names may be translated independently. */
   routingKey?: string;
+  hasPublishedBoundary?: boolean;
   /** IQD. The frontend displays this; the backend remains the source of truth. */
   deliveryFee: number;
   deliveryMinutes: number;

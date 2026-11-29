@@ -155,6 +155,74 @@ try {
   await currentAddress.click();
   await page.getByRole('dialog').waitFor({state:'hidden'});
   console.log('PASS: reorder restores option counts, and name editing and saved-address selection use the customer contract');
+
+  const mapOrigin=process.env.CC_USE_HOSTED_STAGING==='1' ? 'https://city-center-customer-web-staging.netlify.app' : base;
+  const coveredPin={latitude:33.3128,longitude:44.3615};
+  const outsidePin={latitude:33.49,longitude:44.58};
+  const mapContext=await browser.newContext({viewport:{width:390,height:844},geolocation:outsidePin});
+  mapContext.setDefaultTimeout(8000);
+  await mapContext.grantPermissions(['geolocation'],{origin:mapOrigin});
+  await mapContext.addInitScript(()=>{
+    localStorage.setItem('cc.customer.session.v1',JSON.stringify({access_token:'fixture-only',expires_at:Date.now()/1000+3600,user:{id:'qa-map-user'}}));
+  });
+  let pinSaved=null;
+  await mapContext.route('**/*',async route=>{
+    const url=new URL(route.request().url());
+    if(url.origin===mapOrigin && route.request().method()==='GET')return route.continue();
+    if(url.hostname!=='crtaidddnnybksaupidx.supabase.co')return route.abort();
+    const action=url.pathname.split('/').pop();
+    if(action==='city-center-customer-public-api'){
+      const areas=bootstrap.areas.map(area=>({...area,has_published_boundary:area.area==='QA2'}));
+      return route.fulfill({json:{...bootstrap,areas}});
+    }
+    if(action==='delivery-location'){
+      const {latitude,longitude}=route.request().postDataJSON();
+      return route.fulfill({json:latitude<33.38 && longitude<44.41
+        ? {status:'matched',area:{routingKey:'QA2',nameAr:'منطقة أخرى',nameEn:'Other QA area',deliveryFee:2000,baseEta:42}}
+        : {status:'outside'}});
+    }
+    if(action==='address-save'){
+      const input=route.request().postDataJSON();
+      assert.equal(input.area,'QA2');
+      assert.equal(input.useMapPin,true);
+      assert.equal(input.street,'Sample map address');
+      assert.equal(input.latitude,coveredPin.latitude);
+      assert.equal(input.longitude,coveredPin.longitude);
+      pinSaved={id:'qa-map-address',...input,city:'Baghdad',hasMapPin:true};
+      return route.fulfill({json:{address:pinSaved,addresses:[pinSaved]}});
+    }
+    if(action==='profile')return route.fulfill({json:{customer,addresses:pinSaved?[pinSaved]:[]}});
+    return mockCustomer(route);
+  });
+  try {
+    const mapPage=await mapContext.newPage();
+    mapPage.on('pageerror',e=>errors.push(e.message));
+    await mapPage.goto(mapOrigin+'/account?lang=en');
+    await mapPage.locator('[data-cc-element="account.button.005"]').click();
+    await mapPage.getByRole('button',{name:'Add a new address',exact:true}).click();
+    await mapPage.getByRole('button',{name:'Choose on map',exact:true}).click();
+    await mapPage.getByTestId('delivery-pin-map').waitFor();
+    await mapPage.getByRole('button',{name:'Use my location',exact:true}).click();
+    const outside=mapPage.getByRole('button',{name:'Choose a location in our delivery area',exact:true});
+    await outside.waitFor();
+    assert.equal(await outside.isDisabled(),true);
+    assert.equal(pinSaved,null);
+    await mapContext.setGeolocation(coveredPin);
+    await mapPage.getByRole('button',{name:'Use my location',exact:true}).click();
+    const confirm=mapPage.getByRole('button',{name:'Confirm location',exact:true});
+    await mapPage.getByRole('status').getByText('Other QA area',{exact:true}).waitFor();
+    await confirm.click();
+    assert.equal(await mapPage.locator('[data-cc-element="address.span.008"]').innerText(),'Other QA area');
+    assert.equal(await mapPage.locator('[data-cc-element="address.button.015"]').count(),0);
+    await mapPage.locator('[data-cc-element="address.input.027"]').fill('Sample map address');
+    await mapPage.getByRole('button',{name:'Save address',exact:true}).click();
+    await mapPage.waitForURL('**/account');
+    assert.equal(pinSaved?.area,'QA2');
+    console.log('PASS: the map blocks an outside pin and saves the area resolved by an inside pin');
+  } finally {
+    await mapContext.close();
+  }
+
   await page.goto(base+'/account?lang=ar');
   await page.getByText('QA Revised',{exact:true}).waitFor();
   await capture('20-candidate-account');
