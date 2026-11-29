@@ -91,6 +91,17 @@ interface HistoryOrder extends OrderTracking {
 }
 type HistoryPage = { orders: HistoryOrder[]; nextCursor: CustomerHistoryCursor | null; updates: HistoryOrder[] };
 type CheckoutAmounts = { subtotal: number; finalTotal: number };
+type DeliveryRejection = 'unavailable' | 'addressMissing';
+
+function deliveryRejection(cause: unknown): DeliveryRejection | null {
+  if (!(cause instanceof CustomerRequestError)) return null;
+  const message = cause.message.trim();
+  if (/^address not found$/i.test(message)) return 'addressMissing';
+  if (/^(no customer-web branch (?:is )?available|no branch is available for this order|delivery channel is disabled|no customer delivery rule for this area)$/i.test(message)) {
+    return 'unavailable';
+  }
+  return null;
+}
 type PromoIssue =
   | { key: 'cart.promoMinimum'; amount: number }
   | { key: 'cart.promoFirstOrder'; previous?: CheckoutAmounts }
@@ -183,6 +194,7 @@ interface State {
   addressRemoval: 'confirm' | 'removing' | 'error' | null;
   addressAreaIdx: number | null;
   quote: TrustedQuote | null;
+  deliveryRecovery: { issue: DeliveryRejection; target: Screen } | null;
   priceReview: CheckoutAmounts | null;
   desiredAfterAuth: Screen | null;
   pendingOrder: PendingOrder | null;
@@ -253,6 +265,7 @@ export class OrderingApp extends React.Component<Props, State> {
     addressRemoval: null,
     addressAreaIdx: null,
     quote: null,
+    deliveryRecovery: null,
     priceReview: null,
     desiredAfterAuth: null,
     pendingOrder: null,
@@ -474,7 +487,7 @@ export class OrderingApp extends React.Component<Props, State> {
       const wasCheckingOut = this.state.screen === 'checkout';
       if (wasCheckingOut) this.go('cart');
       this.setState(state => ({
-        selectedAddressId: null, quote: null, priceReview: null, promoIssue: null,
+        selectedAddressId: null, quote: null, deliveryRecovery: null, priceReview: null, promoIssue: null,
         addressPickerOpen: wasCheckingOut || state.addressPickerOpen,
       }));
       if (readCustomerSession()?.user?.id === this.scope) void this.loadAccount();
@@ -603,14 +616,39 @@ export class OrderingApp extends React.Component<Props, State> {
 
   private fail = (cause: unknown) => {
     let error = cause instanceof Error ? cause.message : String(cause);
-    if (cause instanceof CustomerRequestError &&
-        /^(No customer-web branch (?:is )?available|Delivery channel is disabled|No customer delivery rule for this area)$/i.test(error)) {
-      error = this.t['checkout.unavailable'];
-    }
+    const delivery = deliveryRejection(cause);
+    if (delivery) error = this.deliveryRecoveryMessage(delivery);
     if (cause instanceof CustomerRequestError && /^Checkout total changed\./.test(error)) {
       error = this.t['checkout.priceChanged'];
     }
     this.setState({ error: this.cartValidationError(cause) || error, busy: false });
+  };
+
+  private deliveryRecoveryMessage(issue: DeliveryRejection) {
+    return this.t[issue === 'addressMissing' ? 'checkout.deliveryAddressMissing' : 'checkout.unavailable'];
+  }
+
+  private recoverDelivery(cause: unknown, target: Screen, rejectedAddressId: unknown) {
+    const issue = deliveryRejection(cause);
+    if (!issue || (this.state.screen !== 'cart' && this.state.screen !== 'checkout')) return false;
+    const removedSelection = issue === 'addressMissing' && typeof rejectedAddressId === 'string' &&
+      this.state.selectedAddressId === rejectedAddressId;
+    if (removedSelection) rememberAddressChoice(this.scope, null);
+    this.setState(state => ({
+      quote: null, priceReview: null, error: '', deliveryRecovery: { issue, target },
+      selectedAddressId: removedSelection ? null : state.selectedAddressId,
+      addresses: issue === 'addressMissing' ? state.addresses.filter(address => address.id !== rejectedAddressId) : state.addresses,
+      accountLoading: removedSelection || state.accountLoading,
+    }));
+    if (removedSelection) void this.loadAccount();
+    return true;
+  }
+
+  private retryDeliveryQuote = async () => {
+    if (this.state.busy || this.state.accountLoading || this.state.pendingOrder || this.submitting) return;
+    const target = this.state.deliveryRecovery?.target;
+    if (target === 'checkout') await this.reviewCheckout();
+    else if (target) await this.requestCheckoutQuote(target);
   };
 
   private loadAccount = async () => {
@@ -1196,12 +1234,14 @@ export class OrderingApp extends React.Component<Props, State> {
     if (!this.canEditCart()) return;
     const areaIdx = this.areaIndexForAddress(address);
     if (areaIdx < 0) return;
+    const recovery = this.state.deliveryRecovery;
     rememberAddressChoice(this.scope, address.id);
     this.setState({
-      selectedAddressId: address.id, areaIdx, quote: null, priceReview: null, promoIssue: null, addressPickerOpen: false,
+      selectedAddressId: address.id, areaIdx, quote: null, deliveryRecovery: null, priceReview: null, promoIssue: null, addressPickerOpen: false,
     }, () => {
-      if (this.state.screen === 'checkout') void this.reviewCheckout();
+      if (this.state.screen === 'checkout' || recovery?.target === 'checkout') void this.reviewCheckout();
       else if (this.state.screen === 'cart' && this.resumePromo) void this.applyPromo();
+      else if (recovery && this.state.screen === 'cart') void this.requestCheckoutQuote('cart');
     });
   }
 
@@ -1261,6 +1301,7 @@ export class OrderingApp extends React.Component<Props, State> {
         addresses, busy: false,
         selectedAddressId: selectionRemoved ? null : state.selectedAddressId,
         quote: selectionRemoved ? null : state.quote,
+        deliveryRecovery: selectionRemoved ? null : state.deliveryRecovery,
         priceReview: selectionRemoved ? null : state.priceReview,
         promoIssue: selectionRemoved ? null : state.promoIssue,
         screen: target, addressPickerOpen: showPicker || state.addressPickerOpen,
@@ -1347,18 +1388,19 @@ export class OrderingApp extends React.Component<Props, State> {
       if (!currentContext()) return;
       if (!checkoutAmounts(body.quote?.subtotal, body.quote?.finalTotal)) throw new Error(this.t['checkout.priceRefreshFailed']);
       if (promo.trim() && !body.quote.promoCode) {
-        this.setState({ quote: null, promoIssue: { key: 'cart.promoInvalid' } });
+        this.setState({ quote: null, deliveryRecovery: null, promoIssue: { key: 'cart.promoInvalid' } });
         if (screen === 'checkout') this.go('cart');
         return;
       }
-      this.setState({ quote: body.quote, screen: target });
+      this.setState({ quote: body.quote, screen: target, deliveryRecovery: null });
       this.push(target);
       if (screen !== target) window.scrollTo(0, 0);
     } catch (cause) {
       if (currentContext()) {
+        if (this.recoverDelivery(cause, target, selectedAddressId)) return;
         const promoIssue = promo.trim() ? promoRejection(cause) : null;
         if (promoIssue) {
-          this.setState({ quote: null, promoIssue });
+          this.setState({ quote: null, deliveryRecovery: null, promoIssue });
           if (screen === 'checkout') this.go('cart');
           return;
         }
@@ -1367,7 +1409,10 @@ export class OrderingApp extends React.Component<Props, State> {
           this.setState({ quote: null, promoIssue: { key: 'cart.promoCheckFailed' } });
           return;
         }
-        if (screen === 'checkout' && this.cartValidationError(cause)) this.go('cart');
+        if (this.cartValidationError(cause)) {
+          this.setState({ deliveryRecovery: null });
+          if (screen === 'checkout') this.go('cart');
+        }
         if (reason === 'address' && unavailable) this.fail(new Error(this.t['checkout.deliveryRefreshFailed']));
         else this.fail(this.state.priceReview && unavailable ? new Error(this.t['checkout.priceRefreshFailed']) : cause);
       }
@@ -1429,7 +1474,7 @@ export class OrderingApp extends React.Component<Props, State> {
       this.setState(s => ({
         lastOrder: order, history: [order].concat(s.history.filter(o => o.no !== order.no)),
         viewedOrderNo: null, orderUnavailable: false,
-        ...emptyDraft(), quote: null, priceReview: null, promoIssue: null, screen: 'confirm', busy: false, pendingOrder: null,
+        ...emptyDraft(), quote: null, deliveryRecovery: null, priceReview: null, promoIssue: null, screen: 'confirm', busy: false, pendingOrder: null,
       }));
       sessionStorage.removeItem('cc.customer.pending-order.v1');
       this.push('confirm');
@@ -1443,6 +1488,8 @@ export class OrderingApp extends React.Component<Props, State> {
       if (pending && cause instanceof CustomerRequestError && cause.status === 422) {
         await window.CustomerSubmission.reject(scope, pending.payload.clientRequestId);
         if (scope !== this.scope || readCustomerSession()?.user?.id !== scope) return;
+        this.setState({ pendingOrder: null, quote: null });
+        if (this.recoverDelivery(cause, 'checkout', pending.payload.addressId)) return;
         let promoIssue = promoRejection(cause);
         if (promoIssue?.key === 'cart.promoFirstOrder') {
           const previous = checkoutAmounts(pending.payload.expectedSubtotal, pending.payload.expectedTotal);
@@ -1450,7 +1497,7 @@ export class OrderingApp extends React.Component<Props, State> {
         }
         const priceReview = this.state.screen === submitScreen && /^Checkout total changed\./.test(cause.message)
           ? checkoutAmounts(pending.payload.expectedSubtotal, pending.payload.expectedTotal) : null;
-        this.setState({ pendingOrder: null, quote: null, promoIssue, priceReview });
+        this.setState({ deliveryRecovery: null, promoIssue, priceReview });
         if (promoIssue) { this.go('cart'); return; }
         if (priceReview && this.state.selectedAddressId && this.state.cart.length) {
           await this.requestCheckoutQuote();
@@ -1515,6 +1562,7 @@ export class OrderingApp extends React.Component<Props, State> {
         addresses: body.addresses, selectedAddressId, busy: false, screen: target,
         areaIdx: chosen ? Math.max(0, this.areaIndexForAddress(chosen)) : state.areaIdx,
         quote: selectedChanged ? null : state.quote,
+        deliveryRecovery: selectedChanged ? null : state.deliveryRecovery,
         priceReview: selectedChanged ? null : state.priceReview,
         promoIssue: selectedChanged ? null : state.promoIssue,
         addressPickerOpen: (!chosen && returnTo === 'checkout') || state.addressPickerOpen,
@@ -1558,7 +1606,7 @@ export class OrderingApp extends React.Component<Props, State> {
       this.historyPageRequest = null;
       this.reorderRequest = null;
       this.historyRefreshOffset = 0;
-      this.setState({ ...adopted, ...emptyHistory, quote: null, priceReview: null, promoIssue: null, pendingOrder: null, lastOrder: null });
+      this.setState({ ...adopted, ...emptyHistory, quote: null, deliveryRecovery: null, priceReview: null, promoIssue: null, pendingOrder: null, lastOrder: null });
       localStorage.removeItem(draftKey('guest'));
       await this.restorePending();
       const profile = await this.loadAccount();
@@ -1590,7 +1638,7 @@ export class OrderingApp extends React.Component<Props, State> {
     this.historyPageRequest = null;
     this.reorderRequest = null;
     this.historyRefreshOffset = 0;
-    this.setState({ ...emptyDraft(), ...emptyHistory, quote: null, priceReview: null, promoIssue: null, pendingOrder: null, signedIn: false, accountLoading: false, profile: null, addresses: [], selectedAddressId: null, editingAddressId: null, addressRemoval: null, lastOrder: null, viewedOrderNo: null, orderUnavailable: false, screen: 'signin' });
+    this.setState({ ...emptyDraft(), ...emptyHistory, quote: null, deliveryRecovery: null, priceReview: null, promoIssue: null, pendingOrder: null, signedIn: false, accountLoading: false, profile: null, addresses: [], selectedAddressId: null, editingAddressId: null, addressRemoval: null, lastOrder: null, viewedOrderNo: null, orderUnavailable: false, screen: 'signin' });
     this.push('signin');
   };
 
@@ -1994,9 +2042,16 @@ export class OrderingApp extends React.Component<Props, State> {
       freeHint: fill(t['cart.freeHint'], { amount: money(Math.max(0, this.freeOver - this.subtotal)) }),
       checkoutLabel: s.busy || s.accountLoading ? t['cart.checking']
         : this.belowMin ? fill(t['cart.minOrder'], { amount: money(this.minOrder) }) : t['checkout.title'],
-      checkoutDisabled: this.belowMin || s.busy || s.accountLoading,
+      checkoutDisabled: this.belowMin || s.busy || s.accountLoading || Boolean(s.deliveryRecovery && !s.pendingOrder),
 
       /* checkout */
+      deliveryRecovery: s.deliveryRecovery && s.cart.length > 0 && !s.pendingOrder ? {
+        message: this.deliveryRecoveryMessage(s.deliveryRecovery.issue),
+        retry: s.deliveryRecovery.issue === 'unavailable' && this.currentAddress() ? this.retryDeliveryQuote : undefined,
+        changeAddress: this.openAddressPicker,
+        busy: s.busy || s.accountLoading,
+        retryDisabled: s.screen === 'cart' && s.deliveryRecovery.target === 'checkout' && this.belowMin,
+      } : null,
       checkoutAddress: this.currentAddress(),
       checkoutEta: s.quote && Number.isFinite(s.quote.eta) && s.quote.eta > 0 ? s.quote.eta : null,
       checkoutLineTotals,

@@ -1882,6 +1882,15 @@ export const elementRegistry: Array<{key:string;page:string;tag:string;translati
     "kind": "button"
   },
   {
+    "key": "cart.div.092",
+    "page": "Cart",
+    "tag": "div",
+    "translation": "",
+    "hint": "Shows delivery failure and recovery actions on the cart.",
+    "textEditable": false,
+    "kind": "layout"
+  },
+  {
     "key": "checkout.div.001",
     "page": "Checkout",
     "tag": "div",
@@ -2418,6 +2427,15 @@ export const elementRegistry: Array<{key:string;page:string;tag:string;translati
     "tag": "div",
     "translation": "",
     "hint": "Shows the previous and updated checkout amounts after a price change.",
+    "textEditable": false,
+    "kind": "layout"
+  },
+  {
+    "key": "checkout.div.061",
+    "page": "Checkout",
+    "tag": "div",
+    "translation": "",
+    "hint": "Shows delivery failure and recovery actions during checkout.",
     "textEditable": false,
     "kind": "layout"
   },

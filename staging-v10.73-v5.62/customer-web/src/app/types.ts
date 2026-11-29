@@ -205,6 +205,7 @@ export interface ViewModel {
   checkoutLabel: string; checkoutDisabled: boolean;
 
   /* checkout */
+  deliveryRecovery: { message: string; retry?: Handler; changeAddress: Handler; busy: boolean; retryDisabled: boolean } | null;
   checkoutAddress: { street: string; details: string } | null;
   checkoutEta: number | null;
   checkoutLineTotals: string[];

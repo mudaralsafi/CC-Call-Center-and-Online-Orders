@@ -11,6 +11,18 @@ import { CustomerWelcome } from '../components/CustomerWelcome';
 import type { ViewModel } from '../app/types';
 import { version } from '../../package.json';
 
+function DeliveryRecovery({ recovery, t }: { recovery: NonNullable<ViewModel['deliveryRecovery']>; t: ViewModel['t'] }) {
+  return <>
+    <p role="alert">{recovery.message}</p>
+    <div className="cc-delivery-recovery-actions">
+      {recovery.retry && <button type="button" className="cc-link-pill" onClick={recovery.retry}
+        disabled={recovery.busy || recovery.retryDisabled}>{t['checkout.retryDelivery']}</button>}
+      <button type="button" className="cc-link-pill" onClick={recovery.changeAddress}
+        disabled={recovery.busy}>{t['checkout.changeAddress']}</button>
+    </div>
+  </>;
+}
+
 /** Keep element and section keys stable. Published appearance settings use them. */
 export function AppScreens(v: ViewModel) {
   const T = v.t;
@@ -145,9 +157,12 @@ export function AppScreens(v: ViewModel) {
     
     <div data-cc-element="cart.div.002" data-cc-section="header" className="cc-cart-header">
     <button data-cc-element="cart.button.003" onClick={v.goMenu} className="cc-round-back" aria-label={T['common.back']}><svg data-cc-element="cart.svg.004" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="m12 19 7-7-7-7"></path><path d="M5 12h14"></path></svg></button>
-    <span data-cc-element="cart.span.005" style={sx("flex:1;min-width:0")}><span data-cc-element="cart.span.006" style={sx("display:block;font:700 16px var(--font-heading)")}>{T['cart.title']}</span><span data-cc-element="cart.span.007" style={sx("display:block;font-size:11.5px;color:var(--cc-muted);margin-top:1px")}>{v.brandName} · {v.areaName} · {v.areaMins} {T['common.minutes']}</span></span>
+    <span data-cc-element="cart.span.005" style={sx("flex:1;min-width:0")}><span data-cc-element="cart.span.006" style={sx("display:block;font:700 16px var(--font-heading)")}>{T['cart.title']}</span><span data-cc-element="cart.span.007" style={sx("display:block;font-size:11.5px;color:var(--cc-muted);margin-top:1px")}>{v.brandName}{!v.deliveryRecovery && <> · {v.areaName} · {v.areaMins} {T['common.minutes']}</>}</span></span>
     <img data-cc-element="cart.img.008" src={v.brandLogo} alt="" style={sx("height:28px;width:auto;max-width:96px;object-fit:contain;flex:none")} />
     </div>
+    {v.deliveryRecovery && <div data-cc-element="cart.div.092" data-testid="delivery-recovery" className="cc-delivery-recovery">
+      <DeliveryRecovery recovery={v.deliveryRecovery} t={T} />
+    </div>}
     {v.reorderReview.length > 0 && <section className="cc-reorder-review" aria-labelledby="cc-reorder-review-title">
       <h2 id="cc-reorder-review-title">{T['cart.reorderReview']}</h2>
       <ul>
@@ -258,6 +273,7 @@ export function AppScreens(v: ViewModel) {
     <div data-cc-element="cart.div.066" data-cc-section="cart.summary" style={sx("background:#fff;margin-top:10px;border-top:1px solid var(--cc-line);border-bottom:1px solid var(--cc-line)")}>
     <div data-cc-element="cart.div.067" style={sx("padding:15px 16px 12px")}><span data-cc-element="cart.span.068" style={sx("display:block;font:800 17px var(--font-heading)")}>{T['cart.summaryTitle']}</span></div>
     <div data-cc-element="cart.div.069" style={sx("display:flex;justify-content:space-between;gap:12px;padding:11px 16px;border-top:1px solid var(--color-divider);font-size:12.5px")}><span data-cc-element="cart.span.070" style={sx("color:var(--color-neutral-700)")}>{T['cart.subtotal']}</span><span data-cc-element="cart.span.071" style={sx("font-weight:600")}>{v.cartSubtotal} {T['common.currency']}</span></div>
+    {!v.deliveryRecovery && <>
     <div data-cc-element="cart.div.072" style={sx("display:flex;justify-content:space-between;gap:12px;padding:11px 16px;border-top:1px solid var(--color-divider);font-size:12.5px")}><span data-cc-element="cart.span.073" style={sx("color:var(--color-neutral-700)")}>{T['cart.deliveryFeeFor']} {v.areaName}</span><span data-cc-element="cart.span.074" style={sx(`font-weight:600;color:${v.feeFg}`)}>{v.feeLabel}</span></div>
     {v.showFreeHint ? (<>
     <div data-cc-element="cart.div.075" style={sx("padding:11px 16px;border-top:1px solid var(--color-divider);font-size:11.5px;color:var(--color-accent-700);font-weight:600")}>{v.freeHint}</div>
@@ -266,6 +282,7 @@ export function AppScreens(v: ViewModel) {
     <div data-cc-element="cart.div.076" style={sx("display:flex;justify-content:space-between;gap:12px;padding:11px 16px;border-top:1px solid var(--color-divider);font-size:12.5px")}><span data-cc-element="cart.span.077" style={sx("color:var(--color-accent-700)")}>{T['cart.discount']} {v.promoCode}</span><span data-cc-element="cart.span.078" style={sx("font-weight:600;color:var(--color-accent-700)")}>−{v.discount} {T['common.currency']}</span></div>
     </>) : null}
     <div data-cc-element="cart.div.079" style={sx("display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px;border-top:1px solid var(--cc-line)")}><span data-cc-element="cart.span.080" style={sx("font:800 15px var(--font-heading)")}>{T['cart.orderTotal']}</span><span data-cc-element="cart.span.081" style={sx("font:800 19px var(--font-heading)")}>{v.total} <span data-cc-element="cart.span.082" style={sx("font-size:11px")}>{T['common.currency']}</span></span></div>
+    </>}
     </div>
     
     <div data-cc-element="cart.div.083" style={sx("height:14px")}></div>
@@ -295,6 +312,9 @@ export function AppScreens(v: ViewModel) {
     {v.checkoutEta !== null && v.checkoutPricing?.deliveryFee != null && <div data-cc-element="checkout.div.007" data-cc-section="checkout.eta" style={sx("background:#201e1d;color:#f3f2f2;padding:13px 16px;display:flex;align-items:center;gap:11px")}>
     <svg data-cc-element="checkout.svg.008" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent-400)" strokeWidth="2.2" strokeLinecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3.5 2"></path></svg>
     <div data-cc-element="checkout.div.009" style={sx("flex:1")}><div data-cc-element="checkout.div.010" style={sx("font:800 13px var(--font-heading)")}>{v.areaName} {T['checkout.etaPrefix']} {v.checkoutEta} {T['common.minutes']}</div><div data-cc-element="checkout.div.011" style={sx("font-size:11px;color:var(--color-neutral-400);margin-top:3px")}>{T['checkout.areaFeeLabel']} {v.checkoutPricing.deliveryFee} {T['common.currency']}</div></div>
+    </div>}
+    {v.deliveryRecovery && <div data-cc-element="checkout.div.061" data-testid="delivery-recovery" className="cc-delivery-recovery">
+      <DeliveryRecovery recovery={v.deliveryRecovery} t={T} />
     </div>}
     <div data-cc-element="checkout.div.012" data-cc-section="checkout.address" style={sx("padding:14px 16px;border-bottom:1px solid var(--color-divider)")}>
     <div data-cc-element="checkout.div.013" style={sx("display:flex;align-items:center;justify-content:space-between;margin-bottom:8px")}><h6 data-cc-element="checkout.h6.014" style={sx("margin:0;font-size:11px;color:var(--color-neutral-600)")}>{T['checkout.addressLabel']}</h6><button data-cc-element="checkout.button.015" onClick={v.goAddress} style={sx("background:none;border:0;padding:0;cursor:pointer;font:700 11px var(--font-heading);color:var(--color-accent-700)")}>{T['common.edit']}</button></div>
@@ -343,7 +363,7 @@ export function AppScreens(v: ViewModel) {
       <p>{v.checkoutPriceReview.total}</p>
       {v.checkoutPriceReview.subtotal && <p>{v.checkoutPriceReview.subtotal}</p>}
     </div>}
-    <div data-cc-element="checkout.div.057" className="cc-checkout-send"><button data-cc-element="checkout.button.058" disabled={v.busy} onClick={v.placeOrder} className="cc-handoff-primary">{v.placeOrderLabel}<svg data-cc-element="checkout.svg.059" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button></div>
+    {!v.deliveryRecovery && <div data-cc-element="checkout.div.057" className="cc-checkout-send"><button data-cc-element="checkout.button.058" disabled={v.busy} onClick={v.placeOrder} className="cc-handoff-primary">{v.placeOrderLabel}<svg data-cc-element="checkout.svg.059" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button></div>}
     </div>
     </>) : null}
     

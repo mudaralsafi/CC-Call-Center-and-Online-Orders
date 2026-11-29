@@ -1077,6 +1077,114 @@ try {
   }
   console.log('PASS: address edits preserve the chosen destination, refresh selected-address delivery details, and coexist with removal and order history.');
 
+  const recoveryContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await recoveryContext.route('**/*', mockCustomer);
+  const deliveryHome = { ...addresses[0], id: 'delivery-home', label: 'Home', street: 'Home street' };
+  const deliveryWork = { ...addresses[0], id: 'delivery-work', area: 'QA2', label: 'Work', street: 'Work street' };
+  const deliveryOther = { ...addresses[0], id: 'delivery-other', area: 'QA2', label: 'Other', street: 'Other street' };
+  let deliveryAddresses = [deliveryHome, deliveryWork, deliveryOther];
+  let homeAvailable = true, homeEta = 30, submitRejection = '';
+  const recoveryQuotes = [], recoveryOrders = [];
+  const recoveredOrder = { orderNo: 13512, status: 'waiting', finalTotal: 7000, eta: 50 };
+  await recoveryContext.route('**/profile', route => route.fulfill({ json: { customer, addresses: deliveryAddresses } }));
+  await recoveryContext.route('**/quote', route => {
+    const payload = JSON.parse(route.request().postData());
+    recoveryQuotes.push(payload);
+    const atHome = payload.addressId === deliveryHome.id;
+    if (atHome && !homeAvailable) {
+      return route.fulfill({ status: 409, json: { error: 'No customer-web branch is available' } });
+    }
+    const deliveryFee = atHome ? 1000 : 2000;
+    return route.fulfill({ json: { quote: { subtotal: 5000, deliveryFee, discount: 0, finalTotal: 5000 + deliveryFee, eta: atHome ? homeEta : 50 } } });
+  });
+  await recoveryContext.route('**/create-order', route => {
+    recoveryOrders.push(JSON.parse(route.request().postData()));
+    if (submitRejection) return route.fulfill({ status: 422, json: { error: submitRejection } });
+    return route.fulfill({ json: { order: recoveredOrder } });
+  });
+  await recoveryContext.route('**/track', route => route.fulfill({ json: { order: recoveredOrder } }));
+  await recoveryContext.addInitScript(() => {
+    localStorage.setItem('cc.customer.session.v1', JSON.stringify({
+      access_token: 'fixture-only', expires_at: Date.now() / 1000 + 3600, user: { id: 'delivery-recovery-owner' },
+    }));
+    if (sessionStorage.getItem('delivery-recovery-seeded')) return;
+    sessionStorage.setItem('delivery-recovery-seeded', 'yes');
+    localStorage.setItem('cc.customer.address.v2:delivery-recovery-owner', 'delivery-home');
+    localStorage.setItem('cc.customer.cart.v1:delivery-recovery-owner', JSON.stringify({
+      cart: [{ itemKey: 'qa-meal', name: 'QA meal', unit: 5000, qty: 1, notes: [], note: 'Retain item note',
+        optionIds: ['salad','salad','salad','hummus'] }],
+      orderNote: 'Retain order note', promo: '',
+    }));
+  });
+  const recoveryPage = await recoveryContext.newPage();
+  const recoveryElement = id => recoveryPage.locator('[data-cc-element="' + id + '"]');
+  const recoveryPanel = recoveryPage.getByTestId('delivery-recovery');
+  const tryDeliveryAgain = recoveryPanel.getByRole('button', { name: 'Try again', exact: true });
+  const changeDeliveryAddress = recoveryPanel.getByRole('button', { name: 'Change address', exact: true });
+  const storedRecoveryDraft = () => recoveryPage.evaluate(() => JSON.parse(
+    localStorage.getItem('cc.customer.cart.v1:delivery-recovery-owner'),
+  ));
+  try {
+    await recoveryPage.goto(base + '/cart?lang=en');
+    const savedDraft = await storedRecoveryDraft();
+    await recoveryElement('cart.button.088').click();
+    await recoveryPage.waitForURL('**/checkout');
+    homeAvailable = false;
+    submitRejection = 'No customer-web branch is available';
+    await recoveryElement('checkout.button.058').click();
+    await recoveryPanel.getByRole('alert').filter({ hasText: 'Delivery is temporarily unavailable' }).waitFor();
+    assert.equal(await recoveryElement('checkout.div.007').count(), 0);
+    assert.equal(await recoveryElement('checkout.button.058').count(), 0);
+    assert.equal(await recoveryPage.getByTestId('pending-order').count(), 0);
+    assert.deepEqual(await storedRecoveryDraft(), savedDraft);
+
+    const stillClosed = recoveryPage.waitForResponse(response => response.url().endsWith('/quote') && response.status() === 409);
+    await tryDeliveryAgain.click();
+    await stillClosed;
+    assert.equal(recoveryOrders.length, 1);
+    await recoveryPanel.getByRole('alert').waitFor();
+    homeAvailable = true;
+    homeEta = 42;
+    await tryDeliveryAgain.click();
+    await recoveryPanel.waitFor({ state: 'hidden' });
+    await recoveryElement('checkout.div.010').filter({ hasText: /42/ }).waitFor();
+    assert.equal(recoveryOrders.length, 1, 'Rechecking an address does not submit the order');
+
+    homeAvailable = false;
+    submitRejection = 'No customer delivery rule for this area';
+    await recoveryElement('checkout.button.058').click();
+    await changeDeliveryAddress.click();
+    await recoveryPage.locator('.cc-sheet-address-select').filter({ hasText: 'Work street' }).click();
+    await recoveryElement('checkout.span.049').filter({ hasText: /2,000/ }).waitFor();
+    await recoveryElement('checkout.div.010').filter({ hasText: /50/ }).waitFor();
+    assert.equal(recoveryQuotes.at(-1).addressId, deliveryWork.id);
+    assert.equal(recoveryOrders.length, 2, 'Selecting a new address only requests a quote');
+    assert.deepEqual(await storedRecoveryDraft(), savedDraft);
+
+    deliveryAddresses = [deliveryHome, deliveryOther];
+    submitRejection = 'address not found';
+    await recoveryElement('checkout.button.058').click();
+    await recoveryPanel.getByRole('alert').filter({ hasText: 'That saved address is no longer available' }).waitFor();
+    assert.equal(await tryDeliveryAgain.count(), 0);
+    await changeDeliveryAddress.click();
+    assert.equal(await recoveryPage.locator('.cc-sheet-address-select').filter({ hasText: 'Work street' }).count(), 0);
+    await recoveryPage.locator('.cc-sheet-address-select').filter({ hasText: 'Other street' }).click();
+    await recoveryElement('checkout.span.049').filter({ hasText: /2,000/ }).waitFor();
+    assert.equal(recoveryQuotes.at(-1).addressId, deliveryOther.id);
+    assert.equal(recoveryOrders.length, 3);
+    submitRejection = '';
+    await recoveryElement('checkout.button.058').click();
+    await recoveryPage.waitForURL('**/order-confirmed');
+    assert.equal(recoveryOrders.at(-1).expectedTotal, 7000);
+    assert.equal(recoveryOrders.at(-1).addressId, deliveryOther.id);
+    assert.equal(recoveryOrders.at(-1).generalNotes, 'Retain order note');
+    assert.deepEqual(recoveryOrders.at(-1).items, recoveryOrders[0].items);
+    assert.equal(new Set(recoveryOrders.map(order => order.clientRequestId)).size, 4);
+  } finally {
+    await recoveryContext.close();
+  }
+  console.log('PASS: checkout recovers from delivery closure and removed addresses, requotes before placing, and retains the cart.');
+
   await page.goto(base+'/account?lang=en');
   const notificationSwitch=page.getByRole('switch',{name:/notifications/i});
   assert.equal(await notificationSwitch.getAttribute('aria-checked'),'true');
@@ -1176,7 +1284,7 @@ try {
   await guestPage.getByRole('alert').filter({hasText:'Delivery is temporarily unavailable for this address'}).waitFor();
   assert.match(guestPage.url(),/\/cart$/);
   deliveryUnavailable=false;
-  await guestPage.locator('[data-cc-element="cart.button.088"]').click();
+  await guestPage.getByTestId('delivery-recovery').getByRole('button',{name:'Try again',exact:true}).click();
   await guestPage.waitForURL('**/checkout');
   const resumed=await guestPage.evaluate(()=>JSON.parse(localStorage.getItem('cc.customer.cart.v1:newly-signed-in')));
   assert.deepEqual(resumed.cart[0].optionIds,['salad','salad','salad','salad']);
