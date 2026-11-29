@@ -102,17 +102,19 @@ test('both channels reject over-limit portions and honor the shared branch avail
   assert.deepEqual(result, { charged_without_branch: 3 });
 });
 
-test('Call Center and Online Ordering both persist exact modifier portions on branch receipt jobs', async () => {
+test('Call Center and Online Ordering both persist two portions of a repeated choice on branch receipt jobs', async () => {
   const auth = randomUUID(), customer = randomUUID(), address = randomUUID();
   const actor = await q("select to_jsonb(id) from cc_users where username='audit-admin';");
   assert.ok(actor, 'Synthetic administrator must be seeded');
+  const twoEach = phoneItem.map(choice => ({ ...choice, quantity: 2 }));
+  const phoneDraft = { ...draft, items: [{ sku, qty: 1, modifiers: twoEach }] };
   const phone = call('cc_create_order_v1', {
-    p_client_request_id: randomUUID(), p_order: draft, p_actor: 'Synthetic',
+    p_client_request_id: randomUUID(), p_order: phoneDraft, p_actor: 'Synthetic',
     p_actor_user_id: actor, p_actor_role: 'Call Center Agent',
   }).replace(/^select |;$/g, '');
   const online = `public.cc_create_customer_channel_order_v1(
     ${lit(auth)},'customer_web',${lit(randomUUID())},'delivery',${lit(address)},null,
-    ${onlineItems([salad, salad, salad, hummus])})`;
+    ${onlineItems([salad, salad, hummus, hummus])})`;
   const accept = name => `select public.cc_execute_order_action_v1(
     ${lit(randomUUID())},saved->>'id','accept','waiting',(saved->>'contentVersion')::integer,
     'Synthetic',${lit(actor)},'Branch Manager',saved->>'branch') from ${name};`;
@@ -137,8 +139,9 @@ test('Call Center and Online Ordering both persist exact modifier portions on br
   `);
   const portions = modifiers => modifiers.map(({ optionId, ...modifier }) => modifier);
   assert.equal(result.deleted_group_visible, false);
-  assert.deepEqual(portions(result.phone), repeated);
-  assert.deepEqual(portions(result.online), repeated);
+  const expected = repeated.map(modifier => ({ ...modifier, quantity: 2 }));
+  assert.deepEqual(portions(result.phone), expected);
+  assert.deepEqual(portions(result.online), expected);
 });
 
 test('the internal modifier projections are only accessible by the service role', async () => {

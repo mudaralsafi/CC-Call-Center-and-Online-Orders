@@ -29,12 +29,14 @@ if (JSON.stringify(groups)!==JSON.stringify(expectedGroups)) throw new Error('Ad
 for (const route of ['home','branch','areas','pos','modifiers','audit','settings','users']) {
   requireText(sidebar, `data-atab="${route}"`, 'Staff Portal settings route');
 }
-for (const route of ['modifiers','history','overview']) {
+for (const route of ['history','overview']) {
   requireText(sidebar, `data-customer-channel-tab="${route}"`, 'Online Ordering settings route');
 }
 if (sidebar.includes('data-customer-channel-tab="menu"')) throw new Error('Online catalog belongs in Menu & Prices');
+if (sidebar.includes('data-customer-channel-tab="modifiers"')) throw new Error('Online modifiers belong in Modifiers');
 for (const view of ['shared','online']) {
   requireText(html, `data-menu-view="${view}"`, 'Menu & Prices catalog view');
+  requireText(html, `data-modifier-view="${view}"`, 'Modifiers catalog view');
 }
 for (const view of ['shared','branches','delivery','providers']) {
   requireText(html, `data-delivery-view="${view}"`, 'Delivery Settings view');
