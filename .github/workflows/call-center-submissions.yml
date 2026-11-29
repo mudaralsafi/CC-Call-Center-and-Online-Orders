@@ -55,13 +55,13 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:17.6@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929
+        image: postgis/postgis:17-3.7@sha256:29619efaa36ece13e4e5abf69fe03f49b4f27f64ef01fc4c3f20b4f2228f7418
         env:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports:
           - 127.0.0.1:55437:5432
         options: >-
-          --health-cmd "pg_isready -U postgres"
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       CC_TEST_PSQL: psql
@@ -73,10 +73,6 @@ jobs:
           node-version: '24'
       - name: Install local SQL client
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
-      - name: Install PostGIS in the isolated PostgreSQL service
-        run: |
-          docker exec '${{ job.services.postgres.id }}' apt-get update
-          docker exec '${{ job.services.postgres.id }}' apt-get install -y postgresql-17-postgis-3
       - name: Rebuild from empty (explicit PostgreSQL platform, no pg_net)
         run: node tools/database-rebuild/rebuild.cjs --local-platform
       - name: Seed synthetic identities separately and run real database cases
