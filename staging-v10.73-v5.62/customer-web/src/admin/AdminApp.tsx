@@ -29,6 +29,7 @@ const RULE = '2px solid #201e1d';
 const HAIR = '1px solid var(--color-divider)';
 
 type SaveState = 'clean' | 'dirty' | 'saving' | 'saved' | 'published' | 'error';
+const previewSizes = { mobile: { width: 390, height: 844 }, desktop: { width: 1280, height: 800 } };
 
 export function AdminApp() {
   const [draft, setDraft] = useState<CCConfig>(defaultConfig);
@@ -37,6 +38,7 @@ export function AdminApp() {
   const [groupId, setGroupId] = useState<string>('brand');
   const [lang, setLang] = useState<Locale>('ar');
   const [device, setDevice] = useState<'mobile' | 'desktop'>('mobile');
+  const [previewWidth, setPreviewWidth] = useState(0);
   const [previewLang, setPreviewLang] = useState<Locale>('ar');
   const [navOpen, setNavOpen] = useState(false);
   const [message, setMessage] = useState('');
@@ -44,6 +46,17 @@ export function AdminApp() {
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState('shared.span.013');
   const frame = useRef<HTMLIFrameElement | null>(null);
+  const previewStage = useRef<HTMLDivElement>(null);
+  const previewSize = previewSizes[device];
+  const previewScale = previewWidth ? Math.min(1, previewWidth / previewSize.width) : 1;
+
+  useEffect(() => {
+    const stage = previewStage.current;
+    if (!stage) return;
+    const observer = new ResizeObserver(([entry]) => setPreviewWidth(entry.contentRect.width));
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     configAdapter.loadDraft().then((c) => { setDraft(c); setBaseline(c); setLoaded(true); })
@@ -151,7 +164,7 @@ export function AdminApp() {
       </div>
 
       {message ? <button type="button" onClick={() => setMessage('')} role="alert" style={sx('border:0;border-bottom:' + RULE + ';background:#fff1ef;color:#ae1800;text-align:start;padding:11px 16px;font-weight:700;cursor:pointer')}>{message}</button> : null}
-      <div className="cc-admin-layout" style={sx('flex:1;display:grid;grid-template-columns:230px minmax(0,1fr) minmax(320px,auto);align-items:start')}>
+      <div className="cc-admin-layout">
         {/* sidebar */}
         <nav className={'cc-admin-nav ' + (navOpen ? 'is-open' : '')} style={sx('border-inline-end:' + RULE + ';background:#fff;min-height:100%')}>
           {adminGroups.map((g) => (
@@ -190,32 +203,34 @@ export function AdminApp() {
         </section>
 
         {/* live preview */}
-        <aside className="cc-admin-preview" style={sx('border-inline-start:' + RULE + ';padding:14px;position:sticky;top:0')}>
+        <aside className="cc-admin-preview">
           <div style={sx('display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px')}>
             <AdminButton onClick={()=>setSelecting(!selecting)} tone={selecting ? 'primary' : 'ghost'}>{lang === 'ar' ? (selecting ? 'إيقاف اختيار العناصر' : 'اختر عنصراً') : (selecting ? 'Stop selecting' : 'Select an element')}</AdminButton>
             <span style={sx('font:700 10.5px var(--font-heading);color:var(--color-neutral-600)')}>{lang === 'ar' ? 'معاينة مباشرة' : 'Live preview'}</span>
             <span style={sx('flex:1')} />
             {(['mobile', 'desktop'] as const).map((d) => (
-              <button key={d} type="button" onClick={() => setDevice(d)}
+              <button key={d} type="button" aria-pressed={device === d} onClick={() => setDevice(d)}
                 style={sx('cursor:pointer;font:800 10.5px var(--font-heading);padding:7px 9px;border:' + (device === d ? '0' : HAIR) + ';background:' + (device === d ? INK : 'transparent') + ';color:' + (device === d ? '#f3f2f2' : INK))}>
                 {d === 'mobile' ? (lang === 'ar' ? 'موبايل 390' : 'Mobile 390') : (lang === 'ar' ? 'سطح المكتب' : 'Desktop')}
               </button>
             ))}
             {(['ar', 'en'] as Locale[]).map((l) => (
-              <button key={l} type="button" onClick={() => setPreviewLang(l)}
+              <button key={l} type="button" aria-pressed={previewLang === l} onClick={() => setPreviewLang(l)}
                 style={sx('cursor:pointer;font:800 10.5px var(--font-heading);padding:7px 9px;border:' + (previewLang === l ? '0' : HAIR) + ';background:' + (previewLang === l ? 'var(--color-accent)' : 'transparent') + ';color:' + (previewLang === l ? '#fff' : INK))}>
                 {l.toUpperCase()}
               </button>
             ))}
           </div>
-          <iframe
-            ref={frame}
-            key={previewLang}
-            title="preview"
-            src={'/?lang=' + previewLang}
-            onLoad={() => postPreview(draft)}
-            style={sx('display:block;border:' + RULE + ';background:#fff;width:' + (device === 'mobile' ? '390px' : '1000px') + ';height:' + (device === 'mobile' ? '844px' : '700px') + ';max-width:100%')}
-          />
+          <div ref={previewStage} className="cc-admin-preview-stage" style={{ height: previewSize.height * previewScale }}>
+            <iframe
+              ref={frame}
+              key={previewLang}
+              title="preview"
+              src={'/?lang=' + previewLang + '&preview=design'}
+              onLoad={() => postPreview(draft)}
+              style={{ ...previewSize, transform: `scale(${previewScale})` }}
+            />
+          </div>
         </aside>
       </div>
     </div>
@@ -272,7 +287,7 @@ function SectionsEditor({ draft, lang, edit }: { draft: CCConfig; lang: Locale; 
     'orders.page':['صفحة الطلبات','Orders page'], 'account.page':['صفحة الحساب','Account page'], 'auth.signin':['تسجيل الدخول','Sign in'], 'auth.password':['كلمة المرور','Password'], bottomNav:['التنقل السفلي','Bottom navigation'],cartBar:['شريط السلة','Cart bar'],
     splash:['شاشة البداية','Splash'], orderTracking:['التتبع الموسع','Extended tracking'], hamburgerMenu:['القائمة الجانبية','Side menu'],footer:['تذييل الصفحة','Footer'],
   };
-  const keys = Object.keys(draft.sections).sort((a, b) => draft.sections[a].order - draft.sections[b].order);
+  const keys = Object.keys(defaultConfig.sections).sort((a, b) => draft.sections[a].order - draft.sections[b].order);
   return (
     <div>
       <div style={sx(listHead)}>

@@ -10,7 +10,7 @@ const {customizeTree,cleanElementStyle,themedStyle}=loadTS('src/config/appearanc
 const {elementRegistry}=loadTS('src/config/elementRegistry.ts');
 const {buildDictionary,dictionaries}=loadTS('src/i18n/index.tsx');
 const {assetSpec}=loadTS('src/config/assetSpecs.ts');
-const {loadCustomerConfig,getBootstrap}=loadTS('src/api/cityCenterGateway.ts');
+const {loadCustomerConfig,getBootstrap,saveAdminDraft}=loadTS('src/api/cityCenterGateway.ts');
 const cfg=()=>structuredClone(defaultConfig);
 const html=(node,config=cfg())=>renderToStaticMarkup(customizeTree(node,config,'ar'));
 test('quoted dotted keys and numeric array paths roundtrip without creating wrong keys',()=>{
@@ -30,6 +30,56 @@ test('catalog reload retains admin images, deleted images, copy, theme and eleme
  try {await getBootstrap(true);const actual=await loadCustomerConfig();assert.equal(actual.assets['item.123'].src,'/custom.webp');assert.equal(actual.assets['category.456'].src,'');assert.equal(actual.items[0].price,5000);assert.equal(actual.items[0].sku,'real-sku');assert.equal(actual.copy.ar['nav.cart'],'حقيبتي');assert.equal(actual.theme.colors.bg,'#123456');assert.equal(actual.elements['menu.h1.011'].enabled,false);
  c.assets['item.123'].source='catalog';await getBootstrap(true);assert.equal((await loadCustomerConfig()).assets['item.123'].src,'/catalog.webp');
  }finally{globalThis.fetch=old;delete globalThis.window;}
+});
+test('saved appearance follows new design defaults and keeps edits on stable keys',async()=>{
+ const config=cfg();
+ config.elements={'shared.span.013':{text:{ar:'قائمتي',en:'My menu'}}};
+ config.assets['home.hero']={...config.assets['home.hero'],src:'/custom-hero.webp',source:'admin'};
+ config.assets['item.123']={src:'/old-catalog.webp',source:'catalog'};
+ config.sections['home.featured'].order=7;
+ const published={items:[{id:'123',price:9000,image_url:'/new-catalog.webp'}],services:['delivery']};
+ globalThis.window={CC_CONFIG:{supabaseUrl:'https://staging.invalid',publicApi:'https://staging.invalid/bootstrap'}};
+ const session=Object.getOwnPropertyDescriptor(globalThis,'sessionStorage');
+ Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:{getItem:()=> 'fixture-admin'}});
+ const oldFetch=globalThis.fetch;
+ globalThis.fetch=async(url,init)=>{
+  if(url.endsWith('/site-config-draft'))published.siteConfig=JSON.parse(init.body).config;
+  return new Response(JSON.stringify(published));
+ };
+ const originalName=defaultConfig.brand.name.en;
+ const originalAccent=defaultConfig.brand.accent;
+ const originalPosterOrder=defaultConfig.sections['home.poster'].order;
+ try {
+  await saveAdminDraft(config);
+  assert.deepEqual(published.siteConfig.brand,{});
+  assert.deepEqual(published.siteConfig.sections,{'home.featured':{order:7}});
+  assert.deepEqual(published.siteConfig.items,[]);
+  assert.equal(published.siteConfig.assets['item.123'],undefined);
+  defaultConfig.brand.name.en='New design name';
+  defaultConfig.brand.accent='#a13400';
+  defaultConfig.sections['home.poster'].order=8;
+  await getBootstrap(true);
+  const result=await loadCustomerConfig();
+  assert.equal(result.brand.name.en,'New design name');
+  assert.equal(result.brand.accent,'#a13400');
+  assert.equal(result.sections['home.poster'].order,8);
+  assert.equal(result.sections['home.featured'].order,7);
+  assert.equal(result.assets['home.hero'].src,'/custom-hero.webp');
+  assert.equal(result.assets['item.123'].src,'/new-catalog.webp');
+  assert.equal(result.items[0].price,9000);
+  for(const [lang,word] of Object.entries({ar:'قائمتي',en:'My menu'})){
+   const redesigned=React.createElement('section',null,React.createElement('span',{'data-cc-element':'shared.span.013'},'New design text'));
+   assert.match(renderToStaticMarkup(customizeTree(redesigned,result,lang)),new RegExp(word));
+  }
+ } finally {
+  defaultConfig.brand.name.en=originalName;
+  defaultConfig.brand.accent=originalAccent;
+  defaultConfig.sections['home.poster'].order=originalPosterOrder;
+  globalThis.fetch=oldFetch;
+  delete globalThis.window;
+  if(session)Object.defineProperty(globalThis,'sessionStorage',session);
+  else delete globalThis.sessionStorage;
+ }
 });
 test('element text, style, hide and icon replacement render on the actual JSX keys',()=>{
  const c=cfg();c.elements={'shared.span.013':{text:{ar:'رئيسيتي'},style:{fontSize:'28px',color:'#123456'}},'shared.svg.012':{image:{src:'/icon.png',alt:{ar:'رمز',en:'Icon'}}}};

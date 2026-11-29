@@ -58,14 +58,22 @@ a:hover { color: var(--color-accent); }
 }
 
 .cc-admin-menu-button { display: none; }
+.cc-admin-layout { flex: 1; display: grid; grid-template-columns: 230px minmax(0, 1fr) minmax(320px, 36%); align-items: start; }
+.cc-admin-preview { min-width: 0; border-inline-start: 2px solid #201e1d; padding: 14px; position: sticky; top: 0; }
+.cc-admin-preview-stage { position: relative; overflow: hidden; }
+.cc-admin-preview-stage iframe {
+  position: absolute; inset-block-start: 0; inset-inline-start: 0; display: block;
+  border: 0; background: #fff; transform-origin: top left;
+}
+.cc-admin-preview-stage:dir(rtl) iframe { transform-origin: top right; }
 @media (max-width: 1000px) {
-  .cc-admin-layout { grid-template-columns: 220px minmax(0, 1fr) !important; }
-  .cc-admin-preview { display: none !important; }
+  .cc-admin-layout { grid-template-columns: 220px minmax(0, 1fr); }
+  .cc-admin-preview { grid-column: 2; position: static; border-inline-start: 0; border-block-start: 2px solid #201e1d; }
 }
 @media (max-width: 700px) {
   .cc-admin-top { position: sticky; top: 0; z-index: 30; }
   .cc-admin-menu-button { display: inline-flex; }
-  .cc-admin-layout { display: block !important; }
+  .cc-admin-layout { display: block; }
   .cc-admin-nav {
     display: none;
     position: fixed;

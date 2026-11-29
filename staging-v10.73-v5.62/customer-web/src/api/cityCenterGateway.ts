@@ -155,6 +155,56 @@ function mergeObjects<T>(base: T, overlay: unknown): T {
   return out as T;
 }
 
+function designOverrides(values: object, defaults: object): JsonObject {
+  const baseline = defaults as JsonObject;
+  const entries: [string, unknown][] = [];
+  for (const [key, value] of Object.entries(values)) {
+    if (!Object.prototype.hasOwnProperty.call(baseline, key)) {
+      entries.push([key, value]);
+      continue;
+    }
+    const original = baseline[key];
+    if (value && original && typeof value === 'object' && typeof original === 'object'
+      && !Array.isArray(value) && !Array.isArray(original)) {
+      const nested = designOverrides(value, original);
+      if (Object.keys(nested).length) entries.push([key, nested]);
+    } else if (JSON.stringify(value) !== JSON.stringify(original)) {
+      entries.push([key, value]);
+    }
+  }
+  return Object.fromEntries(entries);
+}
+
+function storedDesign(config: CCConfig) {
+  const { brand, theme, locale, copy, elements, ordering, features, sections, assets } = config;
+  return {
+    schemaVersion: config.schemaVersion,
+    version: config.version,
+    brand: designOverrides(brand, defaultConfig.brand),
+    theme: designOverrides(theme, defaultConfig.theme),
+    locale: designOverrides(locale, defaultConfig.locale),
+    copy: designOverrides(copy, defaultConfig.copy),
+    elements,
+    ordering: designOverrides({
+      addonMax: ordering.addonMax,
+      itemNoteMaxLength: ordering.itemNoteMaxLength,
+      orderNoteMaxLength: ordering.orderNoteMaxLength,
+    }, defaultConfig.ordering),
+    features: designOverrides(features, {
+      ...defaultConfig.features, scheduledOrders: features.scheduledOrders, cardPayment: features.cardPayment,
+    }),
+    sections: Object.fromEntries(Object.entries(sections).flatMap(([key, section]) => {
+      const { enabled, order, startAt, endAt, title, itemKey } = section;
+      const changes = designOverrides({ enabled, order, startAt, endAt, title, itemKey }, defaultConfig.sections[key] || {});
+      return Object.values(changes).some((value) => value !== undefined) ? [[key, changes]] : [];
+    })),
+    assets: Object.fromEntries(Object.entries(assets).filter(([key, asset]) => asset.source !== 'catalog'
+      && Object.keys(designOverrides(asset, defaultConfig.assets[key] || {})).length > 0)),
+    // Retain the API's schema-v1 collections. The storefront fetches current catalog data separately.
+    items: [], categories: [], modifierGroups: [], areas: [],
+  };
+}
+
 const l10n = (row: JsonObject, ar = 'name_ar', en = 'name_en'): L10n => ({
   ar: String(row?.[ar] || row?.[en] || ''),
   en: String(row?.[en] || row?.[ar] || ''),
@@ -459,11 +509,11 @@ export async function loadAdminConfig(kind: 'published' | 'draft') {
 }
 
 export async function saveAdminDraft(config: CCConfig) {
-  await adminRequest('site-config-draft', { method: 'PUT', body: { config } });
+  await adminRequest('site-config-draft', { method: 'PUT', body: { config: storedDesign(config) } });
 }
 
 export async function publishAdminConfig(config: CCConfig) {
-  await adminRequest('site-config-publish', { method: 'POST', body: { config } });
+  await adminRequest('site-config-publish', { method: 'POST', body: { config: storedDesign(config) } });
   bootstrapPromise = null;
 }
 
