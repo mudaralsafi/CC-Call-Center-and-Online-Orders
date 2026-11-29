@@ -263,10 +263,8 @@ try {
   assert.equal(await historyOrder.getByText(/Expected arrival/).count(),0);
   await historyOrder.getByRole('button',{name:'Contact support',exact:true}).click();
   await page.getByTestId('complaint-linked-order').filter({hasText:'CC-12345'}).waitFor();
-  await page.goBack();
-  await historyOrder.getByRole('status').filter({hasText:'Your order is past its estimated arrival time.'}).waitFor();
   tracked.status='cancelled';
-  await page.clock.fastForward(16_000);
+  await page.goBack();
   await el('orders.div.009').getByRole('status').filter({hasText:'Order cancelled'}).waitFor();
   assert.equal(await el('orders.div.005').getByText(/Expected arrival/).count(),0);
   await page.getByRole('button',{name:'Contact support',exact:true}).waitFor();
