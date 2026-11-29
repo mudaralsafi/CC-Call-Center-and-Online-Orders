@@ -719,6 +719,8 @@ function activateAdminTab(tab,customerChannelTab=''){
  const allowed=adminTabsForRole();
  if(!allowed.length)return;
  const deliveryView=['delivery','branches','providers'].includes(customerChannelTab)?customerChannelTab:'shared';
+ const onlineMenu=tab==='customer'&&customerChannelTab==='menu';
+ if(onlineMenu)tab='pos';
  if(tab==='customer'&&deliveryView!=='shared')tab='areas';
  if(!allowed.includes(tab))tab=allowed[0];
  state.adminTab=tab;
@@ -737,13 +739,30 @@ function activateAdminTab(tab,customerChannelTab=''){
  Object.entries(adminTabPanels).forEach(([key,id])=>$(id)?.classList.toggle('hidden',key!==tab));
  if(tab==='home')window.CCCustomerChannelAdmin?.renderHome?.();
  if(tab==='branch')renderBranchManagement();
- if(tab==='pos')renderAdminPos();
+ if(tab==='pos')setMenuSettingsView(onlineMenu?'online':'shared');
  if(tab==='customer')window.CCCustomerChannelAdmin?.render();
  if(tab==='areas'){renderAreaManagement();setDeliverySettingsView(deliveryView);}
  if(tab==='modifiers')window.CCModifierGroups?.renderAdmin();
  if(tab==='audit')renderAudit();
  if(tab==='settings')setSettingsTab(state.adminSettingsTab||'complaints');
  if(tab==='users')loadUsers();
+}
+function setMenuSettingsView(view){
+ const online=view==='online';
+ $('menuSharedCatalog').classList.toggle('hidden',online);
+ $('menuSharedActions').classList.toggle('hidden',online);
+ $('menuSharedDraftStatus').classList.toggle('hidden',online);
+ $('menuOnlineCatalog').classList.toggle('hidden',!online);
+ $('menuOnlineActions').classList.toggle('hidden',!online);
+ document.querySelectorAll('[data-menu-view]').forEach(button=>{
+  const selected=button.dataset.menuView===view;
+  button.classList.toggle('active',selected);
+  button.setAttribute('aria-pressed',String(selected));
+ });
+ if(online){
+  window.CCCustomerChannelAdmin?.setTab('menu');
+  window.CCCustomerChannelAdmin?.render();
+ }else renderAdminPos();
 }
 function setDeliverySettingsView(view){
  const shared=view==='shared';
@@ -2881,13 +2900,15 @@ setAdminSidebarCollapsed(true);
 if($('adminSidebarLauncher'))$('adminSidebarLauncher').onclick=()=>{setAdminSidebarCollapsed(false);requestAnimationFrame(()=>document.querySelector('#adminNavigation button.active:not(.hidden)')?.focus())};
 if($('adminSidebarToggle'))$('adminSidebarToggle').onclick=()=>{setAdminSidebarCollapsed(true);$('adminSidebarLauncher')?.focus()};
 if($('adminSidebarBackdrop'))$('adminSidebarBackdrop').onclick=()=>{setAdminSidebarCollapsed(true);$('adminSidebarLauncher')?.focus()};
-document.querySelectorAll('[data-settings-tab]').forEach(b=>b.onclick=()=>setSettingsTab(b.dataset.settingsTab));if($('areaResetFilters'))$('areaResetFilters').onclick=()=>{$('areaManagementSearch').value='';$('areaManagementBranchFilter').value='';renderAreaRoutes()};if($('userResetFilters'))$('userResetFilters').onclick=()=>{$('userSearch').value='';$('userStatusFilter').value='all';renderUsers()};if($('auditResetFilters'))$('auditResetFilters').onclick=()=>{$('auditSearch').value='';$('auditBranchFilter').value='';$('auditUserFilter').value='';$('auditDateFrom').value='';$('auditDateTo').value='';renderAudit()};document.addEventListener('keydown',e=>{if($('adminApp')?.classList.contains('hidden'))return;if(e.key==='Escape'){if(!$('areaEditorDrawer')?.classList.contains('hidden')){$('closeAreaDrawer')?.click();return}if($('adminApp')?.classList.contains('cc-admin-nav-open')){setAdminSidebarCollapsed(true);$('adminSidebarLauncher')?.focus();return}document.querySelectorAll('.admin-action-menu[open],.cc-row-menu[open]').forEach(d=>d.removeAttribute('open'))}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();const map={areas:'areaManagementSearch',pos:'adminProductSearch',modifiers:'modifierGroupSearch',users:'userSearch',audit:'auditSearch'};$(map[state.adminTab])?.focus()}});
+document.querySelectorAll('[data-settings-tab]').forEach(b=>b.onclick=()=>setSettingsTab(b.dataset.settingsTab));if($('areaResetFilters'))$('areaResetFilters').onclick=()=>{$('areaManagementSearch').value='';$('areaManagementBranchFilter').value='';renderAreaRoutes()};if($('userResetFilters'))$('userResetFilters').onclick=()=>{$('userSearch').value='';$('userStatusFilter').value='all';renderUsers()};if($('auditResetFilters'))$('auditResetFilters').onclick=()=>{$('auditSearch').value='';$('auditBranchFilter').value='';$('auditUserFilter').value='';$('auditDateFrom').value='';$('auditDateTo').value='';renderAudit()};document.addEventListener('keydown',e=>{if($('adminApp')?.classList.contains('hidden'))return;if(e.key==='Escape'){if(!$('areaEditorDrawer')?.classList.contains('hidden')){$('closeAreaDrawer')?.click();return}if($('adminApp')?.classList.contains('cc-admin-nav-open')){setAdminSidebarCollapsed(true);$('adminSidebarLauncher')?.focus();return}document.querySelectorAll('.admin-action-menu[open],.cc-row-menu[open]').forEach(d=>d.removeAttribute('open'))}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();const map={areas:'areaManagementSearch',pos:$('menuOnlineCatalog').classList.contains('hidden')?'adminProductSearch':'ccChannelMenuSearch',modifiers:'modifierGroupSearch',users:'userSearch',audit:'auditSearch'};$(map[state.adminTab])?.focus()}});
 document.querySelectorAll('[data-admin-jump]').forEach(b=>b.onclick=()=>activateAdminTab(b.dataset.adminJump));
 
 document.querySelectorAll('[data-bmstep]').forEach(b=>b.onclick=()=>{if(b.classList.contains('hidden'))return;state.branchMgmtStep=b.dataset.bmstep;renderBranchManagement()});
 if($('branchMgmtSelect'))$('branchMgmtSelect').onchange=()=>renderBranchManagement();
 if($('manageBranchesBtn'))$('manageBranchesBtn').onclick=openBranchManager;if($('closeBranchManager'))$('closeBranchManager').onclick=closeBranchManager;if($('doneBranchManager'))$('doneBranchManager').onclick=closeBranchManager;if($('addBranchBtn'))$('addBranchBtn').onclick=addBranch;if($('newBranchName'))$('newBranchName').addEventListener('keydown',e=>{if(e.key==='Enter')addBranch()});
 if($('userRole'))$('userRole').onchange=updateUserBranchVisibility;if($('saveUserBtn'))$('saveUserBtn').onclick=saveUserAccount;if($('cancelUserEditBtn'))$('cancelUserEditBtn').onclick=closeUserEditor;if($('closeUserEditor'))$('closeUserEditor').onclick=closeUserEditor;if($('addUserBtn'))$('addUserBtn').onclick=openNewUserEditor;if($('refreshUsersBtn'))$('refreshUsersBtn').onclick=loadUsers;if($('userSearch'))$('userSearch').oninput=renderUsers;if($('userStatusFilter'))$('userStatusFilter').onchange=renderUsers;if($('addBranchOverrideReason'))$('addBranchOverrideReason').onclick=addBranchOverrideReason;if($('newBranchOverrideReason'))$('newBranchOverrideReason').addEventListener('keydown',e=>{if(e.key==='Enter')addBranchOverrideReason()});if($('addOrderRejectionReason'))$('addOrderRejectionReason').onclick=()=>addOutcomeReason('order-rejections');if($('newOrderRejectionReason'))$('newOrderRejectionReason').addEventListener('keydown',e=>{if(e.key==='Enter')addOutcomeReason('order-rejections')});if($('addModificationRejectionReason'))$('addModificationRejectionReason').onclick=()=>addOutcomeReason('modification-rejections');if($('newModificationRejectionReason'))$('newModificationRejectionReason').addEventListener('keydown',e=>{if(e.key==='Enter')addOutcomeReason('modification-rejections')});if($('addFailedDeliveryReason'))$('addFailedDeliveryReason').onclick=()=>addOutcomeReason('failed-deliveries');if($('newFailedDeliveryReason'))$('newFailedDeliveryReason').addEventListener('keydown',e=>{if(e.key==='Enter')addOutcomeReason('failed-deliveries')});resetUserEditor();
+document.querySelectorAll('[data-menu-view]').forEach(button=>button.onclick=()=>setMenuSettingsView(button.dataset.menuView));
+$('menuOnlineRefresh').onclick=()=>window.CCCustomerChannelAdmin?.refresh();
 document.querySelectorAll('[data-delivery-view]').forEach(button=>button.onclick=()=>setDeliverySettingsView(button.dataset.deliveryView));
 if($('areaManagementSearch'))$('areaManagementSearch').oninput=renderAreaRoutes;if($('areaManagementBranchFilter'))$('areaManagementBranchFilter').onchange=renderAreaRoutes;if($('newAreaBtn'))$('newAreaBtn').onclick=()=>{clearAreaRouteForm();openAreaDrawer()};$('zoneBranch').onchange=()=>renderBackupBranchConfig(state.editingAreaRouteId?zones().find(x=>x.id===state.editingAreaRouteId):null);if($('zoneBackupMode'))$('zoneBackupMode').onchange=()=>renderBackupBranchConfig(state.editingAreaRouteId?zones().find(x=>x.id===state.editingAreaRouteId):null);$('saveAreaRoute').onclick=saveAreaRoute;$('cancelAreaEdit').onclick=()=>{clearAreaRouteForm();closeAreaDrawer()};if($('closeAreaDrawer'))$('closeAreaDrawer').onclick=()=>{clearAreaRouteForm();closeAreaDrawer()};if($('areaDrawerBackdrop'))$('areaDrawerBackdrop').onclick=()=>{clearAreaRouteForm();closeAreaDrawer()};if($('auditSearch'))$('auditSearch').oninput=renderAudit;if($('auditBranchFilter'))$('auditBranchFilter').onchange=renderAudit;if($('auditUserFilter'))$('auditUserFilter').onchange=renderAudit;if($('auditDateFrom'))$('auditDateFrom').onchange=renderAudit;if($('auditDateTo'))$('auditDateTo').onchange=renderAudit;$('hoursBranch').onchange=renderHours;$('saveHours').onclick=saveWeeklyHours;
 function rerenderForLanguageChange(){

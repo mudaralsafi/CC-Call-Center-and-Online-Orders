@@ -198,7 +198,6 @@
         <div class="cc-admin-nav-group-list">
           <button type="button" data-atab="pos"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg></span><span>Menu &amp; Prices</span></button>
           <button type="button" data-atab="modifiers"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6"/></svg></span><span>Modifiers</span></button>
-          <button type="button" data-atab="customer" data-customer-channel-tab="menu"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg></span><span>Online menu &amp; prices</span></button>
           <button type="button" data-atab="customer" data-customer-channel-tab="modifiers"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6"/></svg></span><span>Online modifiers</span></button>
         </div>
       </details>
@@ -346,23 +345,33 @@
 
     <section class="hidden cc-admin-page" id="adminPos">
       <header class="cc-admin-page-head">
-        <div><h1>Menu &amp; Prices</h1><div class="menu-draft-status no-draft" id="menuDraftStatus"></div></div>
-        <div class="cc-page-actions admin-menu-actions">
+        <div><h1 id="adminMenuHeading">Menu &amp; Prices</h1><div id="menuSharedDraftStatus"><div class="menu-draft-status no-draft" id="menuDraftStatus"></div></div></div>
+        <div class="cc-page-actions admin-menu-actions" id="menuSharedActions">
           <details class="admin-action-menu"><summary>Import / Export</summary><div class="admin-action-menu-pop"><button id="menuImportBtn">Import Excel / CSV</button><button id="downloadLiveMenuBackupBtn">Download Backup</button></div></details>
           <details class="admin-action-menu"><summary>More</summary><div class="admin-action-menu-pop"><button id="bulkMenuManageBtn">Bulk Manage</button><button id="bulkModifierAssignBtn">Assign Modifier Groups</button><button id="manageMenuDraftBtn">Manage Draft</button><button id="manageCategoriesBtn">Manage Categories</button></div></details>
           <button class="cc-btn cc-btn-primary" id="addMenuItemBtn">+ Add Menu Item</button>
         </div>
+        <div class="cc-page-actions hidden" id="menuOnlineActions">
+          <button class="cc-btn cc-btn-icon" id="menuOnlineRefresh" type="button" aria-label="Refresh online catalog" title="Refresh online catalog">↻</button>
+        </div>
       </header>
-      <div class="admin-menu-bulk-summary" id="adminMenuBulkSummary"></div>
-      <div class="cc-filterbar cc-menu-filterbar">
-        <div class="cc-searchbox"><span>⌕</span><input id="adminProductSearch" placeholder="Search item, SKU or category..."/></div>
-        <div class="cc-category-chips" id="adminCategoryList"></div>
-        <span class="cc-result-count" id="adminItemCount"></span>
+      <div class="cc-segmented cc-settings-tabs" role="group" aria-labelledby="adminMenuHeading">
+        <button class="active" type="button" data-menu-view="shared" aria-pressed="true" aria-controls="menuSharedCatalog">Shared catalog</button>
+        <button type="button" data-menu-view="online" aria-pressed="false" aria-controls="menuOnlineCatalog">Online catalog</button>
       </div>
-      <div class="cc-table-surface"><div class="cc-table cc-menu-table">
-        <div class="cc-table-head"><span>Item</span><span>Category</span><span>Price</span><span>SKU</span><span>Modifiers</span><span>Status</span><span>Actions</span></div>
-        <div class="cc-table-body" id="adminProductGrid"></div>
-      </div></div>
+      <div id="menuSharedCatalog">
+        <div class="admin-menu-bulk-summary" id="adminMenuBulkSummary"></div>
+        <div class="cc-filterbar cc-menu-filterbar">
+          <div class="cc-searchbox"><span>⌕</span><input id="adminProductSearch" placeholder="Search item, SKU or category..."/></div>
+          <div class="cc-category-chips" id="adminCategoryList"></div>
+          <span class="cc-result-count" id="adminItemCount"></span>
+        </div>
+        <div class="cc-table-surface"><div class="cc-table cc-menu-table">
+          <div class="cc-table-head"><span>Item</span><span>Category</span><span>Price</span><span>SKU</span><span>Modifiers</span><span>Status</span><span>Actions</span></div>
+          <div class="cc-table-body" id="adminProductGrid"></div>
+        </div></div>
+      </div>
+      <div id="menuOnlineCatalog" class="hidden"></div>
     </section>
 
     <section class="hidden cc-admin-page modifier-admin-shell" id="adminModifiers">

@@ -7,7 +7,10 @@
   let lastLoadedAt=0;
   let pricingEditor=null;
   const deliveryTabs=new Set(['delivery','branches','providers']);
-  const root=()=>document.getElementById(deliveryTabs.has(state.tab)?'deliveryChannelHost':'customerChannelAdminRoot');
+  function root(){
+    if(state.tab==='menu')return document.getElementById('menuOnlineCatalog');
+    return document.getElementById(deliveryTabs.has(state.tab)?'deliveryChannelHost':'customerChannelAdminRoot');
+  }
   const rootVisible=()=>{const el=root();return el&&!el.closest('.hidden')};
   const language=()=>window.CCI18N?.language||(localStorage.getItem('cc_ui_language')==='en'?'en':'ar');
   const isArabic=()=>language()==='ar';
@@ -105,7 +108,7 @@
       return;
     }
     if(pricingEditor!==editor)return;
-    if(!item){panel.textContent=L('This item has no online listing. Add its SKU in Online menu & prices to link it.','هذا الصنف غير مدرج أونلاين. أضف رمزه في قائمة وأسعار الطلبات أونلاين لربطه.');return}
+    if(!item){panel.textContent=L('To list this item online, add the same SKU under Menu & Prices → Online catalog.','لعرض هذا الصنف أونلاين، أضف رمز الصنف نفسه في القائمة والأسعار ← قائمة الطلبات أونلاين.');return}
     panel.innerHTML=`<h3>${L('Online Ordering','الطلبات أونلاين')}</h3>
       <form class="cc-menu-online-pricing-form">
         <label class="cc-editor-field"><span>${L('Online English name','الاسم الإنجليزي على الموقع')}</span><input data-field="nameEn" value="${esc(item.name_en)}" maxlength="200" required></label>
@@ -178,7 +181,7 @@
 
   function menu(){const query=state.menuSearch.trim().toLowerCase();const items=(state.data.items||[]).filter(item=>!query||[item.sku,item.name_en,item.name_ar,categoryName(item.category_id)].join(' ').toLowerCase().includes(query));return `${categoriesBlock()}<section class="cc-channel-card"><div class="cc-channel-card-head"><div><span class="cc-channel-kicker">CUSTOMER CATALOG</span><h2>Products & Prices</h2></div><span>${items.length} products</span></div>
     <div class="cc-channel-inline-create cc-channel-new-item"><input id="ccNewItemSku" placeholder="SKU"><input id="ccNewItemName" placeholder="English product name"><input id="ccNewItemNameAr" placeholder="Arabic product name"><select id="ccNewItemCategory">${categoryOptions('',true)}</select><input id="ccNewItemPrice" type="number" min="0" step="any" placeholder="Online-only price"><button class="cc-btn cc-btn-primary" data-cc-add-item>+ Add Product</button></div>
-    <div class="cc-channel-toolbar"><input id="ccChannelMenuSearch" value="${esc(state.menuSearch)}" placeholder="Search customer product, SKU or category..."><span>The shared item editor manages linked prices. Enter a price here for online-only items.</span></div>
+    <div class="cc-channel-toolbar"><input id="ccChannelMenuSearch" value="${esc(state.menuSearch)}" placeholder="Search customer product, SKU or category..."><span>Linked items use the shared price unless you set an online override. Enter a price here for online-only items.</span></div>
     <div class="cc-channel-table cc-channel-menu-table"><div class="cc-channel-table-head"><span>Product</span><span>Category</span><span>Customer Price</span><span>Status</span><span></span></div>
       ${items.map(item=>`<div class="cc-channel-table-row" data-cc-item-row="${esc(item.id)}"><div><b>${esc(item.sku)}</b><input data-field="nameEn" value="${esc(item.name_en)}"><input data-field="nameAr" value="${esc(item.name_ar||'')}" placeholder="Arabic name"></div><select data-field="categoryId">${categoryOptions(item.category_id,true)}</select>${onlinePriceCell(item)}<label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(item.is_active)}><span>${item.is_active?'Visible':'Hidden'}</span></label><button class="cc-btn cc-btn-quiet" data-cc-save-item="${esc(item.id)}">Save</button></div>`).join('')||'<div class="cc-channel-empty">No products match the search.</div>'}
     </div></section>`}
@@ -244,7 +247,31 @@
   function content(){return state.tab==='overview'?overview():state.tab==='menu'?menu():state.tab==='modifiers'?modifiers():state.tab==='delivery'?delivery():state.tab==='branches'?branches():state.tab==='providers'?providers():history()}
 
   function renderPageHeading(){const headings={overview:[L('Settings','الإعدادات'),L('Customer Web channel rules and separation.','قواعد وإعدادات موقع الزبون المستقلة.')],branches:[L('Branches','الفروع'),L('Customer Web branch access, services and timing.','فروع وخدمات وأوقات موقع الزبون.')],delivery:[L('Delivery Areas','مناطق التوصيل'),L('Customer Web areas, fees, providers and delivery times.','مناطق ورسوم وشركات وأوقات توصيل موقع الزبون.')],menu:[L('Menu & Prices','القائمة والأسعار'),L('Customer Web products, categories and prices.','منتجات وتصنيفات وأسعار موقع الزبون.')],modifiers:[L('Modifiers','الإضافات'),L('Customer Web choices, extras and additional prices.','خيارات وإضافات وأسعار موقع الزبون.')],history:[L('History','سجل التغييرات'),L('Customer Web configuration change history.','سجل تغييرات إعدادات موقع الزبون.')],providers:[L('Providers','شركات التوصيل'),L('Customer Web delivery providers and timing buffers.','شركات التوصيل والوقت الإضافي لموقع الزبون.')]};const current=headings[state.tab]||headings.overview;const title=document.getElementById('customerChannelPageTitle'),description=document.getElementById('customerChannelPageDescription');if(title)title.textContent=current[0];if(description)description.textContent=current[1]}
-  function renderShell(){const el=root();if(!rootVisible())return;document.getElementById(deliveryTabs.has(state.tab)?'customerChannelAdminRoot':'deliveryChannelHost')?.replaceChildren();if(!deliveryTabs.has(state.tab)){renderPageHeading();document.getElementById('customerChannelRefresh').onclick=()=>load(true);}if(state.loading&&!state.data){el.innerHTML='<div class="cc-channel-loading">Loading independent Customer Web configuration…</div>';return}if(state.error&&!state.data){el.innerHTML=`<div class="cc-channel-error"><b>Could not load Customer Web settings</b><span>${esc(state.error)}</span><button class="cc-btn cc-btn-primary" data-cc-retry>Retry</button></div>`;el.querySelector('[data-cc-retry]').onclick=()=>load(true);return}if(!state.data){el.innerHTML='';return}el.innerHTML=`${summary()}<div id="ccChannelMessage" class="cc-channel-message"></div>${content()}`;bind()}
+  function renderShell(){
+    const el=root();
+    if(!rootVisible())return;
+    for(const hostId of ['customerChannelAdminRoot','menuOnlineCatalog','deliveryChannelHost']){
+      const host=document.getElementById(hostId);
+      if(host&&host!==el)host.replaceChildren();
+    }
+    const menu=state.tab==='menu';
+    if(!menu&&!deliveryTabs.has(state.tab)){
+      renderPageHeading();
+      document.getElementById('customerChannelRefresh').onclick=()=>load(true);
+    }
+    if(state.loading&&!state.data){
+      el.innerHTML='<div class="cc-channel-loading">Loading independent Customer Web configuration…</div>';
+      return;
+    }
+    if(state.error&&!state.data){
+      el.innerHTML=`<div class="cc-channel-error"><b>Could not load Customer Web settings</b><span>${esc(state.error)}</span><button class="cc-btn cc-btn-primary" data-cc-retry>Retry</button></div>`;
+      el.querySelector('[data-cc-retry]').onclick=()=>load(true);
+      return;
+    }
+    if(!state.data){el.innerHTML='';return}
+    el.innerHTML=`${menu?'':summary()}<div id="ccChannelMessage" class="cc-channel-message"></div>${content()}`;
+    bind();
+  }
   function field(row,name){return row.querySelector(`[data-field="${name}"]`)}
   function value(row,name){const el=field(row,name);return el?.type==='checkbox'?el.checked:el?.value}
   function message(textValue,error=false){const el=document.getElementById('ccChannelMessage');if(!el)return;el.textContent=textValue;el.className='cc-channel-message '+(error?'error':'success');if(textValue)setTimeout(()=>{if(el.textContent===textValue)el.textContent=''},4500)}
@@ -296,6 +323,7 @@
       Object.assign(state,{data:null,loading:false,error:'',tab:'overview',menuSearch:'',modifierGroupId:''});
       document.getElementById('customerChannelAdminRoot')?.replaceChildren();
       document.getElementById('deliveryChannelHost')?.replaceChildren();
+      document.getElementById('menuOnlineCatalog')?.replaceChildren();
       renderHomeStatus();
     },
     refresh(){return load(true)},
