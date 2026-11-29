@@ -7,9 +7,11 @@
   let lastLoadedAt=0;
   let pricingEditor=null;
   const deliveryTabs=new Set(['delivery','branches','providers']);
+  const embeddedHosts={menu:'menuOnlineCatalog',modifiers:'modifierOnlineCatalog'};
+  const channelHosts=['customerChannelAdminRoot','deliveryChannelHost',...Object.values(embeddedHosts)];
   function root(){
-    if(state.tab==='menu')return document.getElementById('menuOnlineCatalog');
-    return document.getElementById(deliveryTabs.has(state.tab)?'deliveryChannelHost':'customerChannelAdminRoot');
+    const host=embeddedHosts[state.tab]||(deliveryTabs.has(state.tab)?'deliveryChannelHost':'customerChannelAdminRoot');
+    return document.getElementById(host);
   }
   const rootVisible=()=>{const el=root();return el&&!el.closest('.hidden')};
   const language=()=>window.CCI18N?.language||(localStorage.getItem('cc_ui_language')==='en'?'en':'ar');
@@ -195,10 +197,25 @@
       ${options.map(option=>`<div class="cc-channel-table-row"><span>${esc(option.name_ar||option.name_en)}</span><span>${esc(option.name_en)}</span><span>${money(option.price_delta)}</span><span>${Number(option.max_quantity||1)}</span><span>${option.is_active?L('Active','نشط'):L('Hidden','مخفي')}</span></div>`).join('')}</div>`;
   }
 
-  function modifiers(){const groups=state.data.modifierGroups||[];let current=groups.find(x=>String(x.id)===String(state.modifierGroupId))||groups[0];if(current)state.modifierGroupId=current.id;const options=(state.data.modifierOptions||[]).filter(x=>String(x.group_id)===String(current?.id));return `<section class="cc-channel-card"><div class="cc-channel-card-head"><div><span class="cc-channel-kicker">CUSTOMER MODIFIERS</span><h2>Modifier Groups & Extra Prices</h2></div><span>${groups.length} groups · ${(state.data.modifierOptions||[]).length} options</span></div>
-    ${current?`<div class="cc-channel-toolbar"><select id="ccModifierGroupSelect">${groups.map(group=>{const item=state.data.items?.find(x=>String(x.id)===String(group.item_id));return `<option value="${esc(group.id)}" ${selected(group.id,current.id)}>${esc(localizedName(group))} — ${esc(localizedName(item,isArabic()?'المنتج':'Product'))}</option>`}).join('')}</select><span>${current.uses_shared_rules?L('Rules inherited from shared Modifiers','القواعد مستخدمة من الإضافات المشتركة'):L('Online-only modifier group','مجموعة إضافات للطلبات أونلاين فقط')}</span></div>
-    ${current.uses_shared_rules?inheritedModifierSummary(current,options):`<div class="cc-channel-group-editor" data-cc-group-row="${esc(current.id)}"><input data-field="nameEn" value="${esc(current.name_en)}"><input data-field="nameAr" value="${esc(current.name_ar||'')}" placeholder="Arabic group name"><select data-field="selectionType"><option value="single" ${selected(current.selection_type,'single')}>Single choice</option><option value="multi" ${selected(current.selection_type,'multi')}>Multiple choice</option></select><input data-field="minSelect" type="number" min="0" value="${Number(current.min_select||0)}"><input data-field="maxSelect" type="number" min="0" value="${Number(current.max_select||0)}"><label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(current.is_active)}><span>Active</span></label><button class="cc-btn cc-btn-quiet" data-cc-save-group="${esc(current.id)}">Save Group</button></div>
-    <div class="cc-channel-table cc-channel-option-table"><div class="cc-channel-table-head"><span>Option</span><span>Arabic</span><span>Extra Price</span><span>Status</span><span></span></div>${options.map(option=>`<div class="cc-channel-table-row" data-cc-option-row="${esc(option.id)}"><input data-field="nameEn" value="${esc(option.name_en)}"><input data-field="nameAr" value="${esc(option.name_ar||'')}" placeholder="Arabic"><input data-field="priceDelta" type="number" step="250" value="${Number(option.price_delta||0)}"><label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(option.is_active)}><span>${option.is_active?'Active':'Hidden'}</span></label><button class="cc-btn cc-btn-quiet" data-cc-save-option="${esc(option.id)}">Save</button></div>`).join('')||'<div class="cc-channel-empty">No options in this group.</div>'}</div>`}`:'<div class="cc-channel-empty">No modifier groups configured.</div>'}
+  function modifiers(){
+    const groups=state.data.modifierGroups||[];
+    const current=groups.find(group=>String(group.id)===String(state.modifierGroupId))||groups[0];
+    if(current)state.modifierGroupId=current.id;
+    const options=(state.data.modifierOptions||[]).filter(option=>String(option.group_id)===String(current?.id));
+    const groupedOptions=[
+      [L('Shared rules','القواعد المشتركة'),groups.filter(group=>group.uses_shared_rules)],
+      [L('Online-only groups','مجموعات الطلبات أونلاين فقط'),groups.filter(group=>!group.uses_shared_rules)],
+    ].filter(([,entries])=>entries.length).map(([label,entries])=>{
+      const groupOptions=entries.map(group=>{
+        const item=state.data.items?.find(row=>String(row.id)===String(group.item_id));
+        return `<option value="${esc(group.id)}" ${selected(group.id,current.id)}>${esc(localizedName(group))} — ${esc(localizedName(item,L('Product','المنتج')))}</option>`;
+      }).join('');
+      return `<optgroup label="${esc(label)}">${groupOptions}</optgroup>`;
+    }).join('');
+    return `<section class="cc-channel-card"><div class="cc-channel-card-head"><h2>Modifier Groups & Extra Prices</h2></div>
+    ${current?`<div class="cc-channel-toolbar"><select id="ccModifierGroupSelect" aria-label="Modifier group">${groupedOptions}</select><span>${current.uses_shared_rules?L('Uses shared limits, repeat quantities, and prices.','يستخدم حدود الاختيار والكميات والأسعار المشتركة.'):L('Online-only modifier group','مجموعة إضافات للطلبات أونلاين فقط')}</span></div>
+    ${current.uses_shared_rules?inheritedModifierSummary(current,options):`<div class="cc-channel-group-editor" data-cc-group-row="${esc(current.id)}"><input data-field="nameEn" value="${esc(current.name_en)}"><input data-field="nameAr" value="${esc(current.name_ar||'')}" placeholder="Arabic group name"><select data-field="selectionType"><option value="single" ${selected(current.selection_type,'single')}>Single choice</option><option value="multi" ${selected(current.selection_type,'multi')}>Multiple choice</option></select><input data-field="minSelect" aria-label="Minimum Selections" type="number" min="0" value="${Number(current.min_select||0)}"><input data-field="maxSelect" aria-label="Maximum Selections" type="number" min="0" value="${Number(current.max_select||0)}"><label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(current.is_active)}><span>Active</span></label><button class="cc-btn cc-btn-quiet" data-cc-save-group="${esc(current.id)}">Save Group</button></div>
+    <div class="cc-channel-table cc-channel-option-table"><div class="cc-channel-table-head"><span>Option</span><span>Arabic</span><span>Extra Price</span><span>Status</span><span></span></div>${options.map(option=>`<div class="cc-channel-table-row" data-cc-option-row="${esc(option.id)}"><input data-field="nameEn" value="${esc(option.name_en)}"><input data-field="nameAr" value="${esc(option.name_ar||'')}" placeholder="Arabic"><input data-field="priceDelta" aria-label="Extra Price" type="number" step="250" value="${Number(option.price_delta||0)}"><label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(option.is_active)}><span>${option.is_active?'Active':'Hidden'}</span></label><button class="cc-btn cc-btn-quiet" data-cc-save-option="${esc(option.id)}">Save</button></div>`).join('')||'<div class="cc-channel-empty">No options in this group.</div>'}</div>`}`:'<div class="cc-channel-empty">No modifier groups configured.</div>'}
   </section>`}
 
   function delivery(){
@@ -250,12 +267,12 @@
   function renderShell(){
     const el=root();
     if(!rootVisible())return;
-    for(const hostId of ['customerChannelAdminRoot','menuOnlineCatalog','deliveryChannelHost']){
+    for(const hostId of channelHosts){
       const host=document.getElementById(hostId);
       if(host&&host!==el)host.replaceChildren();
     }
-    const menu=state.tab==='menu';
-    if(!menu&&!deliveryTabs.has(state.tab)){
+    const embedded=Boolean(embeddedHosts[state.tab]);
+    if(!embedded&&!deliveryTabs.has(state.tab)){
       renderPageHeading();
       document.getElementById('customerChannelRefresh').onclick=()=>load(true);
     }
@@ -269,7 +286,7 @@
       return;
     }
     if(!state.data){el.innerHTML='';return}
-    el.innerHTML=`${menu?'':summary()}<div id="ccChannelMessage" class="cc-channel-message"></div>${content()}`;
+    el.innerHTML=`${embedded?'':summary()}<div id="ccChannelMessage" class="cc-channel-message"></div>${content()}`;
     bind();
   }
   function field(row,name){return row.querySelector(`[data-field="${name}"]`)}
@@ -280,11 +297,19 @@
     const search=el.querySelector('#ccChannelMenuSearch');if(search)search.oninput=event=>{state.menuSearch=event.target.value;renderShell();const next=root().querySelector('#ccChannelMenuSearch');next?.focus();next?.setSelectionRange(state.menuSearch.length,state.menuSearch.length)};
     el.querySelectorAll('[data-cc-edit-pricing]').forEach(button=>button.onclick=()=>openMenuEditor(button.dataset.ccEditPricing));
     const sharedLink=el.querySelector('[data-cc-open-shared-modifiers]');
-    if(sharedLink)sharedLink.onclick=()=>activateAdminTab('modifiers');
+    if(sharedLink)sharedLink.onclick=()=>{
+      setModifierSettingsView('shared');
+      document.querySelector('[data-modifier-view="shared"]')?.focus();
+    };
     el.querySelector('[data-cc-save-delivery-minimum]')?.addEventListener('click',event=>save('delivery-minimum',{
       defaultMinOrder:el.querySelector('#ccChannelMinOrder').value,updatedAt:state.data.settings?.updated_at
     },event.currentTarget));
-    const groupSelect=el.querySelector('#ccModifierGroupSelect');if(groupSelect)groupSelect.onchange=()=>{state.modifierGroupId=groupSelect.value;renderShell()};
+    const groupSelect=el.querySelector('#ccModifierGroupSelect');
+    if(groupSelect)groupSelect.onchange=()=>{
+      state.modifierGroupId=groupSelect.value;
+      renderShell();
+      root().querySelector('#ccModifierGroupSelect')?.focus();
+    };
     el.querySelector('[data-cc-save-settings]')?.addEventListener('click',event=>save('settings',{nameEn:document.getElementById('ccChannelNameEn').value,nameAr:document.getElementById('ccChannelNameAr').value,active:document.getElementById('ccChannelActive').checked,allowScheduledOrders:document.getElementById('ccChannelSchedule').checked,inheritPhysicalAvailability:document.getElementById('ccChannelPhysicalAvail').checked},event.currentTarget));
     el.querySelector('[data-cc-add-category]')?.addEventListener('click',event=>save('category',{nameEn:document.getElementById('ccNewCategoryEn').value,nameAr:document.getElementById('ccNewCategoryAr').value,active:true},event.currentTarget));
     el.querySelectorAll('[data-cc-save-category]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-category-row]'),category=state.data.categories.find(x=>String(x.id)===button.dataset.ccSaveCategory);save('category',{id:category.id,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),code:category.code,legacyName:category.legacy_name,descriptionEn:category.description_en,descriptionAr:category.description_ar,imageUrl:category.image_url,sortOrder:category.sort_order,active:value(row,'active')},button)});
@@ -321,9 +346,7 @@
       pendingLoad=null;lastLoadedAt=0;
       pricingEditor=null;
       Object.assign(state,{data:null,loading:false,error:'',tab:'overview',menuSearch:'',modifierGroupId:''});
-      document.getElementById('customerChannelAdminRoot')?.replaceChildren();
-      document.getElementById('deliveryChannelHost')?.replaceChildren();
-      document.getElementById('menuOnlineCatalog')?.replaceChildren();
+      for(const hostId of channelHosts)document.getElementById(hostId)?.replaceChildren();
       renderHomeStatus();
     },
     refresh(){return load(true)},

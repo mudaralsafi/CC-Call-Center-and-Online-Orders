@@ -11,11 +11,14 @@ public final class OrderProjectionTest {
             .put("name", "سلطة لهانة").put("price", 250).put("quantity", 3).put("repeatable", true));
         OrderModel.Modifier hummus = new OrderModel.Modifier(new JSONObject()
             .put("name", "حمص").put("quantity", 1).put("repeatable", true));
+        OrderModel.Modifier twoHummus = new OrderModel.Modifier(new JSONObject()
+            .put("name", "حمص").put("quantity", 2).put("repeatable", true));
         OrderModel.Modifier legacy = new OrderModel.Modifier(new JSONObject().put("name", "حمص"));
         OrderModel.Modifier legacyRepeated = new OrderModel.Modifier(new JSONObject().put("name", "حمص").put("qty", 2));
         assertEquals("3 × سلطة لهانة", salad.quantityLabel(salad.name));
         assertEquals(750, salad.quantity * salad.price);
         assertEquals("1 × حمص", hummus.quantityLabel(hummus.name));
+        assertEquals("2 × حمص", twoHummus.quantityLabel(twoHummus.name));
         assertEquals("حمص", legacy.quantityLabel(legacy.name));
         assertEquals("2 × حمص", legacyRepeated.quantityLabel(legacyRepeated.name));
     }

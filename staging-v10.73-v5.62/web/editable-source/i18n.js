@@ -215,6 +215,8 @@
     'Online Ordering':'الطلبات أونلاين','Staff & Order Rules':'الموظفون وقواعد الطلب','Change History':'سجل التغييرات',
     'Shared catalog':'القائمة المشتركة','Online catalog':'قائمة الطلبات أونلاين','Online modifiers':'إضافات الطلبات أونلاين',
     'Refresh online catalog':'تحديث قائمة الطلبات أونلاين',
+    'Shared modifiers':'الإضافات المشتركة','Refresh online modifiers':'تحديث إضافات الطلبات أونلاين',
+    'Modifier group':'مجموعة الإضافات',
     'Linked items use the shared price unless you set an online override. Enter a price here for online-only items.':'تستخدم الأصناف المرتبطة السعر المشترك ما لم تحدد سعراً خاصاً للطلبات أونلاين. أدخل السعر هنا للأصناف المتاحة أونلاين فقط.',
     'Online delivery areas':'مناطق التوصيل للطلبات أونلاين','Delivery providers':'مزودو التوصيل',
     'Online branches':'فروع الطلبات أونلاين','Ordering Rules':'قواعد الطلب','Design & Content':'التصميم والمحتوى',

@@ -46,6 +46,15 @@ async function main() {
     let item = { id: 'qa-online-item', sku: 'CC-1001', base_sku: 'CC-1001', base_price: 5000, price: 5000,
       price_override: null, name_en: 'Synthetic Burger', name_ar: 'بركر تجريبي',
       category_id: onlineCategory.id, is_active: true, updated_at: '2026-11-27T12:00:00Z' };
+    let sharedGroup = { id: 'qa-shared-group', nameEn: 'Shared sides', nameAr: 'إضافات مشتركة',
+      type: 'multi', required: true, minSelect: 1, maxSelect: 3, active: true,
+      options: [{ id: 'qa-shared-choice', nameEn: 'Cabbage salad', nameAr: 'سلطة لهانة',
+        price: 250, repeatable: true, maxQuantity: 3, active: true }] };
+    const sharedAssignments = { 'CC-1001': [sharedGroup.id] };
+    let onlineGroup = { id: 'qa-online-group', item_id: item.id, name_en: 'Online extras', name_ar: 'إضافات أونلاين',
+      selection_type: 'multi', required: false, min_select: 0, max_select: 2, is_active: true, uses_shared_rules: false };
+    let onlineOption = { id: 'qa-online-option', group_id: onlineGroup.id, name_en: 'Extra dip', name_ar: 'صلصة إضافية',
+      price_delta: 1000, is_active: true };
 
     await context.addInitScript(() => localStorage.setItem('cc_ui_language', 'en'));
     await context.route('**/*', route => {
@@ -66,13 +75,43 @@ async function main() {
         assert.equal(token, 'qa-admin');
         const published = { brand: { name: 'Published example' } };
         const draft = hasDraft ? { brand: { name: 'Draft example' } } : published;
+        const shared = { id: 'qa-online-shared-alias', item_id: item.id, name_en: sharedGroup.nameEn, name_ar: sharedGroup.nameAr,
+          min_select: sharedGroup.minSelect, max_select: sharedGroup.maxSelect, is_active: sharedGroup.active, uses_shared_rules: true };
+        const sharedOption = { id: 'qa-shared-option-alias', group_id: shared.id, name_en: sharedGroup.options[0].nameEn,
+          name_ar: sharedGroup.options[0].nameAr, price_delta: sharedGroup.options[0].price,
+          max_quantity: sharedGroup.options[0].maxQuantity, is_active: sharedGroup.options[0].active };
         return route.fulfill({ json: {
           settings: { active: onlineActive },
           areas: [onlineArea], branches: [{ id: 'qa-branch', legacy_name: 'Naseem' }],
           items: [item, ...onlineOnly], categories: [onlineCategory],
+          modifierGroups: [shared, onlineGroup], modifierOptions: [sharedOption, onlineOption],
           theme: { draft_config: draft, published_config: published, published_at: '2026-11-26T12:00:00Z',
             draft_updated_at: hasDraft ? '2026-11-27T12:00:00Z' : '2026-11-26T12:00:00Z' }
         } });
+      }
+      if (endpoint === 'city-center-modifier-admin-api') {
+        assert.equal(token, 'qa-admin');
+        if (req.method() === 'PUT') {
+          const body = req.postDataJSON();
+          assert.deepEqual(body.assignments, sharedAssignments);
+          assert.equal(body.groups.length, 1);
+          sharedGroup = body.groups[0];
+        }
+        return route.fulfill({ json: { groups: [sharedGroup], assignments: sharedAssignments } });
+      }
+      if (endpoint === 'modifier-group' && req.method() === 'POST') {
+        assert.equal(token, 'qa-admin');
+        const body = req.postDataJSON();
+        assert.equal(body.id, onlineGroup.id);
+        onlineGroup = { ...onlineGroup, max_select: Number(body.maxSelect) };
+        return route.fulfill({ json: { group: onlineGroup } });
+      }
+      if (endpoint === 'modifier-option' && req.method() === 'POST') {
+        assert.equal(token, 'qa-admin');
+        const body = req.postDataJSON();
+        assert.equal(body.id, onlineOption.id);
+        onlineOption = { ...onlineOption, price_delta: Number(body.priceDelta) };
+        return route.fulfill({ json: { option: onlineOption } });
       }
       if (endpoint === 'item-pricing') {
         assert.equal(token, 'qa-admin');
@@ -115,6 +154,7 @@ async function main() {
       }
       if (endpoint === 'bootstrap') return route.fulfill({ json: { user: users[token],
         state: { cc74_menu: [{sku:'CC-1001',name:'Synthetic Burger',category:'Burgers',price:item.base_price}],
+          cc74_item_mods: { __modifier_groups_version: 3, __modifier_groups: [sharedGroup], __modifier_assignments: sharedAssignments },
           cc6_area_routes: [testArea], cc6_branch_load: { Naseem: { areaOverrides: { [testArea.id]: { closed: true } } } } },
         versions: {} } });
       return route.fulfill({ json: { state: {}, versions: {}, rows: [], orders: [], complaints: [], jobs: [] } });
@@ -167,6 +207,7 @@ async function main() {
     assert.match(await pricing.locator('[data-pricing-effective]').textContent(), /6,250/);
     await page.locator('#saveMenuItem').click();
     await page.locator('#menuEditorModal').waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('cc74_item_mods') || '{}').__modifier_backend === 'normalized_shared_v1');
     await onlineView.click();
     assert.equal(await onlineView.getAttribute('aria-pressed'), 'true');
     assert.equal(await sharedCatalog.isVisible(), false);
@@ -219,6 +260,62 @@ async function main() {
     assert.equal(await sharedCatalog.getByText('QA-ONLINE-ONLY', { exact: true }).count(), 0);
     assert.equal(await page.locator('#addMenuItemBtn').isVisible(), true);
     console.log('PASS one Menu & Prices section supports shared prices, online overrides, and online-only listings in English and Arabic');
+
+    const modifiersNav = page.locator('#adminNavigation [data-atab="modifiers"]');
+    await modifiersNav.click();
+    assert.equal(await modifiersNav.getAttribute('aria-current'), 'page');
+    assert.equal(await page.locator('#adminNavigation [data-customer-channel-tab="modifiers"]').count(), 0);
+    const sharedModifiers = page.locator('#modifierSharedCatalog');
+    const onlineModifiers = page.locator('#modifierOnlineCatalog');
+    const sharedModifierView = page.getByRole('button', { name: 'Shared modifiers', exact: true });
+    const onlineModifierView = page.getByRole('button', { name: 'Online modifiers', exact: true });
+    assert.equal(await sharedModifierView.getAttribute('aria-pressed'), 'true');
+    await sharedModifiers.locator('[data-mod-group="qa-shared-group"]').click();
+    const sharedChoice = sharedModifiers.locator('[data-option-id="qa-shared-choice"]');
+    await sharedModifiers.locator('#modGroupMin').fill('2');
+    await sharedModifiers.locator('#modGroupMax').fill('4');
+    await sharedModifiers.locator('[data-mod-editor-tab="options"]').click();
+    await sharedChoice.locator('[data-opt="maxQuantity"]').fill('2');
+    await sharedChoice.locator('[data-opt="price"]').fill('500');
+    await sharedModifiers.locator('#saveModifierGroupAllBtn').click();
+    await page.locator('#appNoticeMessage').getByText('Modifier group saved.').waitFor();
+    await page.locator('#appNoticeOk').click();
+    assert.equal(sharedGroup.options[0].repeatable, true);
+    assert.equal(sharedGroup.options[0].maxQuantity, 2);
+    await onlineModifierView.click();
+    assert.equal(await onlineModifierView.getAttribute('aria-pressed'), 'true');
+    assert.equal(await modifiersNav.getAttribute('aria-current'), 'page');
+    assert.equal(await page.locator('#newModifierGroupBtn').isVisible(), false);
+    const groupSelector = onlineModifiers.getByRole('combobox', { name: 'Modifier group', exact: true });
+    await onlineModifiers.getByText('Choose 2 to 4', { exact: true }).waitFor();
+    const inheritedChoice = onlineModifiers.locator('.cc-channel-table-row').filter({ hasText: 'Cabbage salad' });
+    assert.match(await inheritedChoice.innerText(), /500 IQD/);
+    assert.equal(await inheritedChoice.locator('span').nth(3).innerText(), '2');
+    assert.equal(await onlineModifiers.locator('[data-cc-save-group]').count(), 0);
+    await page.keyboard.press('Control+k');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'ccModifierGroupSelect');
+    await onlineModifiers.getByRole('button', { name: 'Open shared Modifiers' }).click();
+    assert.equal(await sharedModifierView.getAttribute('aria-pressed'), 'true');
+    assert.equal(await onlineModifiers.isVisible(), false);
+    await onlineModifierView.click();
+    await groupSelector.selectOption(onlineGroup.id);
+    assert.equal(await groupSelector.locator('optgroup[label="Online-only groups"] option').count(), 1);
+    await onlineModifiers.getByRole('spinbutton', { name: 'Maximum Selections' }).fill('3');
+    await onlineModifiers.getByRole('button', { name: 'Save Group' }).click();
+    await page.waitForFunction(() => document.querySelector('[data-cc-group-row="qa-online-group"] [data-field="maxSelect"]')?.defaultValue === '3');
+    const onlineChoice = onlineModifiers.locator('[data-cc-option-row="qa-online-option"]');
+    await onlineChoice.getByRole('spinbutton', { name: 'Extra Price' }).fill('1500');
+    await onlineChoice.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('[data-cc-option-row="qa-online-option"] [data-field="priceDelta"]')?.defaultValue === '1500');
+    assert.equal(sharedGroup.maxSelect, 4);
+    assert.equal(sharedGroup.options[0].price, 500);
+    await page.evaluate(() => CCI18N.setLanguage('ar'));
+    await page.getByRole('button', { name: 'إضافات الطلبات أونلاين', exact: true }).waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert(await onlineModifiers.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.evaluate(() => CCI18N.setLanguage('en'));
+    console.log('PASS one Modifiers section supports shared limits, repeat quantities, shared prices, and online-only edits');
 
     await page.locator('#adminNavigation summary').filter({ hasText: 'Branches & Delivery' }).click();
     await page.locator('#adminNavigation [data-atab="areas"]').click();
