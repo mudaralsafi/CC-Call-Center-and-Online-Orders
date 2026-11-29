@@ -46,6 +46,7 @@ async function fixtures(context){
   const action=url.pathname.split('/').pop();
   let data={},status=200;
   if(action==='city-center-customer-public-api')data=payload();
+  else if(action==='ordering-status')data={acceptingOrders:true};
   else if(action==='site-config-draft'){
    if(request.method()==='PUT')draft=JSON.parse(request.postData()).config;
    data={config:draft};

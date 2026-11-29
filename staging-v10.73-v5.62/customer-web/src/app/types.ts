@@ -193,13 +193,13 @@ export interface ViewModel {
 
   total: string; feeLabel: string; feeFg: string;
   showFreeHint: boolean; freeHint: string;
-  checkoutLabel: string; checkoutDisabled: boolean;
+  orderingPauseNotice: boolean; checkoutLabel: string; checkoutDisabled: boolean;
 
   /* checkout */
   isLater: boolean;
   asapW: number; asapBc: string; asapBg: string; asapFg: string; pickAsap: Handler;
   cashOnly: boolean; cardOpacity: number; cardTag: string;
-  placeOrder: Handler;
+  placeOrderDisabled: boolean; placeOrder: Handler;
 
   /* confirmation */
   orderNo: string; orderTotal: string; orderLines: string[]; orderStage: number;

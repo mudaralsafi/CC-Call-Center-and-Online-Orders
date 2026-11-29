@@ -163,4 +163,6 @@ export default {
   'help.faqDraft': "Placeholder for review. Add the approved questions and answers here.",
   'help.legalDraft': "Placeholder for review. Add the approved terms and privacy policy here.",
   'checkout.unavailable': "Delivery is temporarily unavailable for this address. Please try again later.",
+  'checkout.orderingPaused': 'Online ordering is temporarily paused. Your cart will be here when ordering reopens.',
+  'cart.orderingPaused': 'Ordering paused',
 } as const;

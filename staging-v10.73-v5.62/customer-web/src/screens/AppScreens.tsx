@@ -17,9 +17,8 @@ export function AppScreens(v: ViewModel) {
   const T = v.t;
   return (
     <div data-cc-element="shared.div.001" dir={v.dir} lang={v.lang} className="cc-root" style={sx("margin:0 auto;min-height:100vh;display:flex;flex-direction:column;position:relative")}>
-    
-    
-    
+    {v.orderingPauseNotice && <p className="cc-ordering-paused" role="status">{T['checkout.orderingPaused']}</p>}
+
     {v.isMenu ? Storefront(v) : null}
     {v.addressPickerOpen && <AddressPicker v={v} />}
     {v.accountLanguage && <CustomerWelcome step="language" onContinue={v.goAccount} onDone={v.goAccount} />}
@@ -315,7 +314,7 @@ export function AppScreens(v: ViewModel) {
     </>) : null}
     </div>
     <div data-cc-element="checkout.div.053" data-cc-section="checkout.totals" style={sx("display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-top:2px solid var(--color-divider)")}><span data-cc-element="checkout.span.054" style={sx("font:800 15px var(--font-heading)")}>{T['checkout.total']}</span><span data-cc-element="checkout.span.055" style={sx("font:800 19px var(--font-heading)")}>{v.total} <span data-cc-element="checkout.span.056" style={sx("font-size:11px")}>{T['common.currency']}</span></span></div>
-    <div data-cc-element="checkout.div.057" className="cc-checkout-send"><button data-cc-element="checkout.button.058" disabled={v.busy} onClick={v.placeOrder} className="cc-handoff-primary">{v.busy ? T['checkout.sending'] : T['checkout.placeOrder']}<svg data-cc-element="checkout.svg.059" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button></div>
+    <div data-cc-element="checkout.div.057" className="cc-checkout-send"><button data-cc-element="checkout.button.058" disabled={v.placeOrderDisabled} onClick={v.placeOrder} className="cc-handoff-primary">{v.busy ? T['checkout.sending'] : T['checkout.placeOrder']}<svg data-cc-element="checkout.svg.059" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button></div>
     </div>
     </>) : null}
     
