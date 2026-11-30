@@ -562,8 +562,17 @@ body:has(#adminApp.cc-admin-portal:not(.hidden)) #deviceOverviewModal .device-ov
 .cc-menu-channel-active { color: #17643a; }
 .cc-menu-channel-muted { color: var(--cc-ink-muted, #5d6470); }
 .cc-menu-catalog-status { display: flex; align-items: center; gap: 12px; margin-block: 8px; }
-.cc-menu-website-categories { margin-block-start: 18px; }
-.cc-menu-website-categories > summary { cursor: pointer; font-weight: 700; margin-block-end: 10px; }
+.cc-menu-catalog-category { display: grid; gap: 3px; }
+.cc-menu-catalog-category small, #adminCategoryList button small { color: var(--cc-ink-muted, #5d6470); }
+.cc-category-create { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: end; gap: 10px; padding: 14px 20px; }
+.cc-category-create button { justify-self: start; }
+.cc-category-create p { grid-column: 1 / -1; margin: 0; }
+.cc-category-create [hidden], #categoryCreateStatus[hidden] { display: none !important; }
+.cc-category-section { margin: 12px 20px; }
+.cc-category-section .category-manager-list { margin-inline: 0 !important; }
+.cc-category-section > summary { cursor: pointer; font-weight: 700; margin-block-end: 8px; }
+.cc-website-name-field > .cc-channel-check { display: flex; align-items: center; gap: 6px; margin-top: 5px; }
+.cc-website-name-field input[type="checkbox"] { width: 16px; height: 16px; margin: 0; }
 .cc-editor-sales-channels { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 16px; border: 1px solid #e4e7ed; border-radius: 10px; padding: 10px 14px; }
 .cc-editor-sales-channels label { display: flex; align-items: center; gap: 8px; min-height: 34px; }
 .cc-editor-sales-channels input { width: 18px; height: 18px; margin: 0; }
@@ -571,6 +580,7 @@ body:has(#adminApp.cc-admin-portal:not(.hidden)) #deviceOverviewModal .device-ov
 #menuEditorModal [hidden], #menuCatalogStatus[hidden] { display: none !important; }
 
 @media (max-width: 700px) {
+  .cc-category-create { grid-template-columns: 1fr; }
   #adminApp.cc-admin-portal .cc-menu-table { min-width: 0; }
   #adminApp.cc-admin-portal .cc-menu-table > .cc-table-head { display: none; }
   #adminApp.cc-admin-portal .cc-menu-table .cc-menu-catalog-row {

@@ -1504,9 +1504,12 @@ function moveItemToPosition(sku,category,targetPosition,lay=layout()){
 function renderAdminCategories(){
  if(!$('adminCategoryList'))return;
  if(!CATEGORIES.includes(state.category))state.category=CATEGORIES[0];
- $('adminCategoryList').innerHTML=`<button class="category-btn ${!state.adminCategoryFilter?'active':''}" data-admin-cat-all="1">All</button>`+(window.CCMenuCatalogAdmin?.categoryFilters()||CATEGORIES).map(c=>`<button class="category-btn ${state.adminCategoryFilter===c?'active':''}" data-admin-cat="${encodeURIComponent(c)}">${escapeHtml(c)}</button>`).join('');
- $('adminCategoryList').querySelectorAll('[data-admin-cat-all]').forEach(b=>b.onclick=()=>{state.adminCategoryFilter='';renderAdminCategories();renderAdminPos()});
- $('adminCategoryList').querySelectorAll('[data-admin-cat]').forEach(b=>b.onclick=()=>{state.adminCategoryFilter=decodeURIComponent(b.dataset.adminCat);renderAdminCategories();renderAdminPos()});
+ const filters=window.CCMenuCatalogAdmin?.categoryFilters()||[];
+ if(!filters.some(filter=>filter.key===state.adminCategoryFilter))state.adminCategoryFilter='';
+ $('adminCategoryList').innerHTML=`<button class="category-btn ${!state.adminCategoryFilter?'active':''}" data-admin-cat-all="1">All</button>`+
+  filters.map(filter=>`<button class="category-btn ${state.adminCategoryFilter===filter.key?'active':''}" data-admin-cat="${encodeURIComponent(filter.key)}">${escapeHtml(filter.name)}${filter.scope?` <small>${escapeHtml(filter.scope)}</small>`:''}</button>`).join('');
+ $('adminCategoryList').querySelectorAll('[data-admin-cat-all]').forEach(b=>b.onclick=()=>{state.adminCategoryFilter='';renderAdminPos()});
+ $('adminCategoryList').querySelectorAll('[data-admin-cat]').forEach(b=>b.onclick=()=>{state.adminCategoryFilter=decodeURIComponent(b.dataset.adminCat);renderAdminPos()});
 }
 function renderAdminPos(){window.CCMenuCatalogAdmin?.render()}
 function itemAvailable(i,branch){const a=availability();return a[branch]?.[i.sku]!==false}
@@ -2625,12 +2628,46 @@ function renderCategoryManager(){
   row.querySelector('[data-action="delete"]').onclick=()=>deleteCategory(category);
  });
 }
-function addCategory(){
+let pendingCategoryCreation=null;
+function updateCategoryCreationFields(){
+ const channel=$('newCategoryChannel').value;
  const name=$('newCategoryName').value.trim();
- if(!name)return alert('Enter a category name.');
- if(CATEGORIES.some(c=>c.toLowerCase()===name.toLowerCase()))return alert('That category already exists.');
- CATEGORIES.push(name);persistCategories();$('newCategoryName').value='';audit('Category added',name);
- renderCategoryManager();renderAdminCategories();renderCategories();
+ document.querySelectorAll('[data-website-category-name]').forEach(field=>{field.hidden=channel==='call'});
+ $('newCategoryWebsiteAr').placeholder=name;
+ $('newCategoryWebsiteEn').placeholder=name;
+}
+async function addCategory(event){
+ event.preventDefault();
+ if(currentRole()!=='Admin'||$('addCategoryBtn').disabled)return;
+ const messages=$('categoryCreateStatus');
+ const form=$('categoryCreateForm');
+ const name=$('newCategoryName').value.trim();
+ const channels=$('newCategoryChannel').value;
+ const details={name,channels,nameAr:$('newCategoryWebsiteAr').value.trim(),nameEn:$('newCategoryWebsiteEn').value.trim()};
+ const signature=JSON.stringify(details);
+ messages.hidden=false;
+ if(!name){messages.textContent='Enter a category name.';return;}
+ if(!window.CCCustomerChannelAdmin?.catalog().categoryManagement){messages.textContent='Category settings are temporarily unavailable.';return;}
+ if(pendingCategoryCreation?.signature!==signature)pendingCategoryCreation={signature,id:crypto.randomUUID()};
+ $('addCategoryBtn').disabled=true;
+ form.inert=true;
+ messages.textContent='Saving category…';
+ try{
+  const result=await window.CCCustomerChannelAdmin.saveCatalogCategory('category-create',{...details,id:pendingCategoryCreation.id});
+  if(!result||currentRole()!=='Admin')return;
+  if(result.callCategories)applyRemoteKey('cc76_categories',result.callCategories.value,result.callCategories.updated_at);
+  audit('Category added',name+' · '+channels);
+  pendingCategoryCreation=null;
+  form.reset();
+  updateCategoryCreationFields();
+  renderCategoryManager();renderAdminPos();renderCategories();
+  messages.textContent='Category saved.';
+ }catch(error){
+  messages.textContent=window.CCI18N?.t(error.message)||error.message;
+ }finally{
+  form.inert=false;
+  $('addCategoryBtn').disabled=false;
+ }
 }
 function moveCategory(category,direction){
  const index=CATEGORIES.indexOf(category),target=index+direction;if(index<0||target<0||target>=CATEGORIES.length)return;
@@ -2641,21 +2678,32 @@ function startInlineCategoryEdit(row,category){
  const cell=row.children[1];
  cell.innerHTML=`<div class="category-edit-inline"><input data-role="category-edit-name" value="${escapeHtml(category)}"><button class="category-edit-btn" data-role="save-category-name">Save</button><button class="category-edit-btn" data-role="cancel-category-edit">Cancel</button></div>`;
  const input=cell.querySelector('[data-role="category-edit-name"]');input.focus();
- cell.querySelector('[data-role="save-category-name"]').onclick=()=>renameCategory(category,input.value.trim());
+ cell.querySelector('[data-role="save-category-name"]').onclick=async event=>{
+  const saveButton=event.currentTarget;
+  saveButton.disabled=true;
+  try{await renameCategory(category,input.value.trim())}
+  catch(error){alert(window.CCI18N?.t(error.message)||error.message)}
+  finally{saveButton.disabled=false}
+ };
  cell.querySelector('[data-role="cancel-category-edit"]').onclick=renderCategoryManager;
 }
-function renameCategory(oldName,newName){
- if(!newName)return alert('Category name cannot be blank.');
- if(CATEGORIES.some(c=>c!==oldName&&c.toLowerCase()===newName.toLowerCase()))return alert('That category already exists.');
- const index=CATEGORIES.indexOf(oldName);if(index<0)return;
+async function renameCategory(oldName,newName){
+ if(currentRole()!=='Admin')return;
+ if(!newName)throw new Error('Enter a valid category name.');
+ if(oldName===newName){renderCategoryManager();return;}
+ if(!window.CCCustomerChannelAdmin?.catalog().categoryManagement)throw new Error('Category settings are temporarily unavailable.');
  if(window.CCModifierGroups?.ensureSystem)window.CCModifierGroups.ensureSystem();
  else{
   const modMap=itemModifierMap();
   MENU.filter(item=>item.category===oldName).forEach(item=>{if(!Array.isArray(modMap[item.sku]))modMap[item.sku]=JSON.parse(JSON.stringify(itemMods(item)));});
-  save('cc74_item_mods',modMap);
+  if(!await save('cc74_item_mods',modMap))throw new Error('Could not save the category. Please try again.');
  }
- CATEGORIES[index]=newName;MENU.forEach(item=>{if(item.category===oldName)item.category=newName});
- persistCategories();persistMenu();if(state.category===oldName)state.category=newName;
+ const result=await window.CCCustomerChannelAdmin.saveCatalogCategory('category-rename-call-center',{previous:oldName,name:newName});
+ if(!result||currentRole()!=='Admin')return;
+ const current=state.category;
+ applyRemoteKey('cc76_categories',result.callCategories.value,result.callCategories.updated_at);
+ applyRemoteKey('cc74_menu',result.callMenu.value,result.callMenu.updated_at);
+ if(current===oldName)state.category=newName;
  audit('Category renamed',`${oldName} → ${newName}`);
  renderCategoryManager();renderAdminCategories();renderAdminPos();renderCategories();renderPos();
 }
@@ -3049,11 +3097,12 @@ $('closeItem').onclick=()=>$('itemModal').classList.add('hidden');$('qtyMinus').
 $('closeCustom').onclick=closeCustomizer;$('saveCustom').onclick=()=>{if(currentRole()!=='Admin')return alert('Admin login required.');if(!state.customSku)return;const a=layout();a[state.customSku]={bg:$('customBg').value,fg:$('customFg').value,font:+$('customFont').value,pos:+$('customPos').value||1};save('cc6_layout',a);audit('POS layout updated',state.customSku);renderAdminPos();renderPos()};$('resetCustom').onclick=()=>{if(currentRole()!=='Admin')return alert('Admin login required.');const a=layout();delete a[state.customSku];save('cc6_layout',a);audit('POS button reset',state.customSku);renderAdminPos();renderPos()};$('resetAllCustom').onclick=()=>{if(currentRole()!=='Admin')return alert('Admin login required.');if(!confirm('Reset all POS customization?'))return;localStorage.removeItem('cc6_layout');audit('All POS customization reset','');renderAdminPos();renderPos()};
 
 if($('adminProductSearch'))$('adminProductSearch').addEventListener('input',renderAdminPos);
-if($('manageCategoriesBtn'))$('manageCategoriesBtn').onclick=()=>{if(currentRole()!=='Admin')return alert('Admin login required.');renderCategoryManager();$('categoryManagerModal').classList.remove('hidden')};
+if($('manageCategoriesBtn'))$('manageCategoriesBtn').onclick=()=>{if(currentRole()!=='Admin')return alert('Admin login required.');renderCategoryManager();$('categoryManagerModal').classList.remove('hidden');window.CCCustomerChannelAdmin?.render();updateCategoryCreationFields()};
 if($('closeCategoryManager'))$('closeCategoryManager').onclick=()=>$('categoryManagerModal').classList.add('hidden');
 if($('doneCategoryManager'))$('doneCategoryManager').onclick=()=>$('categoryManagerModal').classList.add('hidden');
-if($('addCategoryBtn'))$('addCategoryBtn').onclick=addCategory;
-if($('newCategoryName'))$('newCategoryName').addEventListener('keydown',e=>{if(e.key==='Enter')addCategory()});
+if($('categoryCreateForm'))$('categoryCreateForm').onsubmit=addCategory;
+if($('newCategoryChannel'))$('newCategoryChannel').onchange=updateCategoryCreationFields;
+if($('newCategoryName'))$('newCategoryName').addEventListener('input',updateCategoryCreationFields);
 if($('addMenuItemBtn'))$('addMenuItemBtn').onclick=()=>openMenuEditor();
 if($('closeMenuEditor'))$('closeMenuEditor').onclick=()=>{$('menuEditorModal').classList.add('hidden');editingMenuSku=null};
 if($('cancelMenuEditor'))$('cancelMenuEditor').onclick=()=>{$('menuEditorModal').classList.add('hidden');editingMenuSku=null};

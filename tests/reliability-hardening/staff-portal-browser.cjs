@@ -108,11 +108,19 @@ async function main() {
       type: 'Polygon', coordinates: [[[44.31, 33.29], [44.34, 33.29], [44.34, 33.32], [44.31, 33.29]]],
     } };
     const onlineCategory = { id: 'qa-category', name_en: 'Online specials', name_ar: 'عروض أونلاين', is_active: true };
+    const coreCategories = [{ id: 'qa-core-burgers', legacy_name: 'Burgers' }];
+    const siteCategories = [
+      onlineCategory,
+      { id: 'qa-shared-burgers', source_category_id: coreCategories[0].id, name_en: 'Burgers', name_ar: 'البركر', is_active: true },
+      { id: 'qa-old-burgers', name_en: 'Old burgers', name_ar: 'بركر قديم', is_active: false }
+    ];
+    const callCategories = ['Burgers', 'Grilled Dishes'];
     const onlineOnly = [];
     let failWebsiteSave = false;
     let staffMenu = [{ sku: 'CC-1001', name: 'Synthetic Burger', category: 'Burgers', price: 5000 }];
     let item = { id: 'qa-online-item', sku: 'CC-1001', base_sku: 'CC-1001', base_price: 5000, price: 5000,
       price_override: null, name_en: 'Synthetic Burger', name_ar: 'بركر تجريبي',
+      use_main_name_en: true, use_main_name_ar: false,
       category_id: onlineCategory.id, is_active: true, updated_at: '2026-11-27T12:00:00Z' };
     let sharedGroup = { id: 'qa-shared-group', nameEn: 'Shared sides', nameAr: 'إضافات مشتركة',
       type: 'multi', required: true, minSelect: 1, maxSelect: 3, active: true,
@@ -150,10 +158,11 @@ async function main() {
           max_quantity: sharedGroup.options[0].maxQuantity, is_active: sharedGroup.options[0].active };
         return route.fulfill({ json: {
           unifiedMenuWrites: true,
+          categoryManagement: true,
           settings: { active: onlineActive },
           areas: [onlineArea], branches: [{ id: 'qa-branch', legacy_name: 'Naseem' }],
           providers: [{ id: 'qa-provider', code: 'demo', name_en: 'Demo Provider', provider_type: 'in_house', active: true }],
-          items: [item, ...onlineOnly], categories: [onlineCategory],
+          items: [item, ...onlineOnly], categories: siteCategories, coreCategories,
           modifierGroups: [shared, onlineGroup], modifierOptions: [sharedOption, onlineOption],
           theme: { draft_config: draft, published_config: published, published_at: '2026-11-26T12:00:00Z',
             draft_updated_at: hasDraft ? '2026-11-27T12:00:00Z' : '2026-11-26T12:00:00Z' }
@@ -184,6 +193,34 @@ async function main() {
         onlineOption = { ...onlineOption, price_delta: Number(body.priceDelta) };
         return route.fulfill({ json: { option: onlineOption } });
       }
+      if (endpoint === 'category-create' && req.method() === 'POST') {
+        assert.equal(token, 'qa-admin');
+        const body = req.postDataJSON();
+        const call = body.channels !== 'website';
+        const website = body.channels !== 'call';
+        if (call) {
+          assert.ok(!callCategories.includes(body.name));
+          callCategories.push(body.name);
+          coreCategories.push({ id: body.id, legacy_name: body.name });
+        }
+        const category = website ? {
+          id: body.id, source_category_id: call ? body.id : null, is_active: true,
+          name_en: body.nameEn || body.name, name_ar: body.nameAr || body.name
+        } : null;
+        if (category) siteCategories.push(category);
+        return route.fulfill({ json: { category,
+          callCategories: call ? { value: callCategories, updated_at: new Date().toISOString() } : null } });
+      }
+      if (endpoint === 'category-rename-call-center' && req.method() === 'POST') {
+        assert.equal(token, 'qa-admin');
+        const { previous, name } = req.postDataJSON();
+        assert.ok(callCategories.includes(previous));
+        callCategories[callCategories.indexOf(previous)] = name;
+        coreCategories.find(category => category.legacy_name === previous).legacy_name = name;
+        staffMenu = staffMenu.map(row => row.category === previous ? { ...row, category: name } : row);
+        const updated_at = new Date().toISOString();
+        return route.fulfill({ json: { callCategories: { value: callCategories, updated_at }, callMenu: { value: staffMenu, updated_at } } });
+      }
       if (endpoint === 'item' && req.method() === 'POST') {
         assert.equal(token, 'qa-admin');
         if (failWebsiteSave) {
@@ -196,6 +233,7 @@ async function main() {
         const source = staffMenu.find(entry => entry.sku === body.sharedSku);
         if (body.priceMode !== 'standalone') assert.ok(source, 'Call Center listing should be saved before it is linked');
         const onlineItem = { id: body.id, sku: body.sku, name_en: body.nameEn, name_ar: body.nameAr,
+          use_main_name_en: body.useMainNameEn, use_main_name_ar: body.useMainNameAr,
           base_sku: source?.sku || null, base_price: source?.price ?? null,
           price_override: body.priceMode === 'fixed' ? body.price : null,
           category_id: body.categoryId, is_active: body.active,
@@ -214,7 +252,9 @@ async function main() {
         if (key === 'cc74_menu') {
           staffMenu = value;
           const savedProduct = value.find(row => row.sku === item.base_sku);
-          item = { ...item, base_price: savedProduct.price, price: item.price_override ?? savedProduct.price };
+          item = { ...item, base_price: savedProduct.price, price: item.price_override ?? savedProduct.price,
+            name_en: item.use_main_name_en ? savedProduct.name : item.name_en,
+            name_ar: item.use_main_name_ar ? savedProduct.name : item.name_ar };
         }
         return route.fulfill({ json: { updatedAt: '2026-11-27T12:00:02Z' } });
       }
@@ -302,7 +342,7 @@ async function main() {
         return route.fulfill({ json: result });
       }
       if (endpoint === 'bootstrap') return route.fulfill({ json: { user: users[token],
-        state: { cc74_menu: staffMenu,
+        state: { cc74_menu: staffMenu, cc76_categories: callCategories,
           cc74_item_mods: { __modifier_groups_version: 3, __modifier_groups: [sharedGroup], __modifier_assignments: sharedAssignments },
           ...(token === 'qa-agent' ? { cc6_orders: waitingOnline } : {}),
           cc6_area_routes: [testArea], cc6_branch_load: { Naseem: { areaOverrides: { [testArea.id]: { closed: true } } } } },
@@ -356,6 +396,47 @@ async function main() {
       throw new Error(`${error.message}\nCatalog: ${await catalog.innerText()}\nPage errors: ${errors.join('; ')}`);
     });
     assert.equal(await linked.count(), 1);
+    const facets = page.locator('#adminCategoryList');
+    const channelFilter = page.locator('#adminMenuChannelFilter');
+    assert.equal(await facets.getByText('Burgers', { exact: true }).count(), 1);
+    assert.equal(await facets.getByText('Old burgers', { exact: true }).count(), 0);
+    assert.match(await linked.locator('.cc-menu-catalog-category').textContent(), /Burgers.*Online specials/);
+    await channelFilter.selectOption('website');
+    await facets.getByRole('button', { name: 'Online specials', exact: true }).click();
+    assert.equal(await linked.count(), 1);
+    assert.equal(await linked.locator('.cc-menu-catalog-category').textContent(), 'Online specials');
+    await channelFilter.selectOption('call');
+    await facets.getByRole('button', { name: 'Burgers', exact: true }).click();
+    assert.equal(await linked.count(), 1);
+    assert.equal(await linked.locator('.cc-menu-catalog-category').textContent(), 'Burgers');
+    await channelFilter.selectOption('all');
+    await page.locator('#menuSharedActions summary').filter({ hasText: 'More' }).click();
+    await page.locator('#manageCategoriesBtn').click();
+    const categories = page.locator('#categoryManagerModal');
+    const createCategory = async (name, channel) => {
+      await categories.locator('#newCategoryName').fill(name);
+      await categories.locator('#newCategoryChannel').selectOption(channel);
+      await categories.locator('#addCategoryBtn').click();
+      await categories.getByText('Category saved.', { exact: true }).waitFor();
+    };
+    await createCategory('وجبات الموظفين', 'call');
+    assert.equal(siteCategories.some(category => category.name_ar === 'وجبات الموظفين'), false);
+    await createCategory('عشاء الموقع', 'website');
+    assert.equal(callCategories.includes('عشاء الموقع'), false);
+    await createCategory('مشاوي مشتركة', 'both');
+    const pair = siteCategories.find(category => category.name_ar === 'مشاوي مشتركة');
+    assert.equal(pair.source_category_id, coreCategories.find(category => category.legacy_name === 'مشاوي مشتركة').id);
+    const staffCategoryRow = categories.locator('[data-category="' + encodeURIComponent('مشاوي مشتركة') + '"]');
+    await staffCategoryRow.getByRole('button', { name: 'Edit', exact: true }).click();
+    await staffCategoryRow.locator('[data-role="category-edit-name"]').fill('مشاوي الموظفين');
+    await staffCategoryRow.getByRole('button', { name: 'Save', exact: true }).click();
+    await categories.getByText('مشاوي الموظفين', { exact: true }).waitFor();
+    assert.equal(pair.source_category_id, coreCategories.find(category => category.legacy_name === 'مشاوي الموظفين').id);
+    assert.equal(pair.name_ar, 'مشاوي مشتركة');
+    await categories.getByText('Website categories', { exact: true }).click();
+    await categories.getByText('Inactive categories', { exact: true }).waitFor();
+    assert.equal(await categories.locator('[data-cc-category-row="qa-old-burgers"]').isVisible(), false);
+    await categories.locator('#doneCategoryManager').click();
     await linked.getByRole('button', { name: 'Edit', exact: true }).click();
     const modal = page.locator('#menuEditorModal');
     const effective = modal.locator('#editItemWebsiteEffective');
@@ -375,17 +456,26 @@ async function main() {
     await modal.locator('#itemModifierGroupPicker [data-item-group]').waitFor();
     await modal.getByRole('button', { name: 'Item Details' }).click();
     await modal.locator('#editItemPrice').fill('6250');
+    await modal.locator('#editItemName').fill('Renamed Synthetic Burger');
+    assert.equal(await modal.locator('#editItemWebsiteNameEn').inputValue(), 'Renamed Synthetic Burger');
+    assert.equal(await modal.locator('#editItemWebsiteNameAr').inputValue(), 'بركر تجريبي');
+    assert.equal(await modal.locator('#editItemWebsiteCategory option[value="qa-old-burgers"]').count(), 0);
     assert.match(await effective.textContent(), /6,250/);
     await saveItem();
     assert.equal(item.base_price, 6250);
+    assert.equal(item.name_en, 'Renamed Synthetic Burger');
+    assert.equal(item.name_ar, 'بركر تجريبي');
     assert.equal(await linked.getByText('6,250 IQD').count(), 2);
     await linked.getByRole('button', { name: 'Edit', exact: true }).click();
     await modal.locator('#editItemWebsiteOverride').check();
     await modal.locator('#editItemWebsitePrice').fill('6750');
     assert.match(await effective.textContent(), /6,750/);
     await modal.locator('#editItemWebsiteNameAr').fill('بركر تجريبي معدل');
+    await modal.locator('#editItemWebsiteCategory').selectOption(pair.id);
     await saveItem();
     assert.equal(item.price_override, 6750);
+    assert.equal(item.category_id, pair.id);
+    assert.equal(staffMenu.find(row => row.sku === 'CC-1001').category, 'Burgers');
     assert.equal(item.base_price, 6250);
     await linked.getByText('6,750 IQD').waitFor();
     await linked.getByRole('button', { name: 'Edit', exact: true }).click();
@@ -456,7 +546,7 @@ async function main() {
     assert(await catalog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.evaluate(() => CCI18N.setLanguage('en'));
-    console.log('PASS one Menu & Prices catalog preserves the full editor and supports both sales channels and retry');
+    console.log('PASS one catalog preserves the full editor, independent categories, item name inheritance, and retry');
 
     const modifiersNav = page.locator('#adminNavigation [data-atab="modifiers"]');
     await modifiersNav.click();
