@@ -25,14 +25,30 @@ export const routes: { screen: Screen; path: string }[] = [
 
 export const ADMIN_PATH = '/admin';
 
-export function pathFor(screen: Screen, itemKey?: string): string {
-  if (screen === 'item' && itemKey) return '/item/' + encodeURIComponent(itemKey);
-  return routes.find((r) => r.screen === screen)?.path ?? '/';
+export function validOrderNumber(value?: string | null): string | null {
+  return value && /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(value) ? value : null;
 }
 
-export function parsePath(pathname: string): { screen: Screen; itemKey?: string } {
+export function returnOrderNumber(search: string): string | null {
+  return validOrderNumber(new URLSearchParams(search).get('order'));
+}
+
+export function pathFor(screen: Screen, key?: string): string {
+  if (screen === 'item' && key) return '/item/' + encodeURIComponent(key);
+  const base = routes.find((r) => r.screen === screen)?.path ?? '/';
+  const orderNo = validOrderNumber(key);
+  if (screen === 'confirm' && orderNo) return '/orders/' + orderNo;
+  if ((screen === 'signin' || screen === 'password') && orderNo) return base + '?order=' + orderNo;
+  return base;
+}
+
+export function parsePath(pathname: string): { screen: Screen; itemKey?: string; orderNo?: string } {
   const clean = pathname.replace(/\/+$/, '') || '/';
   if (clean.startsWith('/item/')) return { screen: 'item', itemKey: decodeURIComponent(clean.slice(6)) };
+  if (clean.startsWith('/orders/')) {
+    const orderNo = validOrderNumber(clean.slice('/orders/'.length));
+    return orderNo ? { screen: 'confirm', orderNo } : { screen: 'orders' };
+  }
   const hit = routes.find((r) => r.path === clean);
   return { screen: hit ? hit.screen : 'menu' };
 }

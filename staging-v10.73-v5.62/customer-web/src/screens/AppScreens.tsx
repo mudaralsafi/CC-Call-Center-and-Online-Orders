@@ -1,9 +1,10 @@
 import React from 'react';
 import { sx } from '../lib/sx';
-import { formatIraqiPhone } from '../lib/format';
+import { fill, formatIraqiPhone } from '../lib/format';
+import { orderProgress } from '../app/orderStatus';
 import { ImageArea } from '../components/ImageArea';
-import { Storefront } from './Storefront';
-import { AddressPicker } from './AddressPicker';
+import { DeliveryNotice, Storefront } from './Storefront';
+import { AddressPicker, AddressRemovalDialog } from './AddressPicker';
 import { AccountHelp } from './AccountHelp';
 import { ComplaintScreen } from './ComplaintScreen';
 import { CustomerWelcome } from '../components/CustomerWelcome';
@@ -11,6 +12,17 @@ import type { ViewModel } from '../app/types';
 import { version } from '../../package.json';
 
 const AddressPinMap = React.lazy(() => import('./AddressPinMap'));
+function DeliveryRecovery({ recovery, t }: { recovery: NonNullable<ViewModel['deliveryRecovery']>; t: ViewModel['t'] }) {
+  return <>
+    <p role="alert">{recovery.message}</p>
+    <div className="cc-delivery-recovery-actions">
+      {recovery.retry && <button type="button" className="cc-link-pill" onClick={recovery.retry}
+        disabled={recovery.busy || recovery.retryDisabled}>{t['checkout.retryDelivery']}</button>}
+      <button type="button" className="cc-link-pill" onClick={recovery.changeAddress}
+        disabled={recovery.busy}>{t['checkout.changeAddress']}</button>
+    </div>
+  </>;
+}
 
 /** Keep element and section keys stable. Published appearance settings use them. */
 export function AppScreens(v: ViewModel) {
@@ -21,8 +33,9 @@ export function AppScreens(v: ViewModel) {
 
     {v.isMenu ? Storefront(v) : null}
     {v.addressPickerOpen && <AddressPicker v={v} />}
+    {v.addressRemoval && <AddressRemovalDialog removal={v.addressRemoval} t={T} />}
     {v.accountLanguage && <CustomerWelcome step="language" onContinue={v.goAccount} onDone={v.goAccount} />}
-    {v.complaintOpen && <ComplaintScreen v={v} />}
+    {v.complaintOpen && <ComplaintScreen key={v.complaintOrderNo ?? 'general'} v={v} />}
 
     {v.isItem ? (<>
     <div data-cc-element="item.div.001" data-cc-section="item.page" data-screen-label="Item" className="cc-item-sheet">
@@ -37,6 +50,7 @@ export function AppScreens(v: ViewModel) {
     <h1 data-cc-element="item.h3.011">{v.itemName}</h1>
     {v.itemDesc && <p data-cc-element="item.p.012">{v.itemDesc}</p>}
     <div data-cc-element="item.div.013" className="cc-item-price">{v.itemBase} <span data-cc-element="item.span.014">{T['item.basePriceSuffix']}</span></div>
+    {v.reviewItemOptions && <p>{T['cart.reorderReviewOptions']}</p>}
     </div>
 
     {v.itemSizes.length > 0 && <section className="cc-item-option-card cc-size-picker">
@@ -106,7 +120,7 @@ export function AppScreens(v: ViewModel) {
     
     <div data-cc-element="item.div.051" data-cc-section="item.actionBar" className="cc-safe-bar cc-item-actions">
     <div data-cc-element="item.div.052" className="cc-item-qty">
-    <button data-cc-element="item.button.053" onClick={v.qtyDown} style={sx("width:40px;height:44px;display:flex;align-items:center;justify-content:center;background:none;border:0;cursor:pointer")}><svg data-cc-element="item.svg.054" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#201e1d" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" style={sx(`opacity:${v.trashOp}`)}><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M19 6l-1 14H6L5 6"></path></svg><svg data-cc-element="item.svg.055" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#201e1d" strokeWidth="3" strokeLinecap="round" style={sx(`position:absolute;opacity:${v.minusOp}`)}><path d="M5 12h14"></path></svg></button>
+    <button data-cc-element="item.button.053" onClick={v.qtyDown} disabled={v.qtyDownDisabled} style={sx("width:40px;height:44px;display:flex;align-items:center;justify-content:center;background:none;border:0;cursor:pointer")}><svg data-cc-element="item.svg.054" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#201e1d" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" style={sx(`opacity:${v.trashOp}`)}><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M19 6l-1 14H6L5 6"></path></svg><svg data-cc-element="item.svg.055" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#201e1d" strokeWidth="3" strokeLinecap="round" style={sx(`position:absolute;opacity:${v.minusOp}`)}><path d="M5 12h14"></path></svg></button>
     <span data-cc-element="item.span.056" style={sx("font:800 15px var(--font-heading);width:28px;text-align:center")}>{v.qty}</span>
     <button data-cc-element="item.button.057" onClick={v.qtyUp} style={sx("width:40px;height:44px;display:flex;align-items:center;justify-content:center;background:#201e1d;border:0;cursor:pointer")}><svg data-cc-element="item.svg.058" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#f3f2f2" strokeWidth="3" strokeLinecap="round"><path d="M5 12h14M12 5v14"></path></svg></button>
     </div>
@@ -143,9 +157,26 @@ export function AppScreens(v: ViewModel) {
     
     <div data-cc-element="cart.div.002" data-cc-section="header" className="cc-cart-header">
     <button data-cc-element="cart.button.003" onClick={v.goMenu} className="cc-round-back" aria-label={T['common.back']}><svg data-cc-element="cart.svg.004" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="m12 19 7-7-7-7"></path><path d="M5 12h14"></path></svg></button>
-    <span data-cc-element="cart.span.005" style={sx("flex:1;min-width:0")}><span data-cc-element="cart.span.006" style={sx("display:block;font:700 16px var(--font-heading)")}>{T['cart.title']}</span><span data-cc-element="cart.span.007" style={sx("display:block;font-size:11.5px;color:var(--cc-muted);margin-top:1px")}>{v.brandName} · {v.areaName} · {v.areaMins} {T['common.minutes']}</span></span>
+    <span data-cc-element="cart.span.005" style={sx("flex:1;min-width:0")}><span data-cc-element="cart.span.006" style={sx("display:block;font:700 16px var(--font-heading)")}>{T['cart.title']}</span><span data-cc-element="cart.span.007" style={sx("display:block;font-size:11.5px;color:var(--cc-muted);margin-top:1px")}>{v.brandName}{v.hasDeliveryAddress && ` · ${v.areaName}`}{v.areaMins > 0 && ` · ${v.areaMins} ${T['common.minutes']}`}</span></span>
     <img data-cc-element="cart.img.008" src={v.brandLogo} alt="" style={sx("height:28px;width:auto;max-width:96px;object-fit:contain;flex:none")} />
     </div>
+    {!v.deliveryRecovery && !v.orderingPauseNotice && <DeliveryNotice v={v} />}
+    {v.deliveryRecovery && <div data-cc-element="cart.div.092" data-testid="delivery-recovery" className="cc-delivery-recovery">
+      <DeliveryRecovery recovery={v.deliveryRecovery} t={T} />
+    </div>}
+    {v.reorderReview.length > 0 && <section className="cc-reorder-review" aria-labelledby="cc-reorder-review-title">
+      <h2 id="cc-reorder-review-title">{T['cart.reorderReview']}</h2>
+      <ul>
+        {v.reorderReview.map(line => <li key={line.id}>
+          <strong>{line.title}</strong>
+          <p>{T[line.canReview ? 'cart.reorderReviewOptions' : 'cart.reorderItemUnavailable']}</p>
+          <div className="cc-order-history-actions">
+            {line.canReview && <button type="button" className="cc-link-pill" onClick={line.review}>{T['cart.reorderReviewItem']}</button>}
+            <button type="button" className="cc-link-pill" onClick={line.skip}>{T['cart.reorderSkipItem']}</button>
+          </div>
+        </li>)}
+      </ul>
+    </section>}
     
     {v.cartEmpty ? (<>
     <div data-cc-element="cart.div.009" className="cc-cart-empty">
@@ -179,6 +210,7 @@ export function AppScreens(v: ViewModel) {
     <button data-cc-element="cart.button.036" onClick={l.inc} style={sx("width:30px;height:30px;display:flex;align-items:center;justify-content:center;background:#201e1d;border:0;cursor:pointer")}><svg data-cc-element="cart.svg.037" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#f3f2f2" strokeWidth="3" strokeLinecap="round"><path d="M5 12h14M12 5v14"></path></svg></button>
     </span>
     <span data-cc-element="cart.span.038" style={sx("flex:1")}></span>
+    {l.edit && <button data-cc-element="cart.button.090" type="button" className="cc-link-pill cc-cart-edit-item" onClick={l.edit} disabled={v.busy}>{T['cart.editItem']}</button>}
     </span>
     </span>
     </div>
@@ -224,12 +256,17 @@ export function AppScreens(v: ViewModel) {
     <div data-cc-element="cart.div.060" data-cc-section="cart.promo" style={sx("background:#fff;margin-top:10px;border-top:1px solid var(--cc-line);border-bottom:1px solid var(--cc-line);padding:15px 16px 16px")}>
     <span data-cc-element="cart.span.061" style={sx("display:block;font:800 17px var(--font-heading)")}>{v.promoTitle}</span>
     <div data-cc-element="cart.div.062" style={sx("display:flex;gap:2px;margin-top:11px")}>
-    <input data-cc-element="cart.input.063" value={v.promo} onChange={v.onPromo} placeholder={v.promoPlaceholder} style={sx("flex:1;min-width:0;box-sizing:border-box;border:2px solid var(--color-divider);background:var(--color-bg);padding:12px;font-size:12.5px")} />
-    <button data-cc-element="cart.button.064" onClick={v.applyPromo} style={sx("flex:none;border:1px solid var(--color-divider);background:none;cursor:pointer;font:800 11.5px var(--font-heading);padding:12px 16px")}>{T['cart.applyPromo']}</button>
+    <input data-cc-element="cart.input.063" value={v.promo} onChange={v.onPromo} placeholder={v.promoPlaceholder}
+      aria-label={v.promoTitle} maxLength={40} readOnly={v.promoReadOnly}
+      onKeyDown={event => { if (event.key === 'Enter' && !v.promoApplyDisabled) v.applyPromo(); }}
+      style={sx("flex:1;min-width:0;box-sizing:border-box;border:2px solid var(--color-divider);background:var(--color-bg);padding:12px;font-size:12.5px")} />
+    <button data-cc-element="cart.button.064" type="button" onClick={v.applyPromo} disabled={v.promoApplyDisabled} style={sx("flex:none;border:1px solid var(--color-divider);background:none;cursor:pointer;font:800 11.5px var(--font-heading);padding:12px 16px")}>{T['cart.applyPromo']}</button>
     </div>
-    {v.promoOn ? (<>
-    <div data-cc-element="cart.div.065" style={sx("margin-top:10px;font-size:11.5px;color:var(--color-accent-700);font-weight:600")}>{T['cart.promoApplied']} {v.promoCode} {T['cart.promoDiscountOf']} {v.promoPercent}%</div>
-    </>) : null}
+    <div className="cc-cart-promo-feedback">
+      <div data-cc-element="cart.div.065" role="status" data-error={v.promoMessageIsError || undefined}>{v.promoMessage}</div>
+      {v.promo.trim() && <button data-cc-element="cart.button.091" type="button" className="cc-link-pill"
+        onClick={v.removePromo}>{v.promoRemoveLabel}</button>}
+    </div>
     </div>
     </>) : null}
     
@@ -237,6 +274,7 @@ export function AppScreens(v: ViewModel) {
     <div data-cc-element="cart.div.066" data-cc-section="cart.summary" style={sx("background:#fff;margin-top:10px;border-top:1px solid var(--cc-line);border-bottom:1px solid var(--cc-line)")}>
     <div data-cc-element="cart.div.067" style={sx("padding:15px 16px 12px")}><span data-cc-element="cart.span.068" style={sx("display:block;font:800 17px var(--font-heading)")}>{T['cart.summaryTitle']}</span></div>
     <div data-cc-element="cart.div.069" style={sx("display:flex;justify-content:space-between;gap:12px;padding:11px 16px;border-top:1px solid var(--color-divider);font-size:12.5px")}><span data-cc-element="cart.span.070" style={sx("color:var(--color-neutral-700)")}>{T['cart.subtotal']}</span><span data-cc-element="cart.span.071" style={sx("font-weight:600")}>{v.cartSubtotal} {T['common.currency']}</span></div>
+    {!v.deliveryRecovery && <>
     <div data-cc-element="cart.div.072" style={sx("display:flex;justify-content:space-between;gap:12px;padding:11px 16px;border-top:1px solid var(--color-divider);font-size:12.5px")}><span data-cc-element="cart.span.073" style={sx("color:var(--color-neutral-700)")}>{T['cart.deliveryFeeFor']} {v.areaName}</span><span data-cc-element="cart.span.074" style={sx(`font-weight:600;color:${v.feeFg}`)}>{v.feeLabel}</span></div>
     {v.showFreeHint ? (<>
     <div data-cc-element="cart.div.075" style={sx("padding:11px 16px;border-top:1px solid var(--color-divider);font-size:11.5px;color:var(--color-accent-700);font-weight:600")}>{v.freeHint}</div>
@@ -245,6 +283,7 @@ export function AppScreens(v: ViewModel) {
     <div data-cc-element="cart.div.076" style={sx("display:flex;justify-content:space-between;gap:12px;padding:11px 16px;border-top:1px solid var(--color-divider);font-size:12.5px")}><span data-cc-element="cart.span.077" style={sx("color:var(--color-accent-700)")}>{T['cart.discount']} {v.promoCode}</span><span data-cc-element="cart.span.078" style={sx("font-weight:600;color:var(--color-accent-700)")}>−{v.discount} {T['common.currency']}</span></div>
     </>) : null}
     <div data-cc-element="cart.div.079" style={sx("display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px;border-top:1px solid var(--cc-line)")}><span data-cc-element="cart.span.080" style={sx("font:800 15px var(--font-heading)")}>{T['cart.orderTotal']}</span><span data-cc-element="cart.span.081" style={sx("font:800 19px var(--font-heading)")}>{v.total} <span data-cc-element="cart.span.082" style={sx("font-size:11px")}>{T['common.currency']}</span></span></div>
+    </>}
     </div>
     
     <div data-cc-element="cart.div.083" style={sx("height:14px")}></div>
@@ -271,13 +310,18 @@ export function AppScreens(v: ViewModel) {
     <span data-cc-element="checkout.span.005" className="cc-action-page-title">{T['checkout.title']}</span>
     <span data-cc-element="checkout.span.006" style={sx("width:20px")}></span>
     </div>
-    <div data-cc-element="checkout.div.007" data-cc-section="checkout.eta" style={sx("background:#201e1d;color:#f3f2f2;padding:13px 16px;display:flex;align-items:center;gap:11px")}>
+    {v.checkoutEta !== null && v.checkoutPricing?.deliveryFee != null && <div data-cc-element="checkout.div.007" data-cc-section="checkout.eta" style={sx("background:#201e1d;color:#f3f2f2;padding:13px 16px;display:flex;align-items:center;gap:11px")}>
     <svg data-cc-element="checkout.svg.008" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent-400)" strokeWidth="2.2" strokeLinecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3.5 2"></path></svg>
-    <div data-cc-element="checkout.div.009" style={sx("flex:1")}><div data-cc-element="checkout.div.010" style={sx("font:800 13px var(--font-heading)")}>{v.areaName} {T['checkout.etaPrefix']} {v.areaMins} {T['common.minutes']}</div><div data-cc-element="checkout.div.011" style={sx("font-size:11px;color:var(--color-neutral-400);margin-top:3px")}>{T['checkout.areaFeeLabel']} {v.areaFee} {T['common.currency']}</div></div>
-    </div>
+    <div data-cc-element="checkout.div.009" style={sx("flex:1")}><div data-cc-element="checkout.div.010" style={sx("font:800 13px var(--font-heading)")}>{v.areaName} {T['checkout.etaPrefix']} {v.checkoutEta} {T['common.minutes']}</div><div data-cc-element="checkout.div.011" style={sx("font-size:11px;color:var(--color-neutral-400);margin-top:3px")}>{T['checkout.areaFeeLabel']} {v.checkoutPricing.deliveryFee} {T['common.currency']}</div></div>
+    </div>}
+    {v.deliveryRecovery && <div data-cc-element="checkout.div.061" data-testid="delivery-recovery" className="cc-delivery-recovery">
+      <DeliveryRecovery recovery={v.deliveryRecovery} t={T} />
+    </div>}
     <div data-cc-element="checkout.div.012" data-cc-section="checkout.address" style={sx("padding:14px 16px;border-bottom:1px solid var(--color-divider)")}>
     <div data-cc-element="checkout.div.013" style={sx("display:flex;align-items:center;justify-content:space-between;margin-bottom:8px")}><h6 data-cc-element="checkout.h6.014" style={sx("margin:0;font-size:11px;color:var(--color-neutral-600)")}>{T['checkout.addressLabel']}</h6><button data-cc-element="checkout.button.015" onClick={v.goAddress} style={sx("background:none;border:0;padding:0;cursor:pointer;font:700 11px var(--font-heading);color:var(--color-accent-700)")}>{T['common.edit']}</button></div>
-    <div data-cc-element="checkout.div.016" style={sx("font-size:13px;font-weight:600;line-height:1.7")}>{v.addrStreet}<br /><span data-cc-element="checkout.span.017" style={sx("font-weight:400;color:var(--color-neutral-700);font-size:12px")}>{v.addrLandmark} · <bdi dir="ltr">{formatIraqiPhone(v.addrPhone)}</bdi></span></div>
+    <div data-cc-element="checkout.div.016" style={sx("font-size:13px;font-weight:600;line-height:1.7")}>
+      {v.checkoutAddress ? <>{v.checkoutAddress.street}<br /><span data-cc-element="checkout.span.017" style={sx("font-weight:400;color:var(--color-neutral-700);font-size:12px")}>{v.checkoutAddress.details && <>{v.checkoutAddress.details} · </>}<bdi dir="ltr">{formatIraqiPhone(v.addrPhone)}</bdi></span></> : T['checkout.chooseAddress']}
+    </div>
     </div>
     <div data-cc-element="checkout.div.018" data-cc-section="checkout.time" style={sx("padding:14px 16px;border-bottom:1px solid var(--color-divider)")}>
     <h6 data-cc-element="checkout.h6.019" style={sx("margin:0 0 9px;font-size:11px;color:var(--color-neutral-600)")}>{T['checkout.timeLabel']}</h6>
@@ -290,7 +334,7 @@ export function AppScreens(v: ViewModel) {
     <h6 data-cc-element="checkout.h6.025" style={sx("margin:0 0 9px;font-size:11px;color:var(--color-neutral-600)")}>{T['checkout.paymentLabel']}</h6>
     <div data-cc-element="checkout.div.026" style={sx("display:flex;align-items:center;gap:11px;border:2px solid var(--color-accent);background:var(--color-accent-100);padding:13px 12px")}>
     <span data-cc-element="checkout.span.027" style={sx("width:17px;height:17px;border:2px solid var(--color-accent);border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none")}><span data-cc-element="checkout.span.028" style={sx("width:7px;height:7px;background:var(--color-accent);border-radius:50%")}></span></span>
-    <span data-cc-element="checkout.span.029" style={sx("flex:1")}><span data-cc-element="checkout.span.030" style={sx("display:block;font:800 13px var(--font-heading)")}>{T['payment.cash']}</span><span data-cc-element="checkout.span.031" style={sx("display:block;font-size:11px;color:var(--color-neutral-700);margin-top:3px")}>{T['checkout.prepareCash']} {v.total} {T['checkout.forDriver']}</span></span>
+    <span data-cc-element="checkout.span.029" style={sx("flex:1")}><span data-cc-element="checkout.span.030" style={sx("display:block;font:800 13px var(--font-heading)")}>{T['payment.cash']}</span>{v.checkoutPricing && <span data-cc-element="checkout.span.031" style={sx("display:block;font-size:11px;color:var(--color-neutral-700);margin-top:3px")}>{T['checkout.prepareCash']} {v.checkoutPricing.total} {T['checkout.forDriver']}</span>}</span>
     </div>
     <div data-cc-element="checkout.div.032" style={sx(`display:flex;align-items:center;gap:11px;border:2px solid var(--color-divider);border-top:0;padding:13px 12px;opacity:${v.cardOpacity}`)}>
     <span data-cc-element="checkout.span.033" style={sx("width:17px;height:17px;border:2px solid var(--color-neutral-500);border-radius:50%;flex:none")}></span>
@@ -303,51 +347,73 @@ export function AppScreens(v: ViewModel) {
     <div data-cc-element="checkout.div.038" data-cc-section="checkout.lines" style={sx("display:flex;gap:10px;padding:10px 16px;border-top:1px solid var(--color-divider);font-size:12.5px")}>
     <span data-cc-element="checkout.span.039" style={sx("font:800 12.5px var(--font-heading);color:var(--color-accent-700)")}>{l.qty}×</span>
     <span data-cc-element="checkout.span.040" style={sx("flex:1;line-height:1.6")}>{l.n}<br /><span data-cc-element="checkout.span.041" style={sx("font-size:11px;color:var(--color-neutral-600)")}>{l.noteLine}</span></span>
-    <span data-cc-element="checkout.span.042" style={sx("font:800 12.5px var(--font-heading);white-space:nowrap")}>{l.total}</span>
+    <span data-cc-element="checkout.span.042" style={sx("font:800 12.5px var(--font-heading);white-space:nowrap")}>{v.checkoutLineTotals[$index]}</span>
     </div>
     </React.Fragment>))}
+    {v.checkoutPricing && <>
     <div data-cc-element="checkout.div.043" data-cc-section="checkout.totals" style={sx("padding:13px 16px;border-top:1px solid var(--cc-line);display:flex;flex-direction:column;gap:8px;font-size:12.5px")}>
-    <div data-cc-element="checkout.div.044" style={sx("display:flex;justify-content:space-between")}><span data-cc-element="checkout.span.045" style={sx("color:var(--color-neutral-700)")}>{T['checkout.subtotal']}</span><span data-cc-element="checkout.span.046" style={sx("font-weight:600")}>{v.cartSubtotal} {T['common.currency']}</span></div>
-    <div data-cc-element="checkout.div.047" style={sx("display:flex;justify-content:space-between")}><span data-cc-element="checkout.span.048" style={sx("color:var(--color-neutral-700)")}>{T['cart.deliveryFeeFor']} {v.areaName}</span><span data-cc-element="checkout.span.049" style={sx("font-weight:600")}>{v.areaFee} {T['common.currency']}</span></div>
-    {v.promoOn ? (<>
-    <div data-cc-element="checkout.div.050" style={sx("display:flex;justify-content:space-between")}><span data-cc-element="checkout.span.051" style={sx("color:var(--color-accent-700)")}>{T['cart.discount']} {v.promoCode}</span><span data-cc-element="checkout.span.052" style={sx("font-weight:600;color:var(--color-accent-700)")}>−{v.discount} {T['common.currency']}</span></div>
-    </>) : null}
+    <div data-cc-element="checkout.div.044" style={sx("display:flex;justify-content:space-between")}><span data-cc-element="checkout.span.045" style={sx("color:var(--color-neutral-700)")}>{T['checkout.subtotal']}</span><span data-cc-element="checkout.span.046" style={sx("font-weight:600")}>{v.checkoutPricing.subtotal} {T['common.currency']}</span></div>
+    {v.checkoutPricing.deliveryFee !== null && <div data-cc-element="checkout.div.047" style={sx("display:flex;justify-content:space-between")}><span data-cc-element="checkout.span.048" style={sx("color:var(--color-neutral-700)")}>{T['cart.deliveryFeeFor']} {v.areaName}</span><span data-cc-element="checkout.span.049" style={sx("font-weight:600")}>{v.checkoutPricing.deliveryFee} {T['common.currency']}</span></div>}
+    {v.checkoutPricing.promo && <div data-cc-element="checkout.div.050" style={sx("display:flex;justify-content:space-between")}><span data-cc-element="checkout.span.051" style={sx("color:var(--color-accent-700)")}>{T['cart.discount']} {v.checkoutPricing.promo.code}</span><span data-cc-element="checkout.span.052" style={sx("font-weight:600;color:var(--color-accent-700)")}>−{v.checkoutPricing.promo.discount} {T['common.currency']}</span></div>}
+    {v.checkoutPricing.rounding && <div className="cc-checkout-rounding"><span>{T['checkout.rounding']}</span><strong>{v.checkoutPricing.rounding} {T['common.currency']}</strong></div>}
     </div>
-    <div data-cc-element="checkout.div.053" data-cc-section="checkout.totals" style={sx("display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-top:2px solid var(--color-divider)")}><span data-cc-element="checkout.span.054" style={sx("font:800 15px var(--font-heading)")}>{T['checkout.total']}</span><span data-cc-element="checkout.span.055" style={sx("font:800 19px var(--font-heading)")}>{v.total} <span data-cc-element="checkout.span.056" style={sx("font-size:11px")}>{T['common.currency']}</span></span></div>
-    <div data-cc-element="checkout.div.057" className="cc-checkout-send"><button data-cc-element="checkout.button.058" disabled={v.placeOrderDisabled} onClick={v.placeOrder} className="cc-handoff-primary">{v.busy ? T['checkout.sending'] : T['checkout.placeOrder']}<svg data-cc-element="checkout.svg.059" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button></div>
+    <div data-cc-element="checkout.div.053" data-cc-section="checkout.totals" style={sx("display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-top:2px solid var(--color-divider)")}><span data-cc-element="checkout.span.054" style={sx("font:800 15px var(--font-heading)")}>{T['checkout.total']}</span><span data-cc-element="checkout.span.055" style={sx("font:800 19px var(--font-heading)")}>{v.checkoutPricing.total} <span data-cc-element="checkout.span.056" style={sx("font-size:11px")}>{T['common.currency']}</span></span></div>
+    </>}
+    {v.checkoutPriceReview && <div data-cc-element="checkout.div.060" className="cc-checkout-price-review" role="status">
+      <strong>{T['checkout.priceChanged']}</strong>
+      <p>{v.checkoutPriceReview.total}</p>
+      {v.checkoutPriceReview.subtotal && <p>{v.checkoutPriceReview.subtotal}</p>}
+    </div>}
+    {!v.deliveryRecovery && <div data-cc-element="checkout.div.057" className="cc-checkout-send"><button data-cc-element="checkout.button.058" disabled={v.placeOrderDisabled} onClick={v.placeOrder} className="cc-handoff-primary">{v.placeOrderLabel}<svg data-cc-element="checkout.svg.059" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button></div>}
     </div>
     </>) : null}
     
     {v.isConfirm ? (<>
     <div data-cc-element="confirmation.div.001" data-cc-section="confirm.page" data-screen-label="Confirmation" style={sx("flex:1")}>
-    <div data-cc-element="confirmation.div.002" className="cc-confirmation-hero">
-    <span className="cc-confirmation-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="m5 13 4 4 10-10" /></svg></span>
+    {v.orderLoaded ? <>
+    <div data-cc-element="confirmation.div.002" className="cc-confirmation-hero" data-needs-support={v.orderNeedsSupport}>
+    {v.orderNo && <span className="cc-confirmation-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d={v.orderNeedsSupport ? 'M12 6v7m0 4h.01' : 'm5 13 4 4 10-10'} /></svg></span>}
     <div data-cc-element="confirmation.div.003" className="cc-confirmation-number">{T['confirm.orderNo']} <bdi dir="ltr">{/^\d+$/.test(v.orderNo) ? 'CC-' + v.orderNo : v.orderNo}</bdi></div>
-    <h1 data-cc-element="confirmation.h1.004">{T['confirm.line1']}<br />{T['confirm.line2']}</h1>
+    <h1 data-cc-element="confirmation.h1.004">{v.orderStage < 0 || v.orderStage === orderProgress.length - 1 ? v.orderStatusLabel : <>{T['confirm.line1']}<br />{T['confirm.line2']}</>}</h1>
     </div>
     <div data-cc-element="confirmation.div.005" className="cc-confirmation-facts">
-    <div data-cc-element="confirmation.div.006" style={sx("flex:1;padding:13px 16px")}><div data-cc-element="confirmation.div.007" style={sx("font:700 9.5px var(--font-heading);color:var(--color-neutral-600)")}>{T['confirm.etaLabel']}</div><div data-cc-element="confirmation.div.008" style={sx("font:800 15px var(--font-heading);margin-top:3px")}>{v.areaMins} {T['common.minutes']}</div></div>
+    {v.orderEta !== null && <div data-cc-element="confirmation.div.006" style={sx("flex:1;padding:13px 16px")}><div data-cc-element="confirmation.div.007" style={sx("font:700 9.5px var(--font-heading);color:var(--color-neutral-600)")}>{T['confirm.etaLabel']}</div><div data-cc-element="confirmation.div.008" style={sx("font:800 15px var(--font-heading);margin-top:3px")}>{v.orderEta} {T['common.minutes']}</div></div>}
     <div data-cc-element="confirmation.div.009" style={sx("flex:1;padding:13px 16px")}><div data-cc-element="confirmation.div.010" style={sx("font:700 9.5px var(--font-heading);color:var(--color-neutral-600)")}>{T['confirm.cashLabel']}</div><div data-cc-element="confirmation.div.011" style={sx("font:800 15px var(--font-heading);margin-top:3px")}>{v.orderTotal} {T['common.currency']}</div></div>
     </div>
-    <ol className="cc-confirmation-steps">
-      {['confirm.received', 'confirm.preparing', 'confirm.onTheWay'].map((key, index) => (
-        <li key={key} data-complete={index < v.orderStage} aria-current={index === v.orderStage ? 'step' : undefined}>
-          <span aria-hidden="true">{index < v.orderStage ? '✓' : index + 1}</span><strong>{T[key]}</strong>
+    <p className={v.orderDelayed ? 'cc-order-tracking-warning' : 'cc-visually-hidden'} role="status" data-testid="confirmed-order-status">{v.orderDelayed ? T['tracking.delayed'] : v.orderStatusLabel}</p>
+    {v.orderOverdue && <p className="cc-order-tracking-warning" role="status">{T['tracking.overdue']}</p>}
+    {v.trackingInterrupted && <p className="cc-order-tracking-warning" role="status">{T['tracking.connection']}</p>}
+    {v.orderStage >= 0 && <ol className="cc-confirmation-steps">
+      {orderProgress.map((status, index) => (
+        <li key={status} data-complete={index < v.orderStage || (status === 'delivered' && index === v.orderStage)} aria-current={index === v.orderStage ? 'step' : undefined}>
+          <span aria-hidden="true">{index < v.orderStage || (status === 'delivered' && index === v.orderStage) ? '✓' : index + 1}</span><strong>{v.orderDelayed && status === 'waiting' ? T['tracking.delayedTitle'] : T['tracking.' + status]}</strong>
         </li>
       ))}
-    </ol>
+    </ol>}
     <div data-cc-element="confirmation.div.012" style={sx("padding:15px 16px;border-bottom:1px solid var(--color-divider)")}>
     <h6 data-cc-element="confirmation.h6.013" style={sx("margin:0 0 8px;font-size:11px;color:var(--color-neutral-600)")}>{T['common.deliverTo']}</h6>
-    <div data-cc-element="confirmation.div.014" style={sx("font-size:13px;font-weight:600;line-height:1.7")}>{v.addrStreet}<br /><span data-cc-element="confirmation.span.015" style={sx("font-weight:400;color:var(--color-neutral-700);font-size:12px")}>{v.areaName} · <bdi dir="ltr">{formatIraqiPhone(v.addrPhone)}</bdi></span></div>
+    <div data-cc-element="confirmation.div.014" style={sx("font-size:13px;font-weight:600;line-height:1.7")}>{v.orderAddress?.street || '—'}<br /><span data-cc-element="confirmation.span.015" style={sx("font-weight:400;color:var(--color-neutral-700);font-size:12px")}>{v.orderAddress?.area}{v.orderAddress?.area && v.orderAddress?.phone && ' · '}{v.orderAddress?.phone && <bdi dir="ltr">{formatIraqiPhone(v.orderAddress.phone)}</bdi>}</span></div>
     </div>
     <div data-cc-element="confirmation.div.016" style={sx("padding:15px 16px 6px")}><h6 data-cc-element="confirmation.h6.017" style={sx("margin:0;font-size:11px;color:var(--color-neutral-600)")}>{T['confirm.itemsLabel']}</h6></div>
     {(v.orderLines || []).map((ol, $index) => (<React.Fragment key={$index}>
-    <div data-cc-element="confirmation.div.018" style={sx("padding:10px 16px;border-top:1px solid var(--color-divider);font-size:12.5px")}>{ol}</div>
+    <div data-cc-element="confirmation.div.018" style={sx("padding:10px 16px;border-top:1px solid var(--color-divider);font-size:12.5px")}>
+      <strong>{ol.title}</strong>
+      {ol.modifiers.length > 0 && <ul className="cc-confirmation-modifiers">
+        {ol.modifiers.map((option, index) => <li key={index}><bdi dir="ltr">{option.quantity} ×</bdi> <bdi>{option.name}</bdi></li>)}
+      </ul>}
+      {ol.note && <p className="cc-confirmation-item-note">{fill(T['line.note'], { text: ol.note })}</p>}
+    </div>
     </React.Fragment>))}
     <div data-cc-element="confirmation.div.019" style={sx("padding:18px 16px 22px;display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--cc-line)")}>
+    {v.orderNeedsSupport && <button type="button" onClick={() => v.goOrderComplaint(v.orderNo)} className="cc-link-pill">{T['tracking.support']}</button>}
     <button data-cc-element="confirmation.button.020" onClick={v.goOrders} style={sx("display:flex;align-items:center;justify-content:space-between;width:100%;border:0;cursor:pointer;font:800 12.5px var(--font-heading);background:var(--color-accent);color:#fff;padding:14px")}>{T['confirm.trackOrders']}<svg data-cc-element="confirmation.svg.021" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round"><path d="m15 18-6-6 6-6"></path></svg></button>
     <button data-cc-element="confirmation.button.022" onClick={v.goMenu} style={sx("text-align:start;border:2px solid var(--color-divider);background:none;cursor:pointer;font:800 12.5px var(--font-heading);padding:14px")}>{T['confirm.backToMenu']}</button>
     </div>
+    </> : <div className="cc-confirmation-hero">
+      <p role="status">{T[v.orderUnavailable ? 'tracking.orderUnavailable' : v.trackingInterrupted ? 'tracking.loadFailed' : 'tracking.loadingOrder']}</p>
+      {!v.orderUnavailable && v.trackingInterrupted && <button type="button" className="cc-link-pill" onClick={v.retryTracking}>{T['tracking.retry']}</button>}
+      <button type="button" className="cc-link-pill" onClick={v.goOrders}>{T['tracking.backToOrders']}</button>
+    </div>}
     </div>
     </>) : null}
     
@@ -455,14 +521,18 @@ export function AppScreens(v: ViewModel) {
     </React.Fragment>))}
     </div></div>
     </div>
-    <div data-cc-element="address.div.040" style={sx("padding:20px 16px 22px")}><button data-cc-element="address.button.041" disabled={!v.canSaveAddress} onClick={v.saveAddress} className="cc-handoff-primary">{v.addressSaveLabel}<svg data-cc-element="address.svg.042" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button></div>
+    <div data-cc-element="address.div.040" style={sx("padding:20px 16px 22px")}><button data-cc-element="address.button.041" disabled={!v.canSaveAddress} onClick={v.saveAddress} className="cc-handoff-primary">{v.addressSaveLabel}<svg data-cc-element="address.svg.042" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button>
+    {v.askToRemoveAddress && <button data-cc-element="address.button.043" type="button" disabled={v.busy}
+      className="cc-address-remove-button" onClick={v.askToRemoveAddress}>{T['address.remove']}</button>}
+    </div>
     </div>
     </>) : null}
     
     {v.isOrders ? (<>
     <div data-cc-element="orders.div.001" data-cc-section="orders.page" data-screen-label="Orders" style={sx("flex:1")}>
     <div data-cc-element="orders.div.002" className="cc-account-heading"><h1 data-cc-element="orders.h3.003">{T['nav.orders']}</h1><p data-cc-element="orders.p.004" className="cc-history-count">{v.historyCount}</p></div>
-    {(v.history || []).map((o, $index) => (<React.Fragment key={$index}>
+    {v.trackingInterrupted && <p className="cc-order-tracking-warning" role="status">{T['tracking.connection']}</p>}
+    {(v.history || []).map((o) => (<React.Fragment key={o.no}>
     <div data-cc-element="orders.div.005" style={sx("padding:14px 16px;border-bottom:1px solid var(--color-divider)")}>
     <div className="cc-history-thumbnail" aria-hidden="true" />
     <div className="cc-history-order">
@@ -470,7 +540,17 @@ export function AppScreens(v: ViewModel) {
     <span data-cc-element="orders.span.007" style={sx("flex:1;font:700 14px var(--font-heading)")}><bdi dir="ltr">{/^\d+$/.test(o.no) ? 'CC-' + o.no : o.no}</bdi></span>
     <span data-cc-element="orders.span.008" style={sx("font-size:11px;color:var(--color-neutral-600)")}>{o.when}</span>
     </div>
-    <div data-cc-element="orders.div.009" style={sx("font-size:11.5px;color:var(--color-neutral-700);line-height:1.7;margin-top:5px")}>{o.summary}</div>
+    {o.eta != null && <small>{T['confirm.etaLabel']} · {o.eta} {T['common.minutes']}</small>}
+    <div data-cc-element="orders.div.009" style={sx("font-size:11.5px;color:var(--color-neutral-700);line-height:1.7;margin-top:5px")}><strong role="status">{o.status}</strong>{o.summary && ' · ' + o.summary}</div>
+    {o.overdue && <small role="status">{T['tracking.overdue']}</small>}
+    {(o.detailsHref || o.needsSupport) && <div className="cc-order-history-actions">
+      {o.detailsHref && <a href={o.detailsHref} className="cc-link-pill" onClick={event => {
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        v.goOrder(o.no);
+      }}>{o.detailsLabel}</a>}
+      {o.needsSupport && <button type="button" onClick={() => v.goOrderComplaint(o.no)} className="cc-link-pill">{T['tracking.support']}</button>}
+    </div>}
     <div data-cc-element="orders.div.010" style={sx("display:flex;align-items:center;gap:10px;margin-top:11px")}>
     <span data-cc-element="orders.span.011" style={sx("flex:1;font:800 14px var(--font-heading)")}>{o.total} <span data-cc-element="orders.span.012" style={sx("font-size:9px")}>{T['common.currency']}</span></span>
     <button data-cc-element="orders.button.013" onClick={o.reorder} disabled={v.busy} className="cc-link-pill">{T['orders.reorder']}</button>
@@ -478,6 +558,11 @@ export function AppScreens(v: ViewModel) {
     </div>
     </div>
     </React.Fragment>))}
+    {v.historyHasMore && <div className="cc-order-history-pagination">
+      {v.historyPageError && <p role="status">{T['orders.loadMoreFailed']}</p>}
+      <button type="button" className="cc-link-pill" disabled={v.historyLoadingMore} aria-busy={v.historyLoadingMore}
+        onClick={v.loadOlderOrders}>{T[v.historyLoadingMore ? 'orders.loadingMore' : 'orders.loadMore']}</button>
+    </div>}
     <div data-cc-element="orders.div.014" style={sx("height:22px")}></div>
     </div>
     </>) : null}

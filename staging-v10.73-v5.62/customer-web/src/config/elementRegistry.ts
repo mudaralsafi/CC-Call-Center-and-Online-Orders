@@ -1864,6 +1864,33 @@ export const elementRegistry: Array<{key:string;page:string;tag:string;translati
     "kind": "layout"
   },
   {
+    "key": "cart.button.090",
+    "page": "Cart",
+    "tag": "button",
+    "translation": "cart.editItem",
+    "hint": "Opens the item editor from a cart line.",
+    "textEditable": true,
+    "kind": "button"
+  },
+  {
+    "key": "cart.button.091",
+    "page": "Cart",
+    "tag": "button",
+    "translation": "cart.removePromo",
+    "hint": "Clears the promo code and keeps the items in the cart.",
+    "textEditable": true,
+    "kind": "button"
+  },
+  {
+    "key": "cart.div.092",
+    "page": "Cart",
+    "tag": "div",
+    "translation": "",
+    "hint": "Shows delivery failure and recovery actions on the cart.",
+    "textEditable": false,
+    "kind": "layout"
+  },
+  {
     "key": "checkout.div.001",
     "page": "Checkout",
     "tag": "div",
@@ -2393,6 +2420,24 @@ export const elementRegistry: Array<{key:string;page:string;tag:string;translati
     "hint": "",
     "textEditable": false,
     "kind": "icon"
+  },
+  {
+    "key": "checkout.div.060",
+    "page": "Checkout",
+    "tag": "div",
+    "translation": "",
+    "hint": "Shows the previous and updated checkout amounts after a price change.",
+    "textEditable": false,
+    "kind": "layout"
+  },
+  {
+    "key": "checkout.div.061",
+    "page": "Checkout",
+    "tag": "div",
+    "translation": "",
+    "hint": "Shows delivery failure and recovery actions during checkout.",
+    "textEditable": false,
+    "kind": "layout"
   },
   {
     "key": "confirmation.div.001",
@@ -3320,6 +3365,15 @@ export const elementRegistry: Array<{key:string;page:string;tag:string;translati
     "hint": "",
     "textEditable": false,
     "kind": "icon"
+  },
+  {
+    "key": "address.button.043",
+    "page": "Address",
+    "tag": "button",
+    "translation": "address.remove",
+    "hint": "Opens confirmation for removing the saved address being edited.",
+    "textEditable": true,
+    "kind": "button"
   },
   {
     "key": "orders.div.001",

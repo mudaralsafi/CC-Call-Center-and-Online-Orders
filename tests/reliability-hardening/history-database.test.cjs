@@ -50,5 +50,63 @@ test('working checkpoint notices a late commit after an unchanged poll',async()=
  await writer;const after=await rpc('cc_order_working_set_v1',{p_branch:'Harithiya',p_known:before.checkpoint});assert(after.row.value.some(x=>x.id===id));assert.notEqual(after.checkpoint,before.checkpoint);
 });
 test('history and statistics RPCs cannot bypass Edge authorization through the public Data API',async()=>{
- assert.equal(await q("select to_jsonb(count(*)) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and proname in ('cc_order_working_set_v1','cc_order_history_page_v1','cc_customer_order_stats_v1') and (has_function_privilege('anon',p.oid,'execute') or has_function_privilege('authenticated',p.oid,'execute'));"),0);
+ assert.equal(await q("select to_jsonb(count(*)) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and proname in ('cc_order_working_set_v1','cc_order_history_page_v1','cc_customer_order_stats_v1','cc_customer_order_history_page_v1') and (has_function_privilege('anon',p.oid,'execute') or has_function_privilege('authenticated',p.oid,'execute'));"),0);
+});
+
+test('customer history pages 125 mixed orders with tied times and ignores an imported copy across pages', async () => {
+ const owner = randomUUID(), other = randomUUID(), key = 'customer-page-' + owner;
+ const number = 82100000;
+ const tied = '2026-11-27T12:30:45.123456Z';
+ const orderBy = 'order by page_at desc, page_source desc, page_id collate "C" desc';
+ const result = await q(`
+  begin;
+  insert into cc_customers_core(id,phone,normalized_phone,first_name,last_name)
+    values(${lit(owner)},'07000000000',${lit('page-owner-' + owner)},'Synthetic','History'),
+          (${lit(other)},'07000000000',${lit('page-other-' + other)},'Synthetic','Other');
+  insert into cc_orders(order_id,order_no,branch,status,snapshot,created_at,updated_at,customer_id,source_code)
+    select ${lit(key)} || '-' || lpad(n::text,3,'0'), (${number}+n)::text,'Harithiya','delivered','{}',
+      ${lit(tied)},${lit(tied)},${lit(owner)},'customer_web' from generate_series(1,65) n;
+  insert into cc_orders_core(id,order_no,status,customer_id,source_code,created_at)
+    select ${number}+n, ${number}+n, 'delivered', ${lit(owner)}, 'call_center', ${lit(tied)}
+      from generate_series(66,125) n;
+  -- The imported copy has a different timestamp and would otherwise appear on the first page.
+  insert into cc_orders_core(id,order_no,status,customer_id,source_code,created_at) values
+    (${number}+1,${number}+1,'delivered',${lit(owner)},'customer_web', '2026-11-27T12:35:00Z');
+  insert into cc_orders(order_id,order_no,branch,status,snapshot,created_at,customer_id,source_code) values
+    (${lit(key + '-other-shared')}, '${number+125}', 'Harithiya','delivered','{}','2026-11-27T12:40:00Z',${lit(other)},'customer_web'),
+    (${lit(key + '-other-private')}, '${number+129}', 'Harithiya','delivered','{}','2026-11-27T12:40:00Z',${lit(other)},'customer_web');
+  set local role service_role;
+  create temp table head as select * from public.cc_customer_order_history_page_v1(${lit(owner)}) ${orderBy} limit 50;
+  create temp table next_head as select * from head ${orderBy} offset 49;
+  reset role;
+  insert into cc_orders(order_id,order_no,branch,status,snapshot,created_at,customer_id,source_code) values
+    (${lit(key + '-fresh')}, '${number+126}', 'Harithiya','waiting','{}','2026-11-27T12:41:00Z',${lit(owner)},'customer_web');
+  set local role service_role;
+  create temp table middle as
+    select page.* from next_head, lateral public.cc_customer_order_history_page_v1(
+      ${lit(owner)},next_head.page_at,next_head.page_source,next_head.page_id
+    ) page order by page.page_at desc,page.page_source desc,page.page_id collate "C" desc limit 50;
+  create temp table next_middle as select * from middle ${orderBy} offset 49;
+  create temp table tail as
+    select page.* from next_middle, lateral public.cc_customer_order_history_page_v1(
+      ${lit(owner)},next_middle.page_at,next_middle.page_source,next_middle.page_id
+    ) page;
+  with combined as (select * from head union all select * from middle union all select * from tail)
+  select jsonb_build_object(
+    'count', count(*), 'numbers', count(distinct data->>'order_no'),
+    'first_size', (select count(*) from head), 'second_size', (select count(*) from middle),
+    'last_size', (select count(*) from tail), 'last_source', (select min(page_source) from tail),
+    'oldest', (select min((data->>'order_no')::bigint) from combined),
+    'newest', (select max((data->>'order_no')::bigint) from combined),
+    'first_after_insert', (select data->>'order_no' from public.cc_customer_order_history_page_v1(${lit(owner)}) ${orderBy} limit 1),
+    'owned_updates', (select jsonb_agg(data->>'order_no') from public.cc_customer_order_history_page_v1(
+      ${lit(owner)}, p_order_nos=>array['${number+125}', '${number+129}']))
+  ) from combined;
+  rollback;
+ `);
+ assert.deepEqual(result, {
+  count: 125, numbers: 125, first_size: 50, second_size: 50, last_size: 25, last_source: 0,
+  oldest: number + 1, newest: number + 125, first_after_insert: String(number + 126),
+  owned_updates: [String(number + 125)],
+ });
 });

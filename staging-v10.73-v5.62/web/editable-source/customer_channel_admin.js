@@ -6,6 +6,8 @@
   let pendingLoad=null;
   let lastLoadedAt=0;
   let pricingEditor=null;
+  let timeoutRequest=null;
+  let timeoutRevision=null;
   const deliveryTabs=new Set(['delivery','branches','providers']);
   const embeddedHosts={menu:'menuOnlineCatalog',modifiers:'modifierOnlineCatalog'};
   const channelHosts=['customerChannelAdminRoot','deliveryChannelHost',...Object.values(embeddedHosts)];
@@ -29,9 +31,53 @@
     const headers={'Authorization':'Bearer '+liveToken};if(!form)headers['Content-Type']='application/json';
     const response=await fetch(`${API}/${action}`,{method,headers,signal,body:body==null?undefined:(form?body:JSON.stringify(body))});
     let payload={};try{payload=await response.json()}catch{payload={error:'Invalid server response'}}
-    if(!response.ok)throw Object.assign(new Error(payload.error||`Request failed (${response.status})`),{details:payload});
+    if(!response.ok)throw Object.assign(new Error(payload.error||`Request failed (${response.status})`),{details:payload,status:response.status});
     return payload;
   }
+
+  const timeoutForm=document.getElementById('branchResponseTimeoutForm');
+  const timeoutFields=timeoutForm?.querySelector('fieldset');
+  const timeoutEnabled=document.getElementById('branchResponseTimeoutEnabled');
+  const timeoutMinutes=document.getElementById('branchResponseTimeoutMinutes');
+  const timeoutStatus=document.getElementById('branchResponseTimeoutStatus');
+  const timeoutReload=document.getElementById('reloadBranchResponseTimeout');
+
+  async function updateBranchResponseTimeout(settings=null){
+    if(!timeoutForm||currentRole()!=='Admin'||!liveToken||timeoutRequest)return;
+    const activeRequest={};
+    timeoutRequest=activeRequest;
+    const token=liveToken;
+    const saving=Boolean(settings);
+    timeoutFields.disabled=true;
+    timeoutReload.hidden=true;
+    timeoutStatus.textContent=saving?'Saving settings…':'Loading settings…';
+    try{
+      const result=await request('branch-response-timeout',saving?'POST':'GET',settings);
+      if(timeoutRequest!==activeRequest||token!==liveToken)return;
+      timeoutEnabled.checked=result.enabled;
+      timeoutMinutes.value=result.waitMinutes;
+      timeoutRevision=result.revision;
+      timeoutStatus.textContent=saving?'Settings saved.':'';
+    }catch(error){
+      if(timeoutRequest!==activeRequest||token!==liveToken)return;
+      const needsReload=!saving||error.status===409;
+      if(needsReload)timeoutRevision=null;
+      timeoutReload.hidden=!needsReload;
+      timeoutStatus.textContent=error.status===409?'Settings changed. Reload to see the latest values.'
+        :saving?'Could not save the timeout settings. Try again.':'Could not load the timeout settings.';
+    }finally{
+      if(timeoutRequest===activeRequest){
+        timeoutRequest=null;
+        timeoutFields.disabled=timeoutRevision===null;
+      }
+    }
+  }
+  timeoutForm?.addEventListener('submit',event=>{
+    event.preventDefault();
+    if(timeoutRevision===null||!timeoutForm.reportValidity())return;
+    updateBranchResponseTimeout({enabled:timeoutEnabled.checked,waitMinutes:timeoutMinutes.valueAsNumber,revision:timeoutRevision});
+  });
+  timeoutReload?.addEventListener('click',()=>updateBranchResponseTimeout());
 
   function renderHomeStatus(){
     const status=document.getElementById('adminOrderingStatus');
@@ -340,6 +386,7 @@
         primaryBranch:branchName(result.primaryBranchId,result.primaryBranch)} : result;
     },
     publishDeliveryBoundary(body){return request('delivery-boundary-publication','POST',body)},
+    loadBranchResponseTimeout(){return updateBranchResponseTimeout()},
     invalidateCatalog(){
       lastLoadedAt=0;
       if(rootVisible())load(true);
@@ -352,6 +399,11 @@
     clearSession(){
       pendingLoad=null;lastLoadedAt=0;
       pricingEditor=null;
+      timeoutRequest=null;timeoutRevision=null;
+      if(timeoutForm){
+        timeoutForm.reset();timeoutFields.disabled=true;
+        timeoutReload.hidden=true;timeoutStatus.textContent='';
+      }
       Object.assign(state,{data:null,loading:false,error:'',tab:'overview',menuSearch:'',modifierGroupId:''});
       for(const hostId of channelHosts)document.getElementById(hostId)?.replaceChildren();
       renderHomeStatus();

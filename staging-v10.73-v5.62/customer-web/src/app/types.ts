@@ -1,6 +1,7 @@
 import type { ChangeEvent } from 'react';
 import type { Dictionary } from '../i18n';
 import type { ConfirmedDeliveryPin, DeliveryPin } from '../api/cityCenterGateway';
+import type { ConfirmedOrderLine } from './orderDetails';
 
 export type Locale = 'ar' | 'en';
 export type Dir = 'rtl' | 'ltr';
@@ -88,6 +89,7 @@ export interface CartLineVM {
   notes: string[]; noteLine: string;
   trashOp: number; minusOp: number;
   inc: Handler; dec: Handler; remove: Handler;
+  edit?: Handler;
 }
 
 export interface UpsellTabVM { label: string; w: number; bc: string; bg: string; fg: string; pick: Handler }
@@ -99,7 +101,11 @@ export interface SavedAddressVM {
 /** Area rows on the address screen carry a fee/time meta line; the picker rows do not. */
 export interface AreaRowVM { n: string; w: number; bg: string; dotBc: string; dotBg: string; pick: Handler; meta?: string }
 export interface AddressLabelVM { n: string; w: number; bc: string; bg: string; fg: string; pick: Handler }
-export interface HistoryRowVM { no: string; when: string; total: string; summary: string; reorder: Handler }
+export interface HistoryRowVM {
+  no: string; when: string; total: string; summary: string;
+  status: string; needsSupport: boolean; overdue: boolean; eta: number | null; reorder: Handler;
+  detailsHref: string | null; detailsLabel: string;
+}
 export interface OtpBoxVM { ch: string; bc: string; bg: string }
 export interface KeypadKeyVM { label: string; bg: string; fg: string; press: Handler }
 
@@ -126,6 +132,7 @@ export interface ViewModel {
   brandName: string; brandLogo: string;
 
   areaName: string; areaMins: number; areaFee: string;
+  hasDeliveryAddress: boolean; deliveryNotice: string; canRetryDelivery: boolean; retryDelivery: Handler;
   addrStreet: string; addrLandmark: string; addrPhone: string; addrLabel: string;
   addressAreaName: string;
 
@@ -164,12 +171,14 @@ export interface ViewModel {
   itemCat: string; itemName: string; itemDesc: string; itemBase: string; itemImage: string;
   itemIcon: string;
   itemBack: Handler;
+  reviewItemOptions: boolean;
   itemSizes: { key: string; label: string; price: string; selected: boolean; pick: Handler }[];
   groups: GroupVM[];
   qty: number; notes: string;
   itemNotesTitle: string; itemNotesHint: string; itemNoteMax: number; notesCount: string;
   onNotes: TextAreaHandler;
   qtyUp: Handler; qtyDown: Handler;
+  qtyDownDisabled: boolean;
   trashOp: number; minusOp: number;
   itemTotal: string;
   addLabel: string; addBg: string; addFg: string; addDisabled: boolean; addToCart: Handler;
@@ -178,6 +187,7 @@ export interface ViewModel {
   cartCount: string; cartSubtotal: string;
   showCartBar: boolean; hasCart: boolean; cartQty: number;
   cartEmpty: boolean; cartFull: boolean;
+  reorderReview: { id: string; title: string; canReview: boolean; review: Handler; skip: Handler }[];
   emptyCartTitle: string; emptyCartBody: string;
   lines: CartLineVM[];
 
@@ -188,32 +198,50 @@ export interface ViewModel {
   orderNote: string; orderNoteMax: number; onOrderNote: TextAreaHandler;
 
   showPromo: boolean; promo: string; promoOn: boolean; discount: string;
-  promoTitle: string; promoPlaceholder: string; promoCode: string; promoPercent: number;
-  onPromo: InputHandler; applyPromo: Handler;
+  promoTitle: string; promoPlaceholder: string; promoCode: string; promoReadOnly: boolean;
+  promoApplyDisabled: boolean; promoMessage: string; promoMessageIsError: boolean; promoRemoveLabel: string;
+  onPromo: InputHandler; applyPromo: Handler; removePromo: Handler;
 
   total: string; feeLabel: string; feeFg: string;
   showFreeHint: boolean; freeHint: string;
   orderingPauseNotice: boolean; checkoutLabel: string; checkoutDisabled: boolean;
 
   /* checkout */
+  deliveryRecovery: { message: string; retry?: Handler; changeAddress: Handler; busy: boolean; retryDisabled: boolean } | null;
+  checkoutAddress: { street: string; details: string } | null;
+  checkoutEta: number | null;
+  checkoutLineTotals: string[];
+  checkoutPricing: {
+    subtotal: string; total: string; deliveryFee: string | null; rounding: string | null;
+    promo: { code: string; discount: string } | null;
+  } | null;
+  checkoutPriceReview: { total: string; subtotal: string } | null;
+  placeOrderLabel: string;
   isLater: boolean;
   asapW: number; asapBc: string; asapBg: string; asapFg: string; pickAsap: Handler;
   cashOnly: boolean; cardOpacity: number; cardTag: string;
   placeOrderDisabled: boolean; placeOrder: Handler;
 
   /* confirmation */
-  orderNo: string; orderTotal: string; orderLines: string[]; orderStage: number;
+  orderLoaded: boolean; orderUnavailable: boolean; retryTracking: Handler;
+  orderNo: string; orderTotal: string; orderEta: number | null; orderLines: ConfirmedOrderLine[]; orderStage: number;
+  orderDelayed: boolean; orderOverdue: boolean;
+  orderAddress: { street: string; area: string; phone: string } | null;
 
   /* address */
   addrBack: Handler; saveAddress: Handler; addressSaveLabel: string; canSaveAddress: boolean;
   addressMap: { open: boolean; pin: DeliveryPin | null; show: Handler; close: Handler; confirm: (pin: ConfirmedDeliveryPin) => void } | null;
   addressPinned: boolean;
+  askToRemoveAddress?: Handler;
+  addressRemoval: { name: string; busy: boolean; failed: boolean; cancel: Handler; confirm: Handler } | null;
   areas: AreaRowVM[];
   onStreet: InputHandler; onLandmark: InputHandler;
   labels: AddressLabelVM[];
 
   /* orders + account */
+  orderStatusLabel: string; orderNeedsSupport: boolean; trackingInterrupted: boolean;
   history: HistoryRowVM[]; historyCount: string;
+  historyHasMore: boolean; historyLoadingMore: boolean; historyPageError: boolean; loadOlderOrders: Handler;
   notificationsEnabled: boolean; notifBg: string; notifKnob: string; notifJustify: string; toggleNotif: Handler;
 
   /* auth */
@@ -221,7 +249,8 @@ export interface ViewModel {
   authError: string; accountActionLabel: string; isSignedIn: boolean; profileName: string;
   profileEdit: boolean; profileEditName: string; profileEmail: string;
   accountLanguage: boolean;
-  complaintOpen: boolean; goComplaint: Handler;
+  complaintOpen: boolean; complaintOrderNo: string | null; goComplaint: Handler;
+  goOrderComplaint: (orderNo: string) => void;
   openProfile: Handler; closeProfile: Handler; onProfileName: InputHandler; saveProfile: Handler; canSaveProfile: boolean;
   otpSendBg: string; otpSendFg: string; sendOtp: Handler;
   otpBoxes: OtpBoxVM[]; keys: KeypadKeyVM[];
@@ -237,5 +266,5 @@ export interface ViewModel {
   tabAccountW: number; tabAccountSw: number;
 
   goMenu: Handler; goCart: Handler; goCheckout: Handler;
-  goOrders: Handler; goAccount: Handler; goAddress: Handler; goSignin: Handler;
+  goOrders: Handler; goOrder: (orderNo: string) => void; goAccount: Handler; goAddress: Handler; goSignin: Handler;
 }

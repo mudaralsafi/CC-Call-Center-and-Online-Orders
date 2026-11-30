@@ -50,8 +50,13 @@ final class DisplayFormat {
 
     static String lastSync(long ms, boolean arabic) {
         if (ms <= 0L) return arabic ? "لم تتم مزامنة ناجحة بعد" : "No successful sync yet";
+        return (arabic ? "آخر مزامنة " : "Last sync ") + baghdadTime(ms);
+    }
+
+    static String baghdadTime(long ms) {
+        if (ms <= 0L) return "—";
         SimpleDateFormat formatter = new SimpleDateFormat("HH:mm", Locale.US);
         formatter.setTimeZone(BAGHDAD);
-        return (arabic ? "آخر مزامنة " : "Last sync ") + formatter.format(new Date(ms));
+        return formatter.format(new Date(ms));
     }
 }

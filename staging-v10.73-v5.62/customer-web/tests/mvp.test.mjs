@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+import ts from 'typescript';
 
 const root = resolve(import.meta.dirname, '..');
 const platform = resolve(root, '..');
@@ -54,6 +56,64 @@ test('checkout uses the normalized secure quote and create-order pipeline', () =
   assert.match(ordering, /CustomerSubmission\.begin/);
   assert.match(ordering, /'create-order', pending\.payload/);
   assert.doesNotMatch(ordering, /4472|fake order|mock order/i);
+});
+
+test('early delivery lookup is read-only, scoped to an owned address, and returns only availability and ETA', async () => {
+  const customerId = 'customer-fixture';
+  const addressId = '7d6a788b-4c42-4acf-a3ac-bf893762eb92';
+  const requests = [];
+  let ownAddress = true;
+  let routeResult = { ok: true, eta: 55, rerouted: true, branchId: 'internal-id', attempts: ['internal'] };
+  let handler;
+  const { outputText } = ts.transpileModule(customerApi, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  runInNewContext(outputText, {
+    exports: {}, require: () => ({ ComplaintError: class extends Error {} }),
+    Deno: {
+      env: { get: key => key === 'SUPABASE_URL' ? 'https://fixture.invalid' : 'fixture-only' },
+      serve: fn => { handler = fn; },
+    },
+    Headers, Response, URL, atob, console,
+    fetch: async (url, options) => {
+      const { pathname, searchParams } = new URL(url);
+      requests.push(pathname);
+      if (pathname.endsWith('/cc_customers_core')) {
+        assert.equal(searchParams.get('auth_user_id'), 'eq.signed-in-fixture');
+        assert.equal(options.method, undefined);
+        return Response.json([{ id: customerId }]);
+      }
+      if (pathname.endsWith('/cc_customer_addresses_core')) {
+        assert.equal(searchParams.get('id'), 'eq.' + addressId);
+        assert.equal(searchParams.get('customer_id'), 'eq.' + customerId);
+        assert.equal(searchParams.get('is_active'), 'eq.true');
+        assert.equal(options.method, undefined);
+        return Response.json(ownAddress ? [{ area: 'Saved area' }] : []);
+      }
+      assert.ok(pathname.endsWith('/rpc/cc_route_customer_channel_order_secure'));
+      assert.deepEqual(JSON.parse(options.body), { p_channel_code: 'customer_web', p_area: 'Saved area' });
+      return Response.json(routeResult);
+    },
+  });
+  const token = 'fixture.' + Buffer.from(JSON.stringify({ sub: 'signed-in-fixture' })).toString('base64url') + '.fixture';
+  const request = (id = addressId, authorization = 'Bearer ' + token) => handler(new Request('https://fixture.invalid/delivery-availability', {
+    method: 'POST', headers: { Authorization: authorization }, body: JSON.stringify({ addressId: id, area: 'Do not trust this' }),
+  }));
+
+  assert.equal((await request(addressId, '')).status, 401);
+  assert.equal((await request('an-invalid-id')).status, 400);
+  assert.deepEqual(requests, []);
+  ownAddress = false;
+  assert.equal((await request()).status, 404);
+  assert.equal(requests.length, 2);
+  ownAddress = true;
+  assert.deepEqual(await (await request()).json(), { availability: { available: true, eta: 55 } });
+  for (const error of ['CHANNEL_DISABLED', 'AREA_NOT_CONFIGURED', 'NO_BRANCH_AVAILABLE']) {
+    routeResult = { ok: false, error, attempts: ['internal'] };
+    assert.deepEqual(await (await request()).json(), { availability: { available: false } });
+  }
+  routeResult = { ok: false, error: 'UNEXPECTED' };
+  assert.equal((await request()).status, 503);
 });
 
 test('customer authentication is real email and password authentication', () => {

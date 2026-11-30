@@ -17,6 +17,7 @@
     try{
       const response=await fetch(ORDER_API+'/'+action,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(payload),signal:controller.signal});
       let body;try{body=await response.json();}catch{throw new Error('INVALID_SERVER_RESPONSE');}
+      if(body?.code==='BRANCH_UNAVAILABLE'&&context()===owner)void pollDeviceHealth();
       return {ok:response.ok,status:response.status,body};
     }finally{clearTimeout(timer);}
   }
@@ -39,6 +40,13 @@
     if(entry.status==='review')return tr('يحتاج مراجعة — لم يتم تأكيد الإرسال','Needs review — sending is not confirmed');
     return tr('جارٍ الإرسال — لم يؤكده الخادم بعد','Sending — not yet confirmed by server');
   }
+  function branchUnavailableMessage(entry){
+    return entry.payload?.order?.branchOverride
+      ? tr('الفرع المحدد يدوياً غير متاح مؤقتاً. الإرسال محفوظ. أعد المحاولة عند عودة اتصال هذا الفرع.',
+        'The manually selected branch is temporarily unavailable. Your submission is saved. Retry when this branch reconnects.')
+      : tr('فرع التوصيل غير متاح مؤقتاً. الإرسال محفوظ ويمكن إعادة المحاولة عند عودة الاتصال أو توفر فرع احتياطي.',
+        'The delivery branch is temporarily unavailable. Your submission is saved. Retry when the branch reconnects or a backup is available.');
+  }
   function savedDetails(entry){
     const order=entry.payload?.order||entry.payload?.snapshot||{},items=order.items||[];
     return `<details class="submission-details"><summary>${tr('عرض النسخة المحفوظة','View saved submission')}</summary><div>${esc(order.address?.area||'')} ${esc(order.address?.street||'')} ${esc(order.address?.details||'')}</div><ul>${items.map(item=>`<li>${Number(item.qty)||1} × ${esc(item.name||item.sku)}${(item.modifiers||[]).map(m=>` · ${Number(m.quantity||m.qty)||1} × ${esc(m.name||m.optionId)}`).join('')}${item.note?` — ${esc(item.note)}`:''}</li>`).join('')}</ul><p>${esc(order.generalNotes||'')}</p><p>${tr('الإجمالي عند الإرسال','Total at submission')}: ${esc(order.finalTotal)}</p><small dir="ltr">${esc(entry.id)}</small></details>`;
@@ -54,11 +62,12 @@
       action=`<button type="button" data-retry="${id}">${tr('تحقق / أعد إرسال النسخة نفسها','Check / retry the same submission')}</button>`;
     }
     if(reopen)review=tr('قبل الفرع الطلب أثناء الإرسال. افتح المسودة لمراجعة المواد والملاحظات وإرسالها للفرع.','The branch accepted this order while you were sending. Reopen the draft to review and send the items and notes.');
+    else if(entry.errorCode==='BRANCH_UNAVAILABLE')review=branchUnavailableMessage(entry);
     else if(entry.status==='review')review=entry.errorCode==='AUTOMATIC_RETRY_LIMIT'
       ?tr('توقفت المحاولات التلقائية. تحقق من الإرسال نفسه أو أعد محاولته؛ لا تنشئ نسخة ثانية.','Automatic retries stopped. Check/retry this same submission; do not create another copy.')
       :tr('رفض الخادم المحاولة أو يلزم تحديثه. النسخة محفوظة؛ راجع المشرف قبل إعادة إدخال الطلب.','The server rejected the attempt or needs updating. The submission is retained; ask a supervisor before re-entering it.');
     return `<article class="submission-entry ${entry.status}" data-submission-id="${id}">
-      <div><b>${esc(entry.summary.name)} · <bdi>${esc(entry.summary.phone)}</bdi></b><span>${esc(entry.summary.branch)}${entry.summary.orderId?' · #'+esc(entry.summary.orderId):''}${entry.result?.order?.orderNo?' · #'+esc(entry.result.order.orderNo):''}</span></div>
+      <div><b>${esc(entry.summary.name)} · <bdi>${esc(entry.summary.phone)}</bdi></b><span>${esc(entry.result?.order?.branch||entry.summary.branch)}${entry.summary.orderId?' · #'+esc(entry.summary.orderId):''}${entry.result?.order?.orderNo?' · #'+esc(entry.result.order.orderNo):''}</span></div>
       <strong>${statusLabel(entry)}</strong>
       <small>${tr('حُفظ محلياً','Saved locally')}: ${esc(new Date(entry.createdAt).toLocaleTimeString())}</small>
       ${review?`<p class="submission-error">${review}</p>`:''}${savedDetails(entry)}

@@ -25,6 +25,7 @@ async function verifyRejectedEditNotice(page) {
   const reason = 'QA reason & <em>literal</em>';
   const notice = '.pending-branch-event.rejected';
   const tile = page.locator('#todayLiveOrders [data-v9-order="' + order.id + '"]');
+  await page.locator('[data-call-nav="dashboard"]').click();
   await apply(order);
   await tile.locator('.mini-order-number').click();
   const details = page.locator('#orderDetailsModal');
@@ -83,6 +84,16 @@ async function main() {
     let homeRequests = 0;
     let onlineActive = true;
     let hasDraft = true;
+    let timeoutSettings = { enabled: true, waitMinutes: 2, revision: 1 };
+    let timeoutConflict = false;
+    const backupCommands = [];
+    const createdAt = new Date(Date.now()-180000).toISOString();
+    const waitingOnline = [
+      { id: 'qa-branch-timeout', orderNo: '99901', status: 'waiting', branch: 'Naseem', source: 'customer_web',
+        createdAt, branchResponseTimedOutAt: new Date().toISOString(), contentVersion: 1 },
+      { id: 'qa-branch-unavailable', orderNo: '99902', status: 'waiting', branch: 'Harithiya', source: 'customer_web',
+        createdAt, branchUnavailabilityReason: 'offline', contentVersion: 1 },
+    ];
     const testArea = { id: 'qa-area', area: 'Synthetic Area', branch: 'Naseem', fee: 2000, eta: 45,
       backupMode: 'manual', backups: [{ branch: 'Harithiya', rank: 1 }] };
     const onlineArea = { id: 'qa-online-area', area: testArea.area, source_route_id: 'qa-route-uuid', name_en: testArea.area,
@@ -207,6 +218,44 @@ async function main() {
         } else assert.equal(url.searchParams.get('areaKey'), testArea.id);
         return route.fulfill({ json: boundary });
       }
+      if (endpoint === 'branch-response-timeout') {
+        assert.equal(token, 'qa-admin');
+        if (req.method() === 'POST') {
+          const settings = req.postDataJSON();
+          assert.equal(settings.revision, timeoutSettings.revision);
+          if (timeoutConflict) {
+            timeoutSettings = { enabled: true, waitMinutes: 5, revision: 3 };
+            return route.fulfill({ status: 409, json: { error: 'Settings changed' } });
+          }
+          assert.deepEqual(settings, { enabled: false, waitMinutes: 4, revision: 1 });
+          timeoutSettings = { ...settings, revision: settings.revision + 1 };
+        }
+        return route.fulfill({ json: timeoutSettings });
+      }
+      if (endpoint === 'action') {
+        assert.equal(token, 'qa-agent');
+        const command = req.postDataJSON();
+        assert.equal(command.action, 'retry_backup');
+        assert.equal(command.observedStatus, 'waiting');
+        assert.equal(command.expectedContentVersion, 1);
+        assert(command.commandId);
+        const order = waitingOnline.find(entry => entry.id === command.orderId);
+        assert(order);
+        const updatedAt = new Date().toISOString();
+        if (order.id === 'qa-branch-timeout') {
+          const { branchResponseTimedOutAt, ...rest } = order;
+          return route.fulfill({ status: 409, json: { ok: false, code: 'ACTION_NOT_ALLOWED',
+            currentOrder: { ...rest, status: 'accepted', stateUpdatedAt: updatedAt }, updatedAt } });
+        }
+        backupCommands.push(command.commandId);
+        if (backupCommands.length === 1) {
+          return route.fulfill({ json: { ok: true, code: 'BACKUP_CART_UNAVAILABLE', order, updatedAt } });
+        }
+        if (backupCommands.length === 2) return route.abort('failed');
+        const { branchUnavailabilityReason, ...rest } = order;
+        return route.fulfill({ json: { ok: true, code: 'ORDER_REROUTED',
+          order: { ...rest, branch: 'Jadriya Mall', contentVersion: 2, eta: 52, stateUpdatedAt: updatedAt }, updatedAt } });
+      }
       if (endpoint === 'delivery-boundary-publication') {
         assert.equal(token, 'qa-admin');
         const payload = req.postDataJSON();
@@ -244,6 +293,7 @@ async function main() {
       if (endpoint === 'bootstrap') return route.fulfill({ json: { user: users[token],
         state: { cc74_menu: [{sku:'CC-1001',name:'Synthetic Burger',category:'Burgers',price:item.base_price}],
           cc74_item_mods: { __modifier_groups_version: 3, __modifier_groups: [sharedGroup], __modifier_assignments: sharedAssignments },
+          ...(token === 'qa-agent' ? { cc6_orders: waitingOnline } : {}),
           cc6_area_routes: [testArea], cc6_branch_load: { Naseem: { areaOverrides: { [testArea.id]: { closed: true } } } } },
         versions: {} } });
       return route.fulfill({ json: { state: {}, versions: {}, rows: [], orders: [], complaints: [], jobs: [] } });
@@ -264,6 +314,7 @@ async function main() {
       await page.locator('#logoutBtn').click();
       await page.locator('#confirmLogout').click();
       await page.locator('#accessHome').waitFor();
+      await page.waitForFunction(() => document.activeElement === document.getElementById('homeUsername'));
     }
 
     await login('admin');
@@ -487,6 +538,34 @@ async function main() {
     console.log('PASS Delivery Settings highlights named overlaps, blocks a conflicting publish, and publishes after a clean check');
     console.log('PASS map route preview shows primary, backup, no available branch, fee and ETA, and verifies a published pin');
 
+    const timeoutTab = page.locator('[data-delivery-view="response-timeout"]');
+    const timeoutPanel = page.locator('#branchResponseTimeoutPanel');
+    const timeoutEnabled = page.locator('#branchResponseTimeoutEnabled');
+    const timeoutMinutes = page.locator('#branchResponseTimeoutMinutes');
+    await timeoutTab.click();
+    await timeoutEnabled.waitFor();
+    await page.waitForFunction(() => document.getElementById('branchResponseTimeoutMinutes').value === '2');
+    assert(await timeoutEnabled.isChecked());
+    await timeoutEnabled.uncheck();
+    await timeoutMinutes.fill('4');
+    await timeoutPanel.getByRole('button', { name: 'Save Settings' }).click();
+    await timeoutPanel.getByRole('status').filter({ hasText: 'Settings saved.' }).waitFor();
+    await page.locator('[data-delivery-view="shared"]').click();
+    await timeoutTab.click();
+    await page.waitForFunction(() => !document.getElementById('branchResponseTimeoutEnabled').matches(':disabled'));
+    assert.equal(await timeoutMinutes.inputValue(), '4');
+    assert.equal(await timeoutEnabled.isChecked(), false);
+    timeoutConflict = true;
+    await timeoutMinutes.fill('6');
+    await timeoutPanel.getByRole('button', { name: 'Save Settings' }).click();
+    await timeoutPanel.getByRole('button', { name: 'Reload Settings' }).click();
+    await page.waitForFunction(() => document.getElementById('branchResponseTimeoutMinutes').value === '5');
+    assert(await timeoutEnabled.isChecked());
+    await page.evaluate(() => CCI18N.setLanguage('ar'));
+    await timeoutPanel.getByRole('heading', { name: 'مهلة استجابة الفرع' }).waitFor();
+    await page.evaluate(() => CCI18N.setLanguage('en'));
+    console.log('PASS Admin changes the duration, disables automatic reassignment, reloads stale settings, and sees Arabic labels');
+
     await page.locator('#adminNavigation [data-atab="home"]').click();
     await page.locator('#adminHome').waitFor();
 
@@ -521,13 +600,51 @@ async function main() {
     await login('agent');
     await page.locator('#callApp').waitFor();
     await page.locator('[data-call-nav="new-order"]').waitFor();
+    await page.locator('#todayLiveOrders [data-branch-response-alert]').filter({ hasText: 'Branch did not respond.' }).waitFor();
+    await page.locator('#todayLiveOrders [data-branch-response-alert]').filter({ hasText: 'The branch device is offline.' }).waitFor();
+    const dashboardRetry = page.locator('#todayLiveOrders [data-retry-backup-order="qa-branch-unavailable"]');
+    const notice = page.locator('#appNoticeMessage');
+    const closeNotice = () => page.locator('#appNoticeOk').click();
+    await dashboardRetry.click();
+    await notice.filter({ hasText: 'could not fulfill all items and options' }).waitFor();
+    await closeNotice();
+    await page.locator('#dashboardViewAllOrders').click();
+    await page.locator('#liveOrders [data-branch-response-alert]').filter({ hasText: 'The branch device is offline.' }).waitFor();
+    const listRetry = page.locator('#liveOrders [data-retry-backup-order="qa-branch-unavailable"]');
+    await listRetry.click();
+    await notice.filter({ hasText: 'Could not check backup branches' }).waitFor();
+    await closeNotice();
+    await listRetry.click();
+    await notice.filter({ hasText: 'Order sent to backup branch Jadriya Mall.' }).waitFor();
+    await closeNotice();
+    await listRetry.waitFor({ state: 'detached' });
+    assert.notEqual(backupCommands[0], backupCommands[1]);
+    assert.equal(backupCommands[1], backupCommands[2]);
+    const staleRetry = page.locator('#liveOrders [data-retry-backup-order="qa-branch-timeout"]');
+    await staleRetry.click();
+    await notice.filter({ hasText: 'Order status updated: ACCEPTED.' }).waitFor();
+    await closeNotice();
+    await staleRetry.waitFor({ state: 'detached' });
+    console.log('PASS agents can retry a backup with stock feedback, safely resend a lost request, and see acceptance win');
     assert.equal(await page.locator('#adminApp').isVisible(), false);
     assert.equal(homeRequests, before);
     await verifyRejectedEditNotice(page);
     await logout();
     before = homeRequests;
     await login('supervisor');
-    await page.locator('#adminBranch').waitFor();
+    try {
+      await page.locator('#adminBranch').waitFor();
+    } catch (error) {
+      const loginState = await page.evaluate(() => ({
+        role: currentRole(),
+        view: state.page,
+        adminTab: state.adminTab,
+        access: !document.getElementById('accessHome').classList.contains('hidden'),
+        notice: !document.getElementById('appNoticeModal').classList.contains('hidden')
+          ? document.getElementById('appNoticeMessage')?.textContent : '',
+      }));
+      throw new Error(`Supervisor login did not open branch management: ${JSON.stringify(loginState)}. Page errors: ${errors.join('; ')}`, { cause: error });
+    }
     assert.equal(await page.locator('#adminHome').isVisible(), false);
     assert.equal(homeRequests, before);
     assert.deepEqual(errors, []);

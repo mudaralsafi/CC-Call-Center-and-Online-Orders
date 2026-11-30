@@ -339,6 +339,29 @@ Deno.serve(async (req) => {
     const action = slugIndex >= 0 ? (parts[slugIndex + 1] || "bootstrap") : (parts.at(-1) || "bootstrap");
     if (action === "bootstrap" && req.method === "GET") return json(req, await adminBootstrap());
 
+    if (action === "branch-response-timeout" && ["GET", "POST"].includes(req.method)) {
+      let args = {};
+      if (req.method === "POST") {
+        const body = await req.json().catch(() => null);
+        if (typeof body?.enabled !== "boolean" || !Number.isInteger(body.waitMinutes)
+            || body.waitMinutes < 1 || body.waitMinutes > 60
+            || !Number.isInteger(body.revision) || body.revision < 1 || body.revision > 2147483647) {
+          return json(req, { error: "Enter a wait time from 1 to 60 minutes." }, 400);
+        }
+        args = { p_enabled: body.enabled, p_wait_minutes: body.waitMinutes,
+          p_expected_revision: body.revision, p_actor: session.user.id };
+      }
+      const response = await rest("rpc/cc_branch_response_timeout_settings_v1", {
+        method: "POST", body: JSON.stringify(args),
+      });
+      const settings = await response.json();
+      if (response.ok) return json(req, settings);
+      if (settings?.code === "40001") return json(req, { error: "The settings changed. Reload and try again." }, 409);
+      if (settings?.code === "42501") return json(req, { error: "Admin permission required" }, 403);
+      console.error("Branch response timeout settings request failed", response.status, settings?.code);
+      return json(req, { error: "Branch response timeout settings are unavailable." }, 503);
+    }
+
     if (action === "delivery-boundary" && req.method === "GET") {
       const areaKey = text(url.searchParams.get("areaKey"), 150);
       if (!/^[A-Za-z0-9_-]+$/.test(areaKey)) return json(req, { error: "Area is required" }, 400);

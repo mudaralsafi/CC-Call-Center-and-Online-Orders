@@ -1,11 +1,14 @@
 import React from 'react';
-import { draftKey, emptyDraft, readDraft, saveDraft, type CartLine, type PendingOrder } from './orderDraft';
+import { draftKey, emptyDraft, readDraft, saveDraft, type CartLine, type PendingOrder, type ReorderReviewLine } from './orderDraft';
 import { AppScreens } from '../screens/AppScreens';
 import { customizeTree } from '../config/appearance';
 import { money, fill, formatIraqiPhone } from '../lib/format';
-import { pathFor, parsePath } from './router';
+import { pathFor, parsePath, returnOrderNumber, validOrderNumber } from './router';
 import { categoryIllustration } from './categoryIllustration';
 import { groupCatalogProducts, type CatalogProduct } from './catalogProducts';
+import { snapshotOrderLines, type ConfirmedOrderLine } from './orderDetails';
+import { mergeOrderHistory, ORDER_HISTORY_PAGE_SIZE } from './orderHistory';
+import { activeOrder, deliveryEstimate, orderProgress, orderStatus } from './orderStatus';
 import type { Screen } from './types.routes';
 import type {
   AddressLabelVM, AreaRowVM, CartLineVM, CategoryStripVM, Dir, GroupVM,
@@ -25,8 +28,10 @@ import {
   signOutCustomer,
   type ConfirmedDeliveryPin,
   type CustomerAddress,
+  type CustomerHistoryCursor,
   type CustomerOrder,
   type CustomerProfile,
+  type OrderDeliveryAddress,
   type TrustedQuote,
 } from '../api/cityCenterGateway';
 
@@ -55,6 +60,12 @@ const asCounts = (v: ModifierValue | undefined): ModifierCounts =>
 const MAX_CART_LINE_QUANTITY = 100;
 const ORDERING_STATUS_INTERVAL_MS = 15_000;
 const DISABLED_CHANNEL_ERROR = /^(Customer|Delivery|Pickup) channel is disabled$/i;
+const addressChoiceKey = (scope: string) => 'cc.customer.address.v2:' + scope;
+
+function rememberAddressChoice(scope: string, addressId: string | null) {
+  try { localStorage.setItem(addressChoiceKey(scope), addressId ?? ''); }
+  catch { /* The active checkout still uses the in-memory selection. */ }
+}
 
 function mergeCartLine(cart: CartLine[], line: CartLine): CartLine[] {
   const optionKey = JSON.stringify([...line.optionIds].sort());
@@ -74,19 +85,88 @@ interface Props {
 }
 
 type Text = L10n | string;
-interface HistoryOrder { no: string; when: Text; total: number; lines: Text[]; status?: string; branch?: string }
+interface OrderTracking {
+  no: string; status?: string; eta?: number | null; expectedAt?: string | null;
+  deliveryDelayed?: boolean; stateUpdatedAt?: string | null;
+}
+type HistoryLine = Text | ConfirmedOrderLine;
+interface HistoryOrder extends OrderTracking {
+  when: Text; total: number; lines: HistoryLine[]; address?: OrderDeliveryAddress; historyPosition?: CustomerHistoryCursor;
+}
+type HistoryPage = { orders: HistoryOrder[]; nextCursor: CustomerHistoryCursor | null; updates: HistoryOrder[] };
+type CheckoutAmounts = { subtotal: number; finalTotal: number };
+type DeliveryRejection = 'unavailable' | 'addressMissing';
 
-const legacyHistoryStatuses = new Map([
-  ['pending', 'waiting'], ['received', 'waiting'], ['بانتظار_القبول', 'waiting'],
-  ['preparing', 'accepted'], ['confirmed', 'accepted'], ['قيد_التحضير', 'accepted'], ['تم_القبول', 'accepted'],
-  ['on_the_way', 'dispatched'], ['out_for_delivery', 'dispatched'], ['خرج_للتوصيل', 'dispatched'],
-  ['تم_التوصيل', 'delivered'], ['canceled', 'cancelled'], ['ملغي', 'cancelled'], ['ملغى', 'cancelled'],
-  ['delivery_failed', 'failed'], ['تعذر_التوصيل', 'failed'],
-]);
+function deliveryRejection(cause: unknown): DeliveryRejection | null {
+  if (!(cause instanceof CustomerRequestError)) return null;
+  const message = cause.message.trim();
+  if (/^address not found$/i.test(message)) return 'addressMissing';
+  if (/^(no customer-web branch (?:is )?available|no branch is available for this order|delivery channel is disabled|no customer delivery rule for this area)$/i.test(message)) {
+    return 'unavailable';
+  }
+  return null;
+}
+type PromoIssue =
+  | { key: 'cart.promoMinimum'; amount: number }
+  | { key: 'cart.promoFirstOrder'; previous?: CheckoutAmounts }
+  | { key: 'cart.promoInvalid' | 'cart.promoExpired' | 'cart.promoInactive' | 'cart.promoOrderType'
+      | 'cart.promoCheckFailed' | 'cart.promoNeedsAddress'; amount?: never };
 
-function historyStatusLabel(status: string | undefined, t: Dictionary) {
-  const key = status?.trim().toLowerCase().replace(/[\s-]+/g, '_') ?? '';
-  return t[`orders.status.${legacyHistoryStatuses.get(key) ?? key}`] || t['orders.status.unknown'];
+function promoRejection(cause: unknown): PromoIssue | null {
+  if (!(cause instanceof CustomerRequestError)) return null;
+  const message = cause.message.trim().toLowerCase();
+  switch (message) {
+    case 'promo code is not valid': return { key: 'cart.promoInvalid' };
+    case 'promo code has expired': return { key: 'cart.promoExpired' };
+    case 'promo code is not active yet': return { key: 'cart.promoInactive' };
+    case 'promo code does not apply to this order type': return { key: 'cart.promoOrderType' };
+    case 'this promo is for the first order only': return { key: 'cart.promoFirstOrder' };
+    default: {
+      const minimum = /^minimum order for this promo is ([\d,.]+) iqd$/.exec(message);
+      const amount = minimum ? Number(minimum[1].replace(/,/g, '')) : NaN;
+      return Number.isFinite(amount) ? { key: 'cart.promoMinimum', amount } : null;
+    }
+  }
+}
+
+function checkoutAmounts(subtotal: unknown, finalTotal: unknown): CheckoutAmounts | null {
+  return typeof subtotal === 'number' && Number.isFinite(subtotal) && subtotal >= 0 &&
+    typeof finalTotal === 'number' && Number.isFinite(finalTotal) && finalTotal >= 0
+    ? { subtotal, finalTotal } : null;
+}
+
+function quotedLineTotals(quote: TrustedQuote, items: { sku: string; qty: number }[]): string[] {
+  // The server quotes one row per requested line in cart order, even for the same SKU.
+  if (!Array.isArray(quote.items) || quote.items.length !== items.length) return [];
+  let subtotal = 0;
+  const totals: string[] = [];
+  for (const [index, { sku, qty }] of items.entries()) {
+    const row = quote.items[index];
+    if (row?.sku !== sku || row.qty !== qty ||
+        typeof row.unitPrice !== 'number' || !Number.isFinite(row.unitPrice) || row.unitPrice < 0) return [];
+    const total = row.unitPrice * qty;
+    subtotal += total;
+    totals.push(money(total));
+  }
+  return Math.abs(subtotal - quote.subtotal) < 0.01 ? totals : [];
+}
+
+const emptyHistory = {
+  history: [] as HistoryOrder[], historyNextCursor: null, historyPaged: false,
+  historyLoadingMore: false, historyPageError: false,
+};
+
+function isOrderLine(line: HistoryLine): line is ConfirmedOrderLine {
+  return Boolean(line && typeof line === 'object' && 'title' in line);
+}
+
+function trackingDetails(order: CustomerOrder, previousEta?: number | null): OrderTracking {
+  const deliveryDelayed = orderStatus(order.status) === 'waiting' && order.deliveryDelayed === true;
+  let eta = previousEta;
+  if (deliveryDelayed || order.eta === null) eta = null;
+  else if (typeof order.eta === 'number' && Number.isFinite(order.eta) && order.eta >= 0) eta = order.eta;
+  return { no: String(order.orderNo), status: order.status, eta, expectedAt: deliveryDelayed ? null : order.expectedAt,
+    deliveryDelayed, stateUpdatedAt: order.stateUpdatedAt };
 }
 
 interface State {
@@ -96,10 +176,12 @@ interface State {
   sel: ModifierSelection;
   qty: number;
   notes: string;
+  reviewItemOptions: boolean;
   cart: CartLine[];
+  reorderReview: ReorderReviewLine[];
   areaIdx: number;
   promo: string;
-  promoOn: boolean;
+  promoIssue: PromoIssue | null;
   email: string;
   password: string;
   authError: string;
@@ -112,15 +194,21 @@ interface State {
   profileEditName: string | null;
   addresses: CustomerAddress[];
   selectedAddressId: string | null;
+  addressAvailability: AddressAvailability | null;
   addressPickerOpen: boolean;
   editingAddressId: string | null;
+  addressRemoval: 'confirm' | 'removing' | 'error' | null;
   addressAreaIdx: number | null;
   addressMapOpen: boolean;
   addressPin: ConfirmedDeliveryPin | null;
   quote: TrustedQuote | null;
+  deliveryRecovery: { issue: DeliveryRejection; target: Screen } | null;
+  priceReview: CheckoutAmounts | null;
   desiredAfterAuth: Screen | null;
   pendingOrder: PendingOrder | null;
   lastOrder: HistoryOrder | null;
+  viewedOrderNo: string | null;
+  orderUnavailable: boolean;
   timeMode: 'asap' | 'later';
   notif: boolean;
   upsellTab: number;
@@ -129,16 +217,37 @@ interface State {
   areaQuery: string;
   addr: { street: Text; landmark: Text; label: Text };
   history: HistoryOrder[];
+  historyNextCursor: CustomerHistoryCursor | null;
+  historyPaged: boolean;
+  historyLoadingMore: boolean;
+  historyPageError: boolean;
+  trackingInterrupted: boolean;
 }
 
 type Group = ModifierGroupConfig;
+type DeliveryAvailability = { available: true; eta: number } | { available: false };
+type AddressAvailability = { address: CustomerAddress } & (
+  { status: 'checking' | 'unavailable' | 'error' } | { status: 'available'; eta: number }
+);
+
+type ItemEdit = { kind: 'cart' | 'reorder'; id: string };
+type ItemEditorValues = Pick<State, 'qty' | 'sel' | 'notes' | 'reviewItemOptions'>;
 
 export class OrderingApp extends React.Component<Props, State> {
   private submitting = false;
   private orderingStatusTimer?: number;
   private orderingStatusRequest?: AbortController;
+  private resumePromo = false;
+  private availabilityRequest = 0;
   private itemReturn: Screen = 'catalog';
   private itemReturnScroll = 0;
+  private itemEdit: ItemEdit | null = null;
+  private reorderRequest: { scope: string } | null = null;
+  private trackingTimer?: number;
+  private trackingClock?: number;
+  private trackingRequest: { scope: string; screen: Screen; target: string } | null = null;
+  private historyPageRequest: { scope: string; cursor: CustomerHistoryCursor } | null = null;
+  private historyRefreshOffset = 0;
   private addressReturn: Screen = 'menu';
   private scope = readCustomerSession()?.user?.id || 'guest';
   private restored = readDraft(this.scope);
@@ -150,10 +259,12 @@ export class OrderingApp extends React.Component<Props, State> {
     sel: {},
     qty: 1,
     notes: '',
+    reviewItemOptions: false,
     cart: this.restored.cart,
+    reorderReview: this.restored.reorderReview,
     areaIdx: 0,
     promo: this.restored.promo,
-    promoOn: false,
+    promoIssue: null,
     email: '',
     password: '',
     authError: '',
@@ -165,16 +276,22 @@ export class OrderingApp extends React.Component<Props, State> {
     profile: null,
     profileEditName: null,
     addresses: [],
-    selectedAddressId: localStorage.getItem('cc.customer.address.v1'),
+    selectedAddressId: null,
+    addressAvailability: null,
     addressPickerOpen: false,
     editingAddressId: null,
+    addressRemoval: null,
     addressAreaIdx: null,
     addressMapOpen: false,
     addressPin: null,
     quote: null,
+    deliveryRecovery: null,
+    priceReview: null,
     desiredAfterAuth: null,
     pendingOrder: null,
     lastOrder: null,
+    viewedOrderNo: null,
+    orderUnavailable: false,
     timeMode: 'asap',
     notif: true,
     upsellTab: 0,
@@ -182,7 +299,8 @@ export class OrderingApp extends React.Component<Props, State> {
     kitchenNoteOpen: false,
     areaQuery: '',
     addr: { street: '', landmark: '', label: { ar: 'البيت', en: 'Home' } },
-    history: [],
+    ...emptyHistory,
+    trackingInterrupted: false,
   };
 
   /* ------------------------------------------------------------------ config views */
@@ -349,10 +467,14 @@ export class OrderingApp extends React.Component<Props, State> {
     document.addEventListener('visibilitychange', this.refreshOrderingStatus);
     this.orderingStatusTimer = window.setInterval(this.refreshOrderingStatus, ORDERING_STATUS_INTERVAL_MS);
     void this.refreshOrderingStatus();
+    window.addEventListener('online', this.refreshTracking);
+    window.addEventListener('offline', this.refreshTracking);
+    document.addEventListener('visibilitychange', this.onTrackingVisibility);
     void this.restorePending();
     if (readCustomerSession()) void this.loadAccount();
   }
   componentWillUnmount() {
+    this.availabilityRequest += 1;
     window.removeEventListener('popstate', this.onPop);
     window.removeEventListener('storage', this.onStorage);
     window.removeEventListener('focus', this.refreshOrderingStatus);
@@ -360,16 +482,50 @@ export class OrderingApp extends React.Component<Props, State> {
     document.removeEventListener('visibilitychange', this.refreshOrderingStatus);
     window.clearInterval(this.orderingStatusTimer);
     this.orderingStatusRequest?.abort();
+    window.removeEventListener('online', this.refreshTracking);
+    window.removeEventListener('offline', this.refreshTracking);
+    document.removeEventListener('visibilitychange', this.onTrackingVisibility);
+    window.clearTimeout(this.trackingTimer);
+    window.clearTimeout(this.trackingClock);
+    this.trackingRequest = null;
+    this.historyPageRequest = null;
+    this.reorderRequest = null;
   }
   componentDidUpdate(_props: Props, previous: State) {
-    if (previous.cart !== this.state.cart || previous.orderNote !== this.state.orderNote || previous.promo !== this.state.promo) {
+    if (this.currentAddress(previous) !== this.currentAddress()) void this.checkDeliveryAvailability();
+    if (previous.cart !== this.state.cart || previous.orderNote !== this.state.orderNote ||
+        previous.promo !== this.state.promo || previous.reorderReview !== this.state.reorderReview) {
       try { saveDraft(this.scope, this.state); }
       catch { this.setState({ error: this.props.locale === 'ar' ? 'تعذر حفظ السلة على هذا الجهاز. لا تغلق الصفحة.' : 'Your cart could not be saved on this device. Keep this page open.' }); }
     }
+    if (previous.screen !== this.state.screen || previous.viewedOrderNo !== this.state.viewedOrderNo ||
+        previous.signedIn !== this.state.signedIn ||
+        previous.accountLoading !== this.state.accountLoading) {
+      if (this.state.trackingInterrupted) this.setState({ trackingInterrupted: false });
+      if (!this.submitting && this.state.screen === 'confirm' && this.state.lastOrder &&
+          this.state.lastOrder.no !== this.confirmationReference()?.no) this.setState({ lastOrder: null });
+      void this.refreshTracking();
+    }
+    this.scheduleTrackingClock();
   }
   private onStorage = (event: StorageEvent) => {
+    if ((this.state.screen === 'checkout' || this.state.screen === 'confirm' || this.state.screen === 'orders' ||
+        this.state.addressRemoval || this.itemEdit || this.state.reorderReview.length > 0) &&
+        (readCustomerSession()?.user?.id ?? 'guest') !== this.scope) {
+      window.location.reload();
+      return;
+    }
+    if (event.key === addressChoiceKey(this.scope) && event.newValue === '' && !this.submitting) {
+      const wasCheckingOut = this.state.screen === 'checkout';
+      if (wasCheckingOut) this.go('cart');
+      this.setState(state => ({
+        selectedAddressId: null, quote: null, deliveryRecovery: null, priceReview: null, promoIssue: null,
+        addressPickerOpen: wasCheckingOut || state.addressPickerOpen,
+      }));
+      if (readCustomerSession()?.user?.id === this.scope) void this.loadAccount();
+    }
     if (event.key === draftKey(this.scope) && !this.submitting) {
-      this.setState({ ...readDraft(this.scope), quote: null });
+      this.setState({ ...readDraft(this.scope), quote: null, priceReview: null, promoIssue: null });
       void this.restorePending();
     }
   };
@@ -401,7 +557,11 @@ export class OrderingApp extends React.Component<Props, State> {
       const scope = this.scope;
       const pending = await window.CustomerSubmission.peek(scope);
       if (scope !== this.scope) return;
-      this.setState(s => ({ pendingOrder: pending || null, cart: pending?.draft?.cart || s.cart, orderNote: pending?.draft?.orderNote ?? s.orderNote, promo: pending?.draft?.promo ?? s.promo }));
+      this.setState(s => ({
+        pendingOrder: pending || null, cart: pending?.draft?.cart || s.cart,
+        orderNote: pending?.draft?.orderNote ?? s.orderNote, promo: pending?.draft?.promo ?? s.promo,
+        reorderReview: pending?.draft?.reorderReview ?? s.reorderReview,
+      }));
     } catch (cause) { this.fail(cause); }
   };
   private canEditCart() {
@@ -411,25 +571,101 @@ export class OrderingApp extends React.Component<Props, State> {
   }
 
   private onPop = () => {
-    const { screen, itemKey } = parsePath(window.location.pathname);
-    if (['checkout', 'confirm', 'complaint'].includes(screen) && !readCustomerSession()?.user?.id) {
-      window.history.replaceState({ screen: 'signin' }, '', pathFor('signin'));
-      this.setState({ screen: 'signin', desiredAfterAuth: screen === 'confirm' ? 'orders' : screen, addressPickerOpen: false });
+    const { screen, itemKey, orderNo } = parsePath(window.location.pathname);
+    if (this.state.addressRemoval) this.setState({ addressRemoval: null });
+    this.itemEdit = null;
+    const userId = readCustomerSession()?.user?.id;
+    const returnTo = screen === 'password' && !this.state.email && returnOrderNumber(window.location.search);
+    if (returnTo) {
+      this.showSignInFor('orders', returnTo);
       return;
     }
-    this.setState({ screen, itemKey: itemKey ?? this.state.itemKey, addressPickerOpen: false });
+    if (['checkout', 'confirm', 'complaint'].includes(screen) && !userId) {
+      this.showSignInFor(screen === 'confirm' ? 'orders' : screen, orderNo);
+      return;
+    }
+    const routeState = window.history.state;
+    const edit: ItemEdit | undefined = routeState?.itemEdit;
+    if (screen === 'item' && edit) {
+      const item = this.itemByKey(itemKey ?? null);
+      const values = item && routeState.scope === this.scope && (userId || 'guest') === this.scope
+        ? this.itemEditValues(edit, item) : null;
+      if (!item || !values) {
+        window.history.replaceState({ screen: 'cart' }, '', pathFor('cart'));
+        this.setState({ screen: 'cart', addressPickerOpen: false });
+        return;
+      }
+      this.itemEdit = edit;
+      this.itemReturn = 'cart';
+      this.setState({ screen: 'item', itemKey: item.key, addressPickerOpen: false, ...values });
+      return;
+    }
+    if (screen === 'confirm' && userId === this.scope && routeState?.scope === userId) {
+      const tracking = this.confirmationReference(orderNo ?? null);
+      if (tracking) this.rememberConfirmationTracking(tracking);
+    }
+    this.setState(state => ({
+      screen, itemKey: itemKey ?? state.itemKey, addressPickerOpen: false,
+      priceReview: screen === 'checkout' ? state.priceReview : null,
+      viewedOrderNo: orderNo ?? null, orderUnavailable: false, trackingInterrupted: false,
+      lastOrder: screen === 'confirm'
+        ? (routeState?.scope === userId && (!orderNo || routeState?.order?.no === orderNo) ? routeState?.order ?? null : null)
+        : state.lastOrder,
+    }));
   };
 
-  private push(screen: Screen, itemKey?: string | null) {
-    const path = pathFor(screen, itemKey ?? undefined);
-    if (window.location.pathname !== path) window.history.pushState({ screen }, '', path);
+  private showSignInFor(screen: Screen, orderNo?: string) {
+    window.history.replaceState({ screen: 'signin' }, '', pathFor('signin', orderNo));
+    this.setState({ screen: 'signin', desiredAfterAuth: screen, addressPickerOpen: false,
+      viewedOrderNo: null, orderUnavailable: false, trackingInterrupted: false, lastOrder: null });
+  }
+
+  private push(screen: Screen, key?: string | null) {
+    const path = pathFor(screen, key ?? undefined);
+    const current = window.location.pathname + ((screen === 'signin' || screen === 'password') ? window.location.search ?? '' : '');
+    if (current !== path) window.history.pushState({ screen }, '', path);
   }
 
   private go(screen: Screen) {
-    this.setState({ screen });
+    this.setState(state => ({ screen, viewedOrderNo: null, orderUnavailable: false,
+      priceReview: screen === 'checkout' ? state.priceReview : null }));
     this.push(screen);
     window.scrollTo(0, 0);
-    if (screen === 'orders' && this.state.signedIn) void this.loadOrders();
+  }
+
+  private openOrder = (orderNo: string) => {
+    if (!validOrderNumber(orderNo)) return;
+    this.push('confirm', orderNo);
+    this.onPop();
+    window.scrollTo(0, 0);
+  };
+
+  private openComplaint(orderNo?: string) {
+    if (!this.state.signedIn) {
+      this.setState({ desiredAfterAuth: 'complaint' });
+      this.go('signin');
+      return;
+    }
+    this.push('complaint');
+    window.history.replaceState({
+      screen: 'complaint',
+      complaintOrder: orderNo ? { scope: this.scope, no: orderNo } : null,
+    }, '');
+    this.setState({ screen: 'complaint' });
+    window.scrollTo(0, 0);
+  }
+
+  private cartValidationError(cause: unknown) {
+    if (!(cause instanceof CustomerRequestError)) return '';
+    const modifier = /^A selected modifier is unavailable at branch:\s*(.+)$/i.exec(cause.message);
+    if (modifier) return fill(this.t['checkout.stockUnavailable'], { item: modifier[1] });
+    if (/^(invalid choices for|Too many portions of modifier|A selected modifier is no longer available)/i.test(cause.message)) {
+      return this.t['checkout.reviewOptions'];
+    }
+    const item = /^item (.+?) (?:is sold out(?: for customer web)? at selected branch|is unavailable)$/i.exec(cause.message);
+    if (!item) return '';
+    const product = this.cfg.items.find(entry => (entry.sku || entry.key) === item[1]);
+    return fill(this.t['checkout.stockUnavailable'], { item: product ? this.nm(product.name) : item[1] });
   }
 
   private fail = (cause: unknown) => {
@@ -440,26 +676,41 @@ export class OrderingApp extends React.Component<Props, State> {
     if (cause instanceof CustomerRequestError && DISABLED_CHANNEL_ERROR.test(error)) {
       void this.refreshOrderingStatus();
       error = this.t['checkout.unavailable'];
-    } else if (cause instanceof CustomerRequestError &&
-        /^(No customer-web branch (?:is )?available|No customer delivery rule for this area)$/i.test(error)) {
-      error = this.t['checkout.unavailable'];
+    } else {
+      const delivery = deliveryRejection(cause);
+      if (delivery) error = this.deliveryRecoveryMessage(delivery);
     }
     if (cause instanceof CustomerRequestError && /^Checkout total changed\./.test(error)) {
-      error = this.props.locale === 'ar'
-        ? 'تغيّر إجمالي الطلب. راجع المبلغ الجديد قبل الإرسال.'
-        : 'The order total changed. Review the new total before sending.';
+      error = this.t['checkout.priceChanged'];
     }
-    if (cause instanceof CustomerRequestError && /^A selected modifier is unavailable at branch/i.test(error)) {
-      const name = error.split(':').slice(1).join(':').trim();
-      error = this.props.locale === 'ar'
-        ? `أحد الخيارات غير متاح في فرع التوصيل${name ? ' (' + name + ')' : ''}. عدّل اختياراتك في السلة.`
-        : `A choice is sold out at the delivery branch${name ? ' (' + name + ')' : ''}. Change it in your cart.`;
-    } else if (cause instanceof CustomerRequestError && /^(invalid choices for|Too many portions of modifier|A selected modifier is no longer available)/i.test(error)) {
-      error = this.props.locale === 'ar'
-        ? 'راجع الإضافات وحدود الاختيار في السلة قبل المتابعة.'
-        : 'Review the selected options and their limits in your cart before continuing.';
-    }
-    this.setState({ error, busy: false });
+    this.setState({ error: this.cartValidationError(cause) || error, busy: false });
+  };
+
+  private deliveryRecoveryMessage(issue: DeliveryRejection) {
+    return this.t[issue === 'addressMissing' ? 'checkout.deliveryAddressMissing' : 'checkout.unavailable'];
+  }
+
+  private recoverDelivery(cause: unknown, target: Screen, rejectedAddressId: unknown) {
+    const issue = deliveryRejection(cause);
+    if (!issue || (this.state.screen !== 'cart' && this.state.screen !== 'checkout')) return false;
+    const removedSelection = issue === 'addressMissing' && typeof rejectedAddressId === 'string' &&
+      this.state.selectedAddressId === rejectedAddressId;
+    if (removedSelection) rememberAddressChoice(this.scope, null);
+    this.setState(state => ({
+      quote: null, priceReview: null, error: '', deliveryRecovery: { issue, target },
+      selectedAddressId: removedSelection ? null : state.selectedAddressId,
+      addresses: issue === 'addressMissing' ? state.addresses.filter(address => address.id !== rejectedAddressId) : state.addresses,
+      accountLoading: removedSelection || state.accountLoading,
+    }));
+    if (removedSelection) void this.loadAccount();
+    return true;
+  }
+
+  private retryDeliveryQuote = async () => {
+    if (this.state.busy || this.state.accountLoading || this.state.pendingOrder || this.submitting) return;
+    const target = this.state.deliveryRecovery?.target;
+    if (target === 'checkout') await this.reviewCheckout();
+    else if (target) await this.requestCheckoutQuote(target);
   };
 
   private loadAccount = async () => {
@@ -468,27 +719,28 @@ export class OrderingApp extends React.Component<Props, State> {
       const body = await customerRequest<{ customer: CustomerProfile; addresses: CustomerAddress[] }>('profile');
       if (scope !== this.scope) return null;
       const addresses = Array.isArray(body.addresses) ? body.addresses : [];
-      let selectedAddressId = this.state.selectedAddressId;
-      if (!selectedAddressId || !addresses.some((address) => address.id === selectedAddressId)) {
-        selectedAddressId = addresses[0]?.id || null;
-      }
-      const chosen = addresses.find((address) => address.id === selectedAddressId);
+      const savedChoice = localStorage.getItem(addressChoiceKey(scope));
+      const preferred = savedChoice ?? localStorage.getItem('cc.customer.address.v1');
+      // An empty or removed saved choice requires an explicit selection next time.
+      const chosen = addresses.find(address => address.id === preferred) ?? (savedChoice === null ? addresses[0] : undefined);
+      const selectedAddressId = chosen?.id ?? null;
       const areaIdx = chosen ? this.areaIndexForAddress(chosen) : this.state.areaIdx;
-      this.setState({
+      this.setState(state => ({
         signedIn: true,
         accountLoading: false,
         profile: body.customer,
         addresses,
         selectedAddressId,
         areaIdx: Math.max(0, areaIdx),
-        addr: chosen ? {
-          street: chosen.street,
-          landmark: chosen.details,
-          label: chosen.label || { ar: 'البيت', en: 'Home' },
-        } : this.state.addr,
-      });
-      if (selectedAddressId) localStorage.setItem('cc.customer.address.v1', selectedAddressId);
-      void this.loadOrders();
+        quote: state.selectedAddressId === selectedAddressId ? state.quote : null,
+      }));
+      if (chosen || savedChoice !== null) rememberAddressChoice(scope, selectedAddressId);
+      if (this.state.screen !== 'orders' && this.state.screen !== 'confirm') {
+        void this.fetchOrderHistory().then(page => {
+          if (scope === this.scope && scope === readCustomerSession()?.user?.id &&
+              this.state.screen !== 'orders') this.applyHistoryHead(page);
+        }).catch(() => undefined);
+      }
       return body.customer;
     } catch (cause) {
       if (scope === this.scope) {
@@ -499,71 +751,303 @@ export class OrderingApp extends React.Component<Props, State> {
     }
   };
 
-  private loadOrders = async () => {
+  private async fetchOrderHistory(cursor: CustomerHistoryCursor | null = null, refreshOrderNos: string[] = []): Promise<HistoryPage> {
+    const page = await customerRequest<{
+      orders: CustomerOrder[]; nextCursor?: CustomerHistoryCursor | null; updates?: CustomerOrder[];
+    }>('orders', { cursor, refreshOrderNos });
+    const project = (order: CustomerOrder): HistoryOrder => ({
+      ...trackingDetails(order),
+      historyPosition: order.historyPosition,
+      when: order.createdAt ? new Date(order.createdAt).toLocaleString(this.props.locale === 'ar' ? 'ar-IQ' : 'en-IQ', { numberingSystem: 'latn' }) : '',
+      total: Number(order.finalTotal ?? order.total ?? 0),
+      lines: [String(order.branch || '')].filter(Boolean),
+    });
+    return { orders: (page.orders ?? []).map(project), nextCursor: page.nextCursor ?? null, updates: (page.updates ?? []).map(project) };
+  }
+
+  private applyHistoryHead(page: HistoryPage) {
+    this.setState(state => {
+      if (!state.historyPaged && !state.historyLoadingMore) {
+        return { history: mergeOrderHistory([], page.orders, page.updates, false), historyNextCursor: page.nextCursor };
+      }
+      const shown = new Set(state.history.map(order => order.no));
+      // If an entire page of new orders arrived, start the next load at the new page boundary.
+      const gap = page.orders.length > 0 &&
+        !page.orders.some(order => shown.has(order.no));
+      return {
+        history: mergeOrderHistory(state.history, page.orders, page.updates, false),
+        historyNextCursor: gap ? page.nextCursor : state.historyNextCursor,
+      };
+    });
+  }
+
+  private loadOlderOrders = async () => {
+    const cursor = this.state.historyNextCursor;
+    if (!cursor || this.historyPageRequest || this.state.screen !== 'orders' || !this.trackingTarget()) return;
+    const request = { scope: this.scope, cursor };
+    const isCurrent = () => this.historyPageRequest === request && this.scope === request.scope &&
+      readCustomerSession()?.user?.id === request.scope;
+    this.historyPageRequest = request;
+    this.setState({ historyLoadingMore: true, historyPageError: false });
     try {
-      const body = await customerRequest<{ orders: CustomerOrder[] }>('orders');
-      const history: HistoryOrder[] = (body.orders || []).map((order) => ({
-        no: String(order.orderNo),
-        when: order.createdAt ? new Date(order.createdAt).toLocaleString(this.props.locale === 'ar' ? 'ar-IQ' : 'en-IQ', { numberingSystem: 'latn' }) : '',
-        total: Number(order.finalTotal ?? order.total ?? 0),
-        status: String(order.status || ''),
-        branch: String(order.branch || ''),
-        lines: [],
-      }));
-      this.setState({ history });
-    } catch (cause) { this.fail(cause); }
+      const page = await this.fetchOrderHistory(cursor);
+      if (isCurrent()) this.setState(state => ({
+        history: mergeOrderHistory(state.history, page.orders, page.updates, true),
+        historyNextCursor: state.historyNextCursor === request.cursor ? page.nextCursor : state.historyNextCursor,
+        historyPaged: true, historyLoadingMore: false,
+      }), () => {
+        if (this.state.screen === 'orders' && page.orders.some(order => activeOrder(orderStatus(order.status)))) {
+          void this.refreshTracking();
+        }
+      });
+    } catch {
+      if (isCurrent()) this.setState({ historyLoadingMore: false, historyPageError: true });
+    } finally {
+      if (this.historyPageRequest === request) this.historyPageRequest = null;
+    }
   };
 
-  private rebuildOrderLine(raw: NonNullable<CustomerOrder['items']>[number]): CartLine | null {
-    const item = this.ITEMS.find((entry) => (entry.sku ?? entry.key) === raw.sku);
-    const qty = Number(raw.qty ?? raw.quantity);
-    if (!item || !Number.isInteger(qty) || qty < 1 || qty > MAX_CART_LINE_QUANTITY) return null;
-    const counts = new Map<string, number>();
-    const modifiers = raw.modifiers ?? raw.modifiers_snapshot ?? [];
-    if (!Array.isArray(modifiers)) return null;
-    for (const option of modifiers) {
-      const count = Number(option?.quantity ?? option?.qty ?? 1);
-      if (typeof option?.optionId !== 'string' || !Number.isInteger(count) || count < 1) return null;
-      counts.set(option.optionId, (counts.get(option.optionId) ?? 0) + count);
+  private confirmationReference(requested = this.state.viewedOrderNo): OrderTracking | null {
+    if (readCustomerSession()?.user?.id !== this.scope) return null;
+    const entry = window.history.state;
+    const scoped = entry?.scope === this.scope ? entry : null;
+    const cached: OrderTracking | null = scoped?.orderTracking?.scope === this.scope && scoped.orderTracking.no
+      ? scoped.orderTracking : scoped?.order?.no ? scoped.order : null;
+    const no = requested ?? cached?.no;
+    if (!no) return null;
+    const saved = cached?.no === no ? cached : null;
+    const historyOrder = this.state.history.find(order => order.no === no);
+    if (historyOrder && (!saved || Date.parse(historyOrder.stateUpdatedAt ?? '') > (Date.parse(saved.stateUpdatedAt ?? '') || 0))) {
+      return historyOrder;
     }
+    return saved ?? { no };
+  }
+
+  private rememberConfirmationTracking({ no, status, eta, expectedAt, deliveryDelayed, stateUpdatedAt }: OrderTracking, order?: HistoryOrder) {
+    window.history.replaceState({
+      ...(window.history.state?.scope === this.scope ? window.history.state : {}),
+      ...(order ? { screen: 'confirm', order, scope: this.scope } : {}),
+      orderTracking: { scope: this.scope, no, status, eta, expectedAt, deliveryDelayed, stateUpdatedAt },
+    }, '');
+  }
+
+  private trackingTarget(): string | null {
+    const { screen, signedIn, accountLoading } = this.state;
+    if (!signedIn || accountLoading || this.scope !== readCustomerSession()?.user?.id) return null;
+    if (screen === 'orders') return 'orders';
+    return screen === 'confirm' && !this.state.orderUnavailable ? this.confirmationReference()?.no ?? null : null;
+  }
+
+  private onTrackingVisibility = () => {
+    if (document.hidden) window.clearTimeout(this.trackingClock);
+    else if (this.trackingTarget()) this.forceUpdate();
+    void this.refreshTracking();
+  };
+
+  private scheduleTrackingClock() {
+    window.clearTimeout(this.trackingClock);
+    if (!this.trackingTarget() || document.hidden) return;
+    const orders = this.state.screen === 'orders' ? this.state.history : [this.confirmationReference()];
+    const now = Date.now();
+    let nextTick = Infinity;
+    for (const order of orders) {
+      if (!order || order.deliveryDelayed || !activeOrder(orderStatus(order.status))) continue;
+      const remaining = Date.parse(order.expectedAt ?? '') - now;
+      if (remaining > 0) nextTick = Math.min(nextTick, remaining % 60_000 || 60_000);
+    }
+    if (Number.isFinite(nextTick)) this.trackingClock = window.setTimeout(() => this.forceUpdate(), nextTick);
+  }
+
+  private refreshTracking = async () => {
+    window.clearTimeout(this.trackingTimer);
+    const target = this.trackingTarget();
+    if (!target || document.hidden) return;
+    const screen = this.state.screen;
+    if (!navigator.onLine) {
+      const active = screen === 'orders'
+        ? this.state.history.length === 0 || this.state.history.some(order => activeOrder(orderStatus(order.status)))
+        : !this.confirmationReference()?.status || activeOrder(orderStatus(this.confirmationReference()?.status));
+      if (active) this.setState({ trackingInterrupted: true });
+      return;
+    }
+    const scope = this.scope;
+    const pathname = window.location.pathname;
+    if (this.trackingRequest?.target === target && this.trackingRequest.scope === scope && this.trackingRequest.screen === screen) return;
+    const request = { scope, screen, target };
+    this.trackingRequest = request;
+    const isCurrent = () => this.trackingRequest === request && scope === this.scope && pathname === window.location.pathname &&
+      screen === this.state.screen && target === this.trackingTarget();
+    let poll = true;
+    let delay = 15_000;
+    try {
+      if (screen === 'orders') {
+        const olderActive = this.state.history.slice(ORDER_HISTORY_PAGE_SIZE)
+          .filter(order => activeOrder(orderStatus(order.status)));
+        const offset = this.historyRefreshOffset < olderActive.length ? this.historyRefreshOffset : 0;
+        const refreshNos = olderActive.slice(offset, offset + ORDER_HISTORY_PAGE_SIZE).map(order => order.no);
+        const page = await this.fetchOrderHistory(null, refreshNos);
+        if (isCurrent()) {
+          this.historyRefreshOffset = offset + refreshNos.length;
+          this.applyHistoryHead(page);
+          this.setState({ trackingInterrupted: false });
+        }
+        if (olderActive.length <= refreshNos.length &&
+            !page.orders.some(order => activeOrder(orderStatus(order.status))) &&
+            !page.updates.some(order => activeOrder(orderStatus(order.status)))) delay = 60_000;
+      } else {
+        const { order } = await customerRequest<{ order: CustomerOrder }>('track', { orderNo: target });
+        if (String(order?.orderNo) !== target) throw new Error('Tracking response did not match the order');
+        poll = activeOrder(orderStatus(order.status));
+        if (isCurrent()) {
+          const tracking = trackingDetails(order, this.confirmationReference()?.eta);
+          const previous = this.state.lastOrder?.no === target ? this.state.lastOrder : null;
+          const confirmedItems = order.confirmedItems ?? order.items;
+          const latest: HistoryOrder = {
+            ...tracking,
+            when: previous?.when ?? this.t['orders.today'],
+            total: Number(order.finalTotal ?? order.total ?? previous?.total ?? 0),
+            address: order.address ?? previous?.address,
+            lines: Array.isArray(confirmedItems) ? this.presentOrderLines(confirmedItems) : previous?.lines ?? [],
+          };
+          this.rememberConfirmationTracking(tracking, latest);
+          this.setState({ trackingInterrupted: false, lastOrder: latest });
+        }
+      }
+    } catch (cause) {
+      const status = cause instanceof CustomerRequestError ? cause.status : null;
+      if (screen === 'confirm' && status === 401) {
+        if (isCurrent()) this.showSignInFor('orders', validOrderNumber(target) ?? undefined);
+        poll = false;
+      } else if (screen === 'confirm' && (status === 403 || status === 404)) {
+        if (isCurrent()) {
+          window.history.replaceState({ screen: 'confirm' }, '');
+          this.setState({ orderUnavailable: true, trackingInterrupted: false, lastOrder: null });
+        }
+        poll = false;
+      } else {
+        if (isCurrent()) this.setState({ trackingInterrupted: true });
+        poll = status !== 401 && status !== 403;
+        delay = 30_000;
+      }
+    } finally {
+      const current = isCurrent();
+      if (this.trackingRequest === request) this.trackingRequest = null;
+      if (current && poll && !document.hidden && navigator.onLine) {
+        this.trackingTimer = window.setTimeout(this.refreshTracking, delay);
+      }
+    }
+  };
+
+  private presentOrderLines(items: unknown[]) {
+    return snapshotOrderLines(items, sku => {
+      const item = this.cfg.items.find(entry => entry.sku === sku || entry.key === sku);
+      if (!item) return undefined;
+      const choices = this.groupsFor(item).flatMap(group => group.options);
+      return {
+        name: this.nm(item.name),
+        modifierName: id => this.nm(choices.find(choice => choice.key === id)?.name),
+      };
+    });
+  }
+
+  private restoreSavedSelection(item: ItemConfig, options: ReorderReviewLine['options']) {
+    const counts = new Map(options);
     const selection: ModifierSelection = {};
+    let changed = false;
     for (const group of this.groupsFor(item)) {
       const selected: ModifierCounts = {};
       for (const [index, choice] of group.options.entries()) {
         const count = counts.get(choice.key);
         if (!count) continue;
-        if (count > this.modifierLimit(group, choice)) return null;
-        selected[index] = count;
         counts.delete(choice.key);
+        if (choice.enabled === false || count > this.modifierLimit(group, choice)) {
+          changed = true;
+          continue;
+        }
+        selected[index] = count;
       }
       const indexes = Object.keys(selected).map(Number);
-      if (group.type === 'one' && indexes.length > 1) return null;
+      const total = Object.values(selected).reduce((sum, count) => sum + count, 0);
+      // When the group limit changed, let the customer choose which options to keep.
+      if ((group.type === 'one' && indexes.length > 1) || (group.max != null && total > group.max)) {
+        changed = true;
+        continue;
+      }
       if (group.type === 'one') selection[group.key] = indexes[0];
       else if (group.type === 'remove') selection[group.key] = indexes;
       else selection[group.key] = selected;
-      if (group.max != null && Object.values(selected).reduce((total, count) => total + count, 0) > group.max) return null;
     }
-    if (counts.size > 0 || this.missing(item, selection) > 0) return null;
-    const note = String(raw.note ?? raw.item_note ?? '').slice(0, this.cfg.ordering.itemNoteMaxLength);
-    return { itemKey: item.key, name: this.nm(item.name), qty, unit: this.unitPrice(item, selection),
-      optionIds: this.optionIds(item, selection), notes: this.summarize(item, selection, note), note };
+    return { selection, changed: changed || counts.size > 0 || this.missing(item, selection) > 0 };
+  }
+
+  private planReorderLine(id: string, raw: NonNullable<CustomerOrder['items']>[number]):
+    { line: CartLine } | { review: ReorderReviewLine } {
+    const sku = raw?.sku ?? raw?.itemSku;
+    const item = this.cfg.items.find(entry => entry.enabled && (entry.sku ?? entry.key) === sku);
+    const quantity = Number(raw?.qty ?? raw?.quantity);
+    const qty = Number.isInteger(quantity) && quantity > 0 && quantity <= MAX_CART_LINE_QUANTITY ? quantity : null;
+    const savedName = raw?.name ?? raw?.name_snapshot;
+    const name = typeof savedName === 'string' && savedName.trim() ? savedName
+      : item ? this.nm(item.name) : typeof sku === 'string' && sku ? sku : this.t['orders.savedItem'];
+    if (!item || qty === null) return { review: { id, name, qty, itemKey: null, options: [], note: '' } };
+
+    const savedNote = raw.note ?? raw.itemNote ?? raw.item_note;
+    const note = typeof savedNote === 'string' ? savedNote : '';
+    const modifiers = raw.modifiers ?? raw.modifiers_snapshot ??
+      (Array.isArray(raw.optionIds) ? raw.optionIds.map(optionId => ({ optionId })) : []);
+    const counts = new Map<string, number>();
+    let changed = !Array.isArray(modifiers);
+    if (Array.isArray(modifiers)) {
+      for (const option of modifiers) {
+        const optionId = option?.optionId ?? option?.option_id;
+        const count = Number(option?.quantity ?? option?.qty ?? 1);
+        if (typeof optionId !== 'string' || !optionId || !Number.isSafeInteger(count) || count < 1) {
+          changed = true;
+          continue;
+        }
+        const total = (counts.get(optionId) ?? 0) + count;
+        if (!Number.isSafeInteger(total)) changed = true;
+        else counts.set(optionId, total);
+      }
+    }
+    const options = [...counts];
+    const restored = this.restoreSavedSelection(item, options);
+    if (changed || restored.changed || note.length > this.cfg.ordering.itemNoteMaxLength) {
+      return { review: { id, name, qty, itemKey: item.key, options, note } };
+    }
+    return { line: this.createCartLine(item, qty, restored.selection, note) };
   }
 
   private reorder = async (orderNo: string) => {
-    if (this.state.busy || !this.canEditCart()) return;
-    const scope = this.scope;
+    if (this.reorderRequest || this.state.busy || !this.canEditCart()) return;
+    const request = { scope: this.scope };
+    this.reorderRequest = request;
+    const isCurrent = () => this.reorderRequest === request && this.scope === request.scope &&
+      readCustomerSession()?.user?.id === request.scope;
     this.setState({ busy: true, error: '' });
     try {
       const { order } = await customerRequest<{ order: CustomerOrder }>('track', { orderNo });
-      const lines = (order.items ?? []).map((line) => this.rebuildOrderLine(line));
-      if (scope !== this.scope) return;
-      if (!lines.length || !lines.every((line): line is CartLine => line !== null)) throw new Error(this.t['orders.reorderUnavailable']);
+      if (!isCurrent()) return;
+      if (String(order?.orderNo) !== orderNo) throw new Error(this.t['orders.reorderUnavailable']);
+      const items = order.confirmedItems ?? order.items ?? [];
+      if (!Array.isArray(items) || !items.length) throw new Error(this.t['orders.reorderUnavailable']);
+      const lines: CartLine[] = [], review: ReorderReviewLine[] = [];
+      const prefix = orderNo + ':';
+      items.forEach((raw, index) => {
+        const restored = this.planReorderLine(prefix + index, raw);
+        if ('line' in restored) lines.push(restored.line);
+        else review.push(restored.review);
+      });
       this.setState((state) => ({
-        cart: lines.reduce(mergeCartLine, state.cart), quote: null, promoOn: false, busy: false,
+        cart: lines.reduce(mergeCartLine, state.cart),
+        reorderReview: [...state.reorderReview.filter(item => !item.id.startsWith(prefix)), ...review],
+        quote: null, promoIssue: null, busy: false,
       }));
       this.go('cart');
     } catch (cause) {
-      if (scope === this.scope) this.fail(cause);
+      if (isCurrent()) this.fail(cause);
+    } finally {
+      if (this.reorderRequest === request) this.reorderRequest = null;
     }
   };
 
@@ -595,24 +1079,87 @@ export class OrderingApp extends React.Component<Props, State> {
       area.routingKey === address.area || area.name.ar === address.area || area.name.en === address.area);
   }
 
-  private openItem(key: string) {
+  private itemEditValues(edit: ItemEdit, item: ItemConfig): ItemEditorValues | null {
+    if (edit.kind === 'cart') {
+      const line = this.state.cart.find(entry => entry.editId === edit.id);
+      return line ? this.cartEditorValues(item, line) : null;
+    }
+    const review = this.state.reorderReview.find(line => line.id === edit.id);
+    return review ? this.savedItemValues(item, review.qty ?? 1, review.note, review.options) : null;
+  }
+
+  private cartEditorValues(item: ItemConfig, line: CartLine): ItemEditorValues {
+    const counts = new Map<string, number>();
+    for (const id of line.optionIds) counts.set(id, (counts.get(id) ?? 0) + 1);
+    return this.savedItemValues(item, line.qty, line.note, [...counts]);
+  }
+
+  private savedItemValues(item: ItemConfig, qty: number, note: string, options: ReorderReviewLine['options']): ItemEditorValues {
+    const { selection, changed } = this.restoreSavedSelection(item, options);
+    const notes = note.slice(0, this.cfg.ordering.itemNoteMaxLength);
+    return {
+      qty, sel: selection, notes, reviewItemOptions: changed || notes !== note,
+    };
+  }
+
+  private reviewReorderItem = (id: string) => {
+    if (!this.canEditCart()) return;
+    const review = this.state.reorderReview.find(line => line.id === id);
+    const item = this.itemByKey(review?.itemKey ?? null);
+    if (review && item) {
+      this.openItem(item.key, { kind: 'reorder', id }, this.savedItemValues(item, review.qty ?? 1, review.note, review.options));
+    }
+  };
+
+  private skipReorderItem = (id: string) => {
+    if (!this.canEditCart()) return;
+    this.setState(state => ({ reorderReview: state.reorderReview.filter(line => line.id !== id) }));
+  };
+
+  private editCartLine(line: CartLine) {
+    const item = this.itemByKey(line.itemKey);
+    if (!item || this.state.busy || !this.canEditCart()) return;
+    const id = typeof line.editId === 'string' && line.editId ? line.editId : crypto.randomUUID();
+    if (id !== line.editId) {
+      this.setState(state => ({ cart: state.cart.map(entry => entry === line ? { ...entry, editId: id } : entry) }));
+    }
+    this.openItem(item.key, { kind: 'cart', id }, this.cartEditorValues(item, line));
+  }
+
+  private openItem(
+    key: string,
+    edit: ItemEdit | null = null,
+    values: ItemEditorValues = { sel: {}, qty: 1, notes: '', reviewItemOptions: false },
+  ) {
+    const item = this.itemByKey(key);
+    if (!item) return;
     if (this.state.screen !== 'item') {
       this.itemReturn = this.state.screen;
       this.itemReturnScroll = window.scrollY;
     }
-    this.setState({ screen: 'item', itemKey: key, sel: {}, qty: 1, notes: '' });
+    this.itemEdit = edit;
+    this.setState({ screen: 'item', itemKey: key, ...values });
     this.push('item', key);
+    if (edit) this.replaceItemRoute(key);
     window.scrollTo(0, 0);
   }
 
   private backFromItem = () => {
-    this.push(this.itemReturn);
+    if (this.itemEdit?.kind === 'cart') window.history.replaceState({ screen: 'cart' }, '', pathFor('cart'));
+    else this.push(this.itemReturn);
+    this.itemEdit = null;
     this.setState({ screen: this.itemReturn }, () => window.scrollTo(0, this.itemReturnScroll));
   };
 
   private selectItemSize(item: ItemConfig) {
+    if (this.state.itemKey === item.key) return;
     this.setState({ itemKey: item.key, sel: {} });
-    window.history.replaceState({ screen: 'item' }, '', pathFor('item', item.key));
+    this.replaceItemRoute(item.key);
+  }
+
+  private replaceItemRoute(key: string) {
+    const edit = this.itemEdit ? { itemEdit: this.itemEdit, scope: this.scope } : {};
+    window.history.replaceState({ screen: 'item', ...edit }, '', pathFor('item', key));
   }
 
   /* -------------------------------------------------------------- selection ops */
@@ -646,20 +1193,37 @@ export class OrderingApp extends React.Component<Props, State> {
 
   /* -------------------------------------------------------------------- the cart */
 
+  private createCartLine(item: ItemConfig, qty: number, selection: ModifierSelection, note: string): CartLine {
+    return {
+      itemKey: item.key, name: this.nm(item.name), unit: this.unitPrice(item, selection), qty,
+      notes: this.summarize(item, selection, note), optionIds: this.optionIds(item, selection), note,
+    };
+  }
+
   private addToCart() {
-    if (!this.canEditCart()) return;
+    if (this.state.screen !== 'item' || !this.canEditCart()) return;
     const item = this.itemByKey(this.state.itemKey);
     if (!item || this.missing(item, this.state.sel) > 0) return;
-    const line: CartLine = {
-      itemKey: item.key,
-      name: this.nm(item.name),
-      unit: this.unitPrice(item, this.state.sel),
-      qty: this.state.qty,
-      notes: this.summarize(item, this.state.sel, this.state.notes),
-      optionIds: this.optionIds(item, this.state.sel),
-      note: this.state.notes.trim(),
-    };
-    this.setState((s) => ({ cart: mergeCartLine(s.cart, line), quote: null }));
+    const edit = this.itemEdit;
+    const line = this.createCartLine(item, this.state.qty, this.state.sel, this.state.notes.trim());
+    if (edit?.kind === 'cart') {
+      this.setState(state => ({
+        cart: state.cart.map(entry => entry.editId === edit.id ? { ...line, editId: edit.id } : entry),
+        quote: null,
+        promoIssue: null,
+      }));
+      this.backFromItem();
+      return;
+    }
+    const reviewId = edit?.id;
+    if (reviewId && !this.state.reorderReview.some(review => review.id === reviewId)) {
+      this.backFromItem();
+      return;
+    }
+    this.setState((s) => ({
+      cart: mergeCartLine(s.cart, line), quote: null, promoIssue: null,
+      reorderReview: reviewId ? s.reorderReview.filter(review => review.id !== reviewId) : s.reorderReview,
+    }));
     this.backFromItem();
   }
 
@@ -673,6 +1237,7 @@ export class OrderingApp extends React.Component<Props, State> {
         itemKey: key, name: this.nm(item.name), unit: item.price, qty: 1, notes: [], optionIds: [], note: '',
       }),
       quote: null,
+      promoIssue: null,
     }));
   }
 
@@ -680,14 +1245,14 @@ export class OrderingApp extends React.Component<Props, State> {
     if (!this.canEditCart()) return;
     this.setState((s) => {
       const c = s.cart.slice();
-      c[i] = { ...c[i], qty: c[i].qty + d };
+      c[i] = { ...c[i], qty: Math.min(MAX_CART_LINE_QUANTITY, c[i].qty + d) };
       if (c[i].qty <= 0) c.splice(i, 1);
-      return { cart: c, quote: null };
+      return { cart: c, quote: null, promoIssue: null };
     });
   }
   private removeLine(i: number) {
     if (!this.canEditCart()) return;
-    this.setState((s) => { const c = s.cart.slice(); c.splice(i, 1); return { cart: c, quote: null }; });
+    this.setState((s) => { const c = s.cart.slice(); c.splice(i, 1); return { cart: c, quote: null, promoIssue: null }; });
   }
 
   get subtotal() {
@@ -707,19 +1272,8 @@ export class OrderingApp extends React.Component<Props, State> {
   }
   get minOrder() { return Number(this.cfg.ordering.minOrder || 0); }
   get belowMin() { return this.minOrder > 0 && this.subtotal < this.minOrder; }
-  get promoActive() {
-    const p = this.cfg.payment.promo;
-    if (!p.enabled) return false;
-    const now = new Date();
-    if (p.startAt && now < new Date(p.startAt)) return false;
-    if (p.endAt && now > new Date(p.endAt)) return false;
-    return true;
-  }
-  get discount() {
-    if (this.state.quote) return Number(this.state.quote.discount || 0);
-    return this.state.promoOn ? Math.round(this.subtotal * (Number(this.cfg.payment.promo.percent || 0) / 100)) : 0;
-  }
-  get total() { return this.state.quote ? Number(this.state.quote.finalTotal || 0) : this.subtotal + this.fee - this.discount; }
+  get discount() { return Number(this.state.quote?.discount || 0); }
+  get total() { return this.state.quote?.finalTotal ?? this.subtotal + this.fee; }
 
   private orderItemsPayload() {
     return this.state.cart.map((line) => ({
@@ -730,24 +1284,60 @@ export class OrderingApp extends React.Component<Props, State> {
     }));
   }
 
-  private currentAddress() {
-    return this.state.addresses.find((address) => address.id === this.state.selectedAddressId) || null;
+  private currentAddress(state = this.state) {
+    return state.addresses.find((address) => address.id === state.selectedAddressId) || null;
   }
 
+  private checkDeliveryAvailability = async () => {
+    const address = this.currentAddress();
+    const request = ++this.availabilityRequest;
+    if (!address) {
+      this.setState({ addressAvailability: null });
+      return;
+    }
+    const scope = this.scope;
+    this.setState(state => ({
+      addressAvailability: { address, status: 'checking' },
+      error: state.error === this.t['checkout.unavailable'] ? '' : state.error,
+    }));
+    let result: AddressAvailability;
+    try {
+      const { availability } = await customerRequest<{ availability: DeliveryAvailability }>('delivery-availability', {
+        addressId: address.id,
+      });
+      if (availability?.available === false) {
+        result = { address, status: 'unavailable' };
+      } else if (availability?.available === true && Number.isInteger(availability.eta) && availability.eta > 0) {
+        result = { address, status: 'available', eta: availability.eta };
+      } else {
+        result = { address, status: 'error' };
+      }
+    } catch {
+      result = { address, status: 'error' };
+    }
+    if (request === this.availabilityRequest && scope === this.scope && address === this.currentAddress()) {
+      this.setState({ addressAvailability: result });
+    }
+  };
+
   private openAddressPicker = () => {
-    if (this.canEditCart()) this.setState({ addressPickerOpen: true });
+    if (!this.state.busy && this.canEditCart()) this.setState({ addressPickerOpen: true });
   };
 
   private selectAddress(address: CustomerAddress) {
     if (!this.canEditCart()) return;
     const areaIdx = this.areaIndexForAddress(address);
     if (areaIdx < 0) return;
-    localStorage.setItem('cc.customer.address.v1', address.id);
-    this.setState((state) => ({
-      selectedAddressId: address.id, areaIdx, quote: null, addressPickerOpen: false,
-      addr: { ...state.addr, street: address.street, landmark: address.details, label: address.label },
-    }), () => {
-      if (this.state.screen === 'checkout') void this.reviewCheckout();
+    const reselected = address === this.currentAddress();
+    const recovery = this.state.deliveryRecovery;
+    rememberAddressChoice(this.scope, address.id);
+    this.setState({
+      selectedAddressId: address.id, areaIdx, quote: null, deliveryRecovery: null, priceReview: null, promoIssue: null, addressPickerOpen: false,
+    }, () => {
+      if (reselected) void this.checkDeliveryAvailability();
+      if (this.state.screen === 'checkout' || recovery?.target === 'checkout') void this.reviewCheckout();
+      else if (this.state.screen === 'cart' && this.resumePromo) void this.applyPromo();
+      else if (recovery && this.state.screen === 'cart') void this.requestCheckoutQuote('cart');
     });
   }
 
@@ -763,10 +1353,11 @@ export class OrderingApp extends React.Component<Props, State> {
       addressMapOpen: false,
       addressPin: address?.hasMapPin && typeof address.latitude === 'number' && typeof address.longitude === 'number'
         ? { latitude: address.latitude, longitude: address.longitude, routingKey: address.area } : null,
+      addressRemoval: null,
       desiredAfterAuth: route === 'signin' ? 'address' : null,
       addressAreaIdx: address ? Math.max(0, this.areaIndexForAddress(address)) : state.areaIdx,
       addr: {
-        ...state.addr, street: address?.street ?? '', landmark: address?.details ?? '',
+        street: address?.street ?? '', landmark: address?.details ?? '',
         label: address?.label || { ar: 'البيت', en: 'Home' },
       },
     }), () => window.scrollTo(0, 0));
@@ -774,7 +1365,7 @@ export class OrderingApp extends React.Component<Props, State> {
 
   private backFromAddress = () => {
     this.push(this.addressReturn);
-    this.setState({ screen: this.addressReturn, addressPickerOpen: true, editingAddressId: null, addressAreaIdx: null,
+    this.setState({ screen: this.addressReturn, addressPickerOpen: true, editingAddressId: null, addressRemoval: null, addressAreaIdx: null,
       addressMapOpen: false, addressPin: null });
   };
 
@@ -783,9 +1374,94 @@ export class OrderingApp extends React.Component<Props, State> {
     this.setState({ addressPin: pin, addressMapOpen: false, addressAreaIdx: index < 0 ? null : index, error: '' });
   };
 
+  private askToRemoveAddress = () => {
+    if (this.state.busy || !this.canEditCart() ||
+        !this.state.addresses.some(address => address.id === this.state.editingAddressId)) return;
+    this.setState({ addressRemoval: 'confirm', error: '' });
+  };
+
+  private cancelAddressRemoval = () => {
+    if (this.state.addressRemoval !== 'removing') this.setState({ addressRemoval: null });
+  };
+
+  private removeAddress = async () => {
+    const scope = this.scope;
+    const { editingAddressId: id, addressRemoval, busy } = this.state;
+    if (!id || !addressRemoval || busy || !this.canEditCart() || readCustomerSession()?.user?.id !== scope) return;
+    const sameAccount = () => this.scope === scope && readCustomerSession()?.user?.id === scope;
+    const stillEditing = () => this.state.screen === 'address' && this.state.editingAddressId === id && this.state.addressRemoval !== null;
+    this.setState({ busy: true, addressRemoval: 'removing' });
+    try {
+      const { addresses } = await customerRequest<{ addresses: CustomerAddress[] }>('address-delete', { id });
+      if (!sameAccount()) return;
+      if (!Array.isArray(addresses) || addresses.some(address => address.id === id)) throw new Error('Address removal was not confirmed');
+      const selected = this.state.selectedAddressId;
+      const selectionRemoved = selected !== null && !addresses.some(address => address.id === selected);
+      if (selectionRemoved) rememberAddressChoice(scope, null);
+      const editing = stillEditing();
+      const returnTo = editing ? this.addressReturn : this.state.screen;
+      const target = selectionRemoved && returnTo === 'checkout' ? 'cart' : returnTo;
+      const showPicker = editing || target !== this.state.screen;
+      this.setState(state => ({
+        addresses, busy: false,
+        selectedAddressId: selectionRemoved ? null : state.selectedAddressId,
+        quote: selectionRemoved ? null : state.quote,
+        deliveryRecovery: selectionRemoved ? null : state.deliveryRecovery,
+        priceReview: selectionRemoved ? null : state.priceReview,
+        promoIssue: selectionRemoved ? null : state.promoIssue,
+        screen: target, addressPickerOpen: showPicker || state.addressPickerOpen,
+        editingAddressId: editing ? null : state.editingAddressId,
+        addressAreaIdx: editing ? null : state.addressAreaIdx,
+        addressRemoval: null,
+        addressMapOpen: editing ? false : state.addressMapOpen,
+        addressPin: editing ? null : state.addressPin,
+      }));
+      if (showPicker) this.push(target);
+    } catch {
+      if (sameAccount()) this.setState({ busy: false, addressRemoval: stillEditing() ? 'error' : null });
+    }
+  };
+
+  private updatePromo(promo: string) {
+    if (!this.canEditCart()) return;
+    this.resumePromo = false;
+    this.setState({ promo, promoIssue: null, quote: null, priceReview: null });
+  }
+
+  private removePromo = () => {
+    const issue = this.state.promoIssue;
+    if (issue?.key !== 'cart.promoFirstOrder' || !issue.previous) {
+      this.updatePromo('');
+      return;
+    }
+    if (this.state.busy || !this.canEditCart()) return;
+    this.setState({ promo: '', promoIssue: null, quote: null, priceReview: issue.previous },
+      () => { void this.reviewCheckout(); });
+  };
+
+  private applyPromo = async () => {
+    if (this.state.screen !== 'cart' || !this.state.promo.trim() || !this.state.cart.length ||
+        this.state.busy || this.state.accountLoading || !this.canEditCart()) return;
+    if (!this.state.signedIn) {
+      this.resumePromo = true;
+      this.setState({ desiredAfterAuth: 'cart', screen: 'signin', authError: '' });
+      this.push('signin');
+      return;
+    }
+    if (!this.currentAddress()) {
+      this.resumePromo = true;
+      this.setState({ promoIssue: { key: 'cart.promoNeedsAddress' } });
+      this.openAddressPicker();
+      return;
+    }
+    this.resumePromo = false;
+    await this.requestCheckoutQuote('cart', 'promo');
+  };
+
   private reviewCheckout = async () => {
     if (this.state.pendingOrder) { await this.placeOrder(); return; }
-    if (this.state.orderingPaused || !this.state.cart.length || this.state.busy || this.state.accountLoading || this.belowMin) return;
+    if (this.state.orderingPaused || !this.state.cart.length || this.state.busy || this.state.accountLoading ||
+        (this.belowMin && this.state.screen !== 'checkout')) return;
     if (!this.state.signedIn) {
       this.setState({ desiredAfterAuth: 'checkout', screen: 'signin', authError: '' });
       this.push('signin');
@@ -795,21 +1471,64 @@ export class OrderingApp extends React.Component<Props, State> {
       this.setState({ error: this.props.locale === 'ar' ? 'يجب إكمال الاسم ورقم الهاتف في حساب Staging أولاً.' : 'Complete the name and phone number in your Staging account first.' });
       return;
     }
-    if (!this.state.selectedAddressId) { this.openAddressPicker(); return; }
-    this.setState({ busy: true, error: '' });
+    if (!this.currentAddress()) { this.openAddressPicker(); return; }
+    await this.requestCheckoutQuote();
+  };
+
+  private async requestCheckoutQuote(target: Screen = 'checkout', reason: 'checkout' | 'promo' | 'address' = 'checkout') {
+    const scope = this.scope;
+    const { cart, selectedAddressId, screen, promo } = this.state;
+    const address = this.currentAddress();
+    if (!cart.length || !selectedAddressId || !address) return;
+    const currentContext = () => readCustomerSession()?.user?.id === scope && this.scope === scope &&
+      this.state.screen === screen && this.state.cart === cart && this.state.promo === promo &&
+      this.state.selectedAddressId === selectedAddressId && this.currentAddress() === address;
+    this.setState({ busy: true, error: '', quote: null, promoIssue: null });
     try {
       const body = await customerRequest<{ quote: TrustedQuote }>('quote', {
         serviceType: 'delivery',
-        addressId: this.state.selectedAddressId,
+        addressId: selectedAddressId,
         items: this.orderItemsPayload(),
-        promoCode: this.state.promo.trim(),
+        promoCode: promo.trim(),
         deliveryWhen: 'now',
       });
-      this.setState({ quote: body.quote, promoOn: Boolean(body.quote.promoCode), screen: 'checkout', busy: false });
-      this.push('checkout');
-      window.scrollTo(0, 0);
-    } catch (cause) { this.fail(cause); }
-  };
+      if (!currentContext()) return;
+      if (!checkoutAmounts(body.quote?.subtotal, body.quote?.finalTotal)) throw new Error(this.t['checkout.priceRefreshFailed']);
+      if (promo.trim() && !body.quote.promoCode) {
+        this.setState({ quote: null, deliveryRecovery: null, promoIssue: { key: 'cart.promoInvalid' } });
+        if (screen === 'checkout') this.go('cart');
+        return;
+      }
+      this.availabilityRequest += 1;
+      this.setState({ quote: body.quote, screen: target, deliveryRecovery: null,
+        addressAvailability: { address, status: 'available', eta: Number(body.quote.eta) } });
+      this.push(target);
+      if (screen !== target) window.scrollTo(0, 0);
+    } catch (cause) {
+      if (currentContext()) {
+        if (this.recoverDelivery(cause, target, selectedAddressId)) return;
+        const promoIssue = promo.trim() ? promoRejection(cause) : null;
+        if (promoIssue) {
+          this.setState({ quote: null, deliveryRecovery: null, promoIssue });
+          if (screen === 'checkout') this.go('cart');
+          return;
+        }
+        const unavailable = !(cause instanceof CustomerRequestError) || cause.status >= 500;
+        if (reason === 'promo' && unavailable) {
+          this.setState({ quote: null, promoIssue: { key: 'cart.promoCheckFailed' } });
+          return;
+        }
+        if (this.cartValidationError(cause)) {
+          this.setState({ deliveryRecovery: null });
+          if (screen === 'checkout') this.go('cart');
+        }
+        if (reason === 'address' && unavailable) this.fail(new Error(this.t['checkout.deliveryRefreshFailed']));
+        else this.fail(this.state.priceReview && unavailable ? new Error(this.t['checkout.priceRefreshFailed']) : cause);
+      }
+    } finally {
+      if (this.scope === scope) this.setState({ busy: false });
+    }
+  }
 
   private placeOrder = async () => {
     if (this.state.busy || this.submitting) return;
@@ -819,6 +1538,7 @@ export class OrderingApp extends React.Component<Props, State> {
     this.submitting = true;
     this.setState({ busy: true, error: '' });
     const scope = this.scope;
+    const submitScreen = this.state.screen;
     let pending: PendingOrder | undefined;
     try {
       // Check the immutable envelope before quoting: the server may have already
@@ -826,28 +1546,36 @@ export class OrderingApp extends React.Component<Props, State> {
       pending = await window.CustomerSubmission.peek(scope) || this.state.pendingOrder || undefined;
       if (!pending) {
         if (this.state.orderingPaused) return;
-        if (!this.state.quote) {
+        const address = this.currentAddress();
+        if (!this.state.quote || !address) {
           this.submitting = false;
           this.setState({ busy: false }, () => { void this.reviewCheckout(); });
           return;
         }
         pending = await window.CustomerSubmission.begin(scope, {
           platform: 'web', clientRequestId: crypto.randomUUID(), serviceType: 'delivery',
-          addressId: this.state.selectedAddressId, items: this.orderItemsPayload(),
-          promoCode: this.state.promo.trim(), deliveryWhen: 'now', generalNotes: this.state.orderNote.trim(),
+          addressId: address.id, items: this.orderItemsPayload(),
+          promoCode: this.state.quote.promoCode || '', deliveryWhen: 'now', generalNotes: this.state.orderNote.trim(),
           expectedSubtotal: this.state.quote.subtotal, expectedTotal: this.state.quote.finalTotal,
-        }, { cart: this.state.cart, orderNote: this.state.orderNote, promo: this.state.promo });
+        }, { cart: this.state.cart, orderNote: this.state.orderNote, promo: this.state.promo, reorderReview: this.state.reorderReview });
       }
       this.setState({ pendingOrder: pending });
       const body = pending.response || await customerRequest<{ order: CustomerOrder }>('create-order', pending.payload);
       if (!body.order?.orderNo) throw new Error('Order confirmation was incomplete. Please retry.');
       if (!pending.response) await window.CustomerSubmission.confirm(scope, pending.payload.clientRequestId, body);
       const created = body.order;
+      const items = Array.isArray(created.items) ? created.items : (pending.draft?.cart || this.state.cart).map(line => ({
+        sku: line.itemKey,
+        name: line.name,
+        qty: line.qty,
+        note: line.note,
+        modifiers: line.optionIds.map(optionId => ({ optionId })),
+      }));
       const order: HistoryOrder = {
-        no: String(created.orderNo), when: this.t['orders.today'],
+        ...trackingDetails(created), when: this.t['orders.today'],
         total: Number(created.finalTotal || 0), status: String(created.status || 'waiting'),
-        branch: created.branch,
-        lines: (pending.draft?.cart || this.state.cart).map(l => (l.qty > 1 ? l.qty + '× ' : '') + l.name),
+        address: created.address,
+        lines: this.presentOrderLines(items),
       };
       // Persist the empty cart before removing the confirmed recovery record.
       saveDraft(scope, emptyDraft());
@@ -855,18 +1583,37 @@ export class OrderingApp extends React.Component<Props, State> {
       if (scope !== this.scope) return;
       this.setState(s => ({
         lastOrder: order, history: [order].concat(s.history.filter(o => o.no !== order.no)),
-        ...emptyDraft(), quote: null, promoOn: false, screen: 'confirm', busy: false, pendingOrder: null,
+        viewedOrderNo: null, orderUnavailable: false,
+        ...emptyDraft(), quote: null, deliveryRecovery: null, priceReview: null, promoIssue: null, screen: 'confirm', busy: false, pendingOrder: null,
       }));
       sessionStorage.removeItem('cc.customer.pending-order.v1');
       this.push('confirm');
+      window.history.replaceState({ screen: 'confirm', scope, order }, '', pathFor('confirm'));
       window.scrollTo(0, 0);
-      void this.loadOrders();
+      this.rememberConfirmationTracking(order);
+      void this.refreshTracking();
     } catch (cause) {
       // Only definite validation rejection permits a new request. Network
       // failures, 5xx and idempotency conflicts retain the original envelope.
       if (pending && cause instanceof CustomerRequestError && cause.status === 422) {
         await window.CustomerSubmission.reject(scope, pending.payload.clientRequestId);
+        if (scope !== this.scope || readCustomerSession()?.user?.id !== scope) return;
         this.setState({ pendingOrder: null, quote: null });
+        if (this.recoverDelivery(cause, 'checkout', pending.payload.addressId)) return;
+        let promoIssue = promoRejection(cause);
+        if (promoIssue?.key === 'cart.promoFirstOrder') {
+          const previous = checkoutAmounts(pending.payload.expectedSubtotal, pending.payload.expectedTotal);
+          if (previous) promoIssue = { ...promoIssue, previous };
+        }
+        const priceReview = this.state.screen === submitScreen && /^Checkout total changed\./.test(cause.message)
+          ? checkoutAmounts(pending.payload.expectedSubtotal, pending.payload.expectedTotal) : null;
+        this.setState({ deliveryRecovery: null, promoIssue, priceReview });
+        if (promoIssue) { this.go('cart'); return; }
+        if (priceReview && this.state.selectedAddressId && this.state.cart.length) {
+          await this.requestCheckoutQuote();
+          return;
+        }
+        if (this.cartValidationError(cause)) this.go('cart');
       }
       this.fail(cause);
     } finally {
@@ -888,8 +1635,15 @@ export class OrderingApp extends React.Component<Props, State> {
     const area = this.AREAS[areaIdx];
     const mapPin = this.state.addressPin;
     if (!mapPin && !area) return;
+    const scope = this.scope;
+    const { editingAddressId } = this.state;
+    const previous = this.state.addresses.find((address) => address.id === editingAddressId);
+    if (editingAddressId && !previous) {
+      this.setState({ error: this.t['address.saveFailed'] });
+      return;
+    }
+    const sameAccount = () => this.scope === scope && readCustomerSession()?.user?.id === scope;
     this.setState({ busy: true, error: '' });
-    const previous = this.state.addresses.find((address) => address.id === this.state.editingAddressId);
     const preserveCoordinates = previous && this.areaIndexForAddress(previous) === areaIdx;
     try {
       const body = await customerRequest<{ address: CustomerAddress; addresses: CustomerAddress[] }>('address-save', {
@@ -903,22 +1657,46 @@ export class OrderingApp extends React.Component<Props, State> {
           longitude: preserveCoordinates ? previous.longitude : undefined,
         }),
       });
-      localStorage.setItem('cc.customer.address.v1', body.address.id);
-      const target = this.addressReturn;
-      const savedAreaIndex = this.areaIndexForAddress(body.address);
-      this.setState({
-        addresses: body.addresses || [], selectedAddressId: body.address.id,
-        areaIdx: savedAreaIndex < 0 ? this.state.areaIdx : savedAreaIndex, quote: null, busy: false,
-        screen: target, editingAddressId: null, addressAreaIdx: null, addressMapOpen: false, addressPin: null,
-      }, () => { if (target === 'checkout') void this.reviewCheckout(); });
-      this.push(target);
-    } catch (cause) { this.fail(cause); }
+      if (!sameAccount()) return;
+      if (!Array.isArray(body.addresses) || !body.address?.id ||
+          (editingAddressId && body.address.id !== editingAddressId) ||
+          !body.addresses.some(address => address.id === body.address.id)) throw new Error(this.t['address.saveFailed']);
+      const editing = this.state.screen === 'address' && this.state.editingAddressId === editingAddressId;
+      const currentId = this.state.selectedAddressId;
+      const preferred = currentId ?? (!editingAddressId && editing ? body.address.id : null);
+      const chosen = body.addresses.find(address => address.id === preferred);
+      const selectedAddressId = chosen?.id ?? null;
+      const selectedChanged = selectedAddressId !== currentId || selectedAddressId === body.address.id;
+      if (selectedChanged) rememberAddressChoice(scope, selectedAddressId);
+      const returnTo = editing ? this.addressReturn : this.state.screen;
+      const target = selectedChanged && !chosen && returnTo === 'checkout' ? 'cart' : returnTo;
+      if (editing || target !== this.state.screen) this.push(target);
+      this.setState(state => ({
+        addresses: body.addresses, selectedAddressId, busy: false, screen: target,
+        areaIdx: chosen ? Math.max(0, this.areaIndexForAddress(chosen)) : state.areaIdx,
+        quote: selectedChanged ? null : state.quote,
+        deliveryRecovery: selectedChanged ? null : state.deliveryRecovery,
+        priceReview: selectedChanged ? null : state.priceReview,
+        promoIssue: selectedChanged ? null : state.promoIssue,
+        addressPickerOpen: (!chosen && returnTo === 'checkout') || state.addressPickerOpen,
+        editingAddressId: editing ? null : state.editingAddressId,
+        addressRemoval: editing ? null : state.addressRemoval,
+        addressAreaIdx: editing ? null : state.addressAreaIdx,
+        addressMapOpen: editing ? false : state.addressMapOpen,
+        addressPin: editing ? null : state.addressPin,
+      }), () => {
+        if (!selectedChanged || !chosen) return;
+        if (target === 'cart' && this.resumePromo) void this.applyPromo();
+        else if (this.state.cart.length) void this.requestCheckoutQuote(target, 'address');
+      });
+    } catch (cause) { if (sameAccount()) this.fail(cause); }
   };
 
   private continueEmail = () => {
     const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(this.state.email.trim());
     if (!valid) { this.setState({ authError: this.props.locale === 'ar' ? 'أدخل بريداً إلكترونياً صحيحاً.' : 'Enter a valid email address.' }); return; }
-    this.setState({ screen: 'password', authError: '' }); this.push('password');
+    const orderNo = returnOrderNumber(window.location.search);
+    this.setState({ screen: 'password', authError: '' }); this.push('password', orderNo);
   };
 
   private submitPassword = async () => {
@@ -926,6 +1704,7 @@ export class OrderingApp extends React.Component<Props, State> {
       if (this.state.password.length < 8) this.setState({ authError: this.props.locale === 'ar' ? 'كلمة المرور يجب أن تكون 8 أحرف على الأقل.' : 'Password must be at least 8 characters.' });
       return;
     }
+    const orderNo = returnOrderNumber(window.location.search);
     this.setState({ busy: true, authError: '' });
     try {
       await signInCustomer(this.state.email.trim().toLowerCase(), this.state.password);
@@ -936,17 +1715,27 @@ export class OrderingApp extends React.Component<Props, State> {
         cart: guest.cart.reduce(mergeCartLine, draft.cart),
         orderNote: guest.orderNote || draft.orderNote,
         promo: guest.promo || draft.promo,
+        reorderReview: draft.reorderReview,
       } : draft;
       saveDraft(this.scope, adopted);
-      this.setState({ ...adopted, quote: null, pendingOrder: null });
+      this.historyPageRequest = null;
+      this.reorderRequest = null;
+      this.historyRefreshOffset = 0;
+      this.setState({ ...adopted, ...emptyHistory, quote: null, deliveryRecovery: null, priceReview: null, promoIssue: null, pendingOrder: null, lastOrder: null });
       localStorage.removeItem(draftKey('guest'));
       await this.restorePending();
       const profile = await this.loadAccount();
       const target = this.state.desiredAfterAuth || 'menu';
       const resume = target === 'checkout' ? 'cart' : target;
+      if (orderNo) {
+        this.setState({ signedIn: true, profile: profile || this.state.profile, busy: false, password: '', desiredAfterAuth: null },
+          () => this.openOrder(orderNo));
+        return;
+      }
       this.push(resume);
       this.setState({ signedIn: true, profile: profile || this.state.profile, busy: false, password: '', desiredAfterAuth: null, screen: resume }, () => {
         if (target === 'checkout') void this.reviewCheckout();
+        else if (resume === 'cart' && this.resumePromo) void this.applyPromo();
       });
     } catch (cause) {
       this.setState({ authError: cause instanceof Error ? cause.message : String(cause), busy: false });
@@ -959,8 +1748,12 @@ export class OrderingApp extends React.Component<Props, State> {
       this.setState({ screen: 'signin', authError: '', desiredAfterAuth: 'account' }); this.push('signin'); return;
     }
     await signOutCustomer();
+    this.resumePromo = false;
     this.scope = 'guest';
-    this.setState({ ...emptyDraft(), quote: null, pendingOrder: null, signedIn: false, accountLoading: false, profile: null, addresses: [], selectedAddressId: null, history: [], screen: 'signin' });
+    this.historyPageRequest = null;
+    this.reorderRequest = null;
+    this.historyRefreshOffset = 0;
+    this.setState({ ...emptyDraft(), ...emptyHistory, quote: null, deliveryRecovery: null, priceReview: null, promoIssue: null, pendingOrder: null, signedIn: false, accountLoading: false, profile: null, addresses: [], selectedAddressId: null, editingAddressId: null, addressRemoval: null, lastOrder: null, viewedOrderNo: null, orderUnavailable: false, screen: 'signin' });
     this.push('signin');
   };
 
@@ -968,12 +1761,26 @@ export class OrderingApp extends React.Component<Props, State> {
 
   buildViewModel(): ViewModel {
     const s = this.state;
+    const address = this.currentAddress();
+    const availability = address && s.addressAvailability?.address === address ? s.addressAvailability : null;
+    const deliveryStatus = availability?.status ?? (address ? 'checking' : null);
     const t = this.t;
+    const confirmationReference = s.screen === 'confirm' ? this.confirmationReference() : null;
+    const confirmationNo = confirmationReference?.no ?? null;
+    const confirmation = s.lastOrder?.no === confirmationNo ? s.lastOrder : null;
+    const confirmationStatus = orderStatus(confirmationReference?.status ?? confirmation?.status);
+    const complaintOrder = s.screen === 'complaint' ? window.history.state?.complaintOrder : null;
     const A = this.area;
     const addressAreaIdx = s.addressAreaIdx ?? s.areaIdx;
     const cashOnly = !this.flag('cardPayment', false);
     const items = this.ITEMS;
     const categories = this.CATS;
+    const confirmationDelayed = confirmationStatus === 'waiting' && confirmationReference?.deliveryDelayed === true;
+    const trackedEta = confirmationReference?.eta;
+    const confirmationEta = trackedEta === undefined ? confirmation?.eta ?? null : trackedEta;
+    const now = Date.now();
+    const confirmationEstimate = !confirmationDelayed && activeOrder(confirmationStatus)
+      ? deliveryEstimate(confirmationEta, confirmationReference?.expectedAt, now) : { minutes: null, overdue: false };
     const isLanding = s.screen === 'menu';
     const activeCategory = categories[s.cat];
     const categoryByKey = new Map(categories.map((category) => [category.key, category]));
@@ -1019,6 +1826,15 @@ export class OrderingApp extends React.Component<Props, State> {
     }).slice(0, 6) : [];
 
     const item = this.itemByKey(s.itemKey);
+    const addressBeingEdited = s.screen === 'address' && s.addresses.find(address => address.id === s.editingAddressId);
+    const editingCart = this.itemEdit?.kind === 'cart';
+    const showPromoSection = sectionVisible(this.cfg, 'cart.promo') && this.flag('promoCodes', true);
+    const promoCode = s.quote?.promoCode || '';
+    const checkoutAmountsToShow = s.quote ?? checkoutAmounts(
+      s.pendingOrder?.payload.expectedSubtotal, s.pendingOrder?.payload.expectedTotal,
+    );
+    const checkoutLineTotals = s.screen === 'checkout' && s.quote ? quotedLineTotals(s.quote, this.orderItemsPayload()) : [];
+    const rounding = s.quote ? s.quote.finalTotal - Math.max(0, s.quote.subtotal + s.quote.deliveryFee - s.quote.discount) : 0;
     const itemProduct = item ? productByItem.get(item.key) : undefined;
     const miss = item ? this.missing(item, s.sel) : 0;
 
@@ -1184,7 +2000,15 @@ export class OrderingApp extends React.Component<Props, State> {
       brandName: this.nm(this.cfg.brand.name),
       brandLogo: this.cfg.assets['brand.logo'] ? (this.cfg.assets['brand.logo'].enabled === false ? '' : this.cfg.assets['brand.logo'].src) : this.cfg.brand.logo || 'assets/logo-tight.png',
 
-      areaName: this.nm(A.name), areaMins: Number(s.quote?.eta || A.deliveryMinutes), areaFee: money(this.fee),
+      areaName: address && this.areaIndexForAddress(address) < 0 ? address.area : this.nm(A.name),
+      areaMins: Number(s.quote?.eta ?? (availability?.status === 'available' ? availability.eta : 0)),
+      areaFee: money(this.fee),
+      hasDeliveryAddress: Boolean(address),
+      deliveryNotice: deliveryStatus === 'unavailable' ? t['delivery.unavailable']
+        : deliveryStatus === 'error' ? t['delivery.checkFailed']
+        : deliveryStatus === 'checking' ? t['delivery.checking'] : '',
+      canRetryDelivery: deliveryStatus === 'unavailable' || deliveryStatus === 'error',
+      retryDelivery: this.checkDeliveryAvailability,
       addrStreet: this.nm(s.addr.street), addrLandmark: this.nm(s.addr.landmark),
       addrPhone: formatIraqiPhone(s.profile?.phone || ''), addrLabel: this.nm(s.addr.label),
       addressAreaName: s.addressPin ? this.nm(this.AREAS.find(area => area.routingKey === s.addressPin?.routingKey)?.name)
@@ -1206,7 +2030,7 @@ export class OrderingApp extends React.Component<Props, State> {
         return {
           id: sa.id, label: sa.label, street: sa.street, area: addressArea ? this.nm(addressArea.name) : sa.area,
           details: sa.details, selected: on,
-          delivery: addressArea ? `${t['home.deliverTo']} ${money(addressArea.deliveryFee)} ${t['common.currency']} · ${addressArea.deliveryMinutes} ${t['common.minutes']}` : '',
+          delivery: addressArea ? `${money(addressArea.deliveryFee)} ${t['common.currency']}${on && availability?.status === 'available' ? ` · ${availability.eta} ${t['common.minutes']}` : ''}` : '',
           bg: on ? 'var(--color-accent-100)' : 'transparent',
           dotBc: on ? red : 'var(--color-neutral-500)', dotBg: on ? red : 'transparent',
           pick: () => this.selectAddress(sa),
@@ -1227,7 +2051,7 @@ export class OrderingApp extends React.Component<Props, State> {
             bg: s.areaIdx === x.i ? 'var(--color-accent-100)' : 'transparent',
             dotBc: s.areaIdx === x.i ? red : 'var(--color-neutral-500)',
             dotBg: s.areaIdx === x.i ? red : 'transparent',
-            pick: () => this.setState({ areaIdx: x.i, selectedAddressId: null, quote: null }),
+            pick: () => this.setState({ areaIdx: x.i, selectedAddressId: null, quote: null, promoIssue: null }),
           }));
       })(),
       noAreaResults: (() => {
@@ -1262,10 +2086,11 @@ export class OrderingApp extends React.Component<Props, State> {
       notesCount: fill(t['item.notesCounter'], { n: s.notes.length, max: this.cfg.ordering.itemNoteMaxLength }),
       onNotes: (e: React.ChangeEvent<HTMLTextAreaElement>) => this.setState({ notes: e.target.value.slice(0, this.cfg.ordering.itemNoteMaxLength) }),
       qtyUp: () => this.setState((p) => ({ qty: Math.min(MAX_CART_LINE_QUANTITY, p.qty + 1) })),
-      qtyDown: () => s.qty === 1 ? this.backFromItem() : this.setState((p) => ({ qty: Math.max(1, p.qty - 1) })),
-      trashOp: s.qty <= 1 ? 1 : 0, minusOp: s.qty <= 1 ? 0 : 1,
+      qtyDown: () => !editingCart && s.qty === 1 ? this.backFromItem() : this.setState((p) => ({ qty: Math.max(1, p.qty - 1) })),
+      qtyDownDisabled: editingCart && s.qty <= 1,
+      trashOp: !editingCart && s.qty <= 1 ? 1 : 0, minusOp: editingCart || s.qty > 1 ? 1 : 0,
       itemTotal: item ? money(this.unitPrice(item, s.sel) * s.qty) : '0',
-      addLabel: miss > 0 ? fill(t['item.completeRequired'], { n: miss }) : t['item.addToCart'],
+      addLabel: miss > 0 ? fill(t['item.completeRequired'], { n: miss }) : t[editingCart ? 'cart.saveItem' : 'item.addToCart'],
       addDisabled: !item || miss > 0,
       addBg: miss > 0 ? 'var(--color-neutral-300)' : red,
       addFg: miss > 0 ? 'var(--cc-neutral-700)' : '#fff',
@@ -1277,14 +2102,29 @@ export class OrderingApp extends React.Component<Props, State> {
       showCartBar: sectionVisible(this.cfg, 'cartBar') && cartQty > 0 && (isLanding || s.screen === 'catalog'),
       hasCart: cartQty > 0, cartQty,
       cartEmpty: s.cart.length === 0, cartFull: s.cart.length > 0,
+      reviewItemOptions: this.itemEdit?.kind === 'reorder' || (editingCart && s.reviewItemOptions),
+      reorderReview: s.reorderReview.map(line => {
+        const canReview = Boolean(this.itemByKey(line.itemKey));
+        return {
+          id: line.id,
+          title: line.qty && line.qty > 1 ? `${line.qty} × ${line.name}` : line.name,
+          canReview,
+          review: () => this.reviewReorderItem(line.id),
+          skip: () => this.skipReorderItem(line.id),
+        };
+      }),
       emptyCartTitle: t['copy.emptyCartTitle'], emptyCartBody: t['copy.emptyCartBody'],
-      lines: s.cart.map((l, i): CartLineVM => ({
-        n: l.name, qty: l.qty, unit: money(l.unit), total: money(l.unit * l.qty),
-        image: this.itemByKey(l.itemKey)?.image || `item.${l.itemKey}`,
-        notes: l.notes, noteLine: l.notes.join(' · '),
-        trashOp: l.qty <= 1 ? 1 : 0, minusOp: l.qty <= 1 ? 0 : 1,
-        inc: () => this.lineQty(i, 1), dec: () => this.lineQty(i, -1), remove: () => this.removeLine(i),
-      })),
+      lines: s.cart.map((line, index): CartLineVM => {
+        const product = this.itemByKey(line.itemKey);
+        return {
+          n: line.name, qty: line.qty, unit: money(line.unit), total: money(line.unit * line.qty),
+          image: product?.image || `item.${line.itemKey}`,
+          notes: line.notes, noteLine: line.notes.join(' · '),
+          trashOp: line.qty <= 1 ? 1 : 0, minusOp: line.qty <= 1 ? 0 : 1,
+          edit: product ? () => this.editCartLine(line) : undefined,
+          inc: () => this.lineQty(index, 1), dec: () => this.lineQty(index, -1), remove: () => this.removeLine(index),
+        };
+      }),
 
       showUpsell: sectionVisible(this.cfg, 'cart.upsell') && this.flag('upsell', true),
       upsellTitle: t['copy.upsellTitle'], upsellHint: t['copy.upsellHint'],
@@ -1305,12 +2145,22 @@ export class OrderingApp extends React.Component<Props, State> {
       orderNoteMax: this.cfg.ordering.orderNoteMaxLength,
       onOrderNote: (e: React.ChangeEvent<HTMLTextAreaElement>) => { if (this.canEditCart()) this.setState({ orderNote: e.target.value.slice(0, this.cfg.ordering.orderNoteMaxLength) }); },
 
-      showPromo: sectionVisible(this.cfg, 'cart.promo') && this.flag('promoCodes', true) && this.promoActive,
-      promo: s.promo, promoOn: s.promoOn, discount: money(this.discount),
+      showPromo: Boolean(s.promo.trim()) || (showPromoSection && this.cfg.payment.promo.enabled),
+      promo: s.promo, promoOn: Boolean(promoCode), discount: money(this.discount),
       promoTitle: t['copy.promoTitle'], promoPlaceholder: t['copy.promoPlaceholder'],
-      promoCode: this.cfg.payment.promo.code, promoPercent: this.cfg.payment.promo.percent,
-      onPromo: (e: React.ChangeEvent<HTMLInputElement>) => { if (this.canEditCart()) this.setState({ promo: e.target.value }); },
-      applyPromo: () => this.setState({ promoOn: false, quote: null }),
+      promoCode, promoReadOnly: !showPromoSection,
+      promoApplyDisabled: !showPromoSection || !s.promo.trim() || s.busy || s.accountLoading,
+      promoMessage: s.promoIssue
+        ? s.promoIssue.key === 'cart.promoMinimum'
+          ? fill(t['cart.promoMinimum'], { amount: money(s.promoIssue.amount), currency: t['common.currency'] })
+          : t[s.promoIssue.key]
+        : promoCode ? fill(t['cart.promoVerified'], { code: promoCode, amount: money(this.discount), currency: t['common.currency'] }) : '',
+      promoMessageIsError: s.promoIssue != null,
+      promoRemoveLabel: t[s.promoIssue?.key === 'cart.promoFirstOrder' && s.promoIssue.previous
+        ? 'cart.reviewWithoutPromo' : 'cart.removePromo'],
+      onPromo: (e: React.ChangeEvent<HTMLInputElement>) => this.updatePromo(e.target.value),
+      applyPromo: this.applyPromo,
+      removePromo: this.removePromo,
 
       total: money(this.total),
       feeLabel: this.fee === 0 ? t['cart.free'] : money(this.fee) + ' ' + t['common.currency'],
@@ -1320,9 +2170,39 @@ export class OrderingApp extends React.Component<Props, State> {
       orderingPauseNotice: s.orderingPaused && ['menu', 'catalog', 'cats', 'item', 'cart', 'checkout'].includes(s.screen),
       checkoutLabel: s.orderingPaused && !s.pendingOrder ? t['cart.orderingPaused'] : s.busy || s.accountLoading ? t['cart.checking']
         : this.belowMin ? fill(t['cart.minOrder'], { amount: money(this.minOrder) }) : t['checkout.title'],
-      checkoutDisabled: this.belowMin || s.busy || s.accountLoading || (s.orderingPaused && !s.pendingOrder),
+      checkoutDisabled: this.belowMin || s.busy || s.accountLoading || ((s.orderingPaused || s.deliveryRecovery !== null || deliveryStatus === 'unavailable') && !s.pendingOrder),
 
       /* checkout */
+      deliveryRecovery: s.deliveryRecovery && s.cart.length > 0 && !s.pendingOrder ? {
+        message: this.deliveryRecoveryMessage(s.deliveryRecovery.issue),
+        retry: s.deliveryRecovery.issue === 'unavailable' && this.currentAddress() ? this.retryDeliveryQuote : undefined,
+        changeAddress: this.openAddressPicker,
+        busy: s.busy || s.accountLoading,
+        retryDisabled: s.screen === 'cart' && s.deliveryRecovery.target === 'checkout' && this.belowMin,
+      } : null,
+      checkoutAddress: this.currentAddress(),
+      checkoutEta: s.quote && Number.isFinite(s.quote.eta) && s.quote.eta > 0 ? s.quote.eta : null,
+      checkoutLineTotals,
+      checkoutPricing: checkoutAmountsToShow && {
+        subtotal: money(checkoutAmountsToShow.subtotal), total: money(checkoutAmountsToShow.finalTotal),
+        deliveryFee: s.quote ? money(s.quote.deliveryFee) : null,
+        promo: s.quote?.promoCode ? { code: s.quote.promoCode, discount: money(s.quote.discount) } : null,
+        rounding: Math.abs(rounding) >= 0.5 ? (rounding < 0 ? '−' : '+') + money(Math.abs(rounding)) : null,
+      },
+      checkoutPriceReview: s.priceReview && {
+        total: s.quote && s.quote.finalTotal !== s.priceReview.finalTotal ? fill(t['checkout.totalCompared'], {
+          before: money(s.priceReview.finalTotal), after: money(s.quote.finalTotal), currency: t['common.currency'],
+        }) : fill(t[s.quote ? 'checkout.totalUnchanged' : 'checkout.previousTotal'], {
+          amount: money(s.priceReview.finalTotal), currency: t['common.currency'],
+        }),
+        subtotal: s.quote && s.priceReview.subtotal !== s.quote.subtotal ? fill(t['checkout.subtotalCompared'], {
+          before: money(s.priceReview.subtotal), after: money(s.quote.subtotal), currency: t['common.currency'],
+        }) : '',
+      },
+      placeOrderLabel: s.busy
+        ? t[s.quote || s.pendingOrder ? 'checkout.sending' : 'checkout.refreshingPrices']
+        : t[s.pendingOrder ? 'checkout.placeOrder' : !s.quote ? 'checkout.refreshPrices'
+          : s.priceReview ? 'checkout.confirmUpdatedTotal' : 'checkout.placeOrder'],
       isLater: s.timeMode === 'later',
       asapW: s.timeMode === 'asap' ? 800 : 600,
       asapBc: s.timeMode === 'asap' ? red : div,
@@ -1335,19 +2215,32 @@ export class OrderingApp extends React.Component<Props, State> {
       placeOrder: this.placeOrder,
 
       /* confirmation */
-      orderNo: s.lastOrder ? s.lastOrder.no : '',
-      orderTotal: s.lastOrder ? money(s.lastOrder.total) : '0',
-      orderLines: s.lastOrder ? s.lastOrder.lines.map((l) => this.nm(l)) : [],
-      orderStage: (() => {
-        const status = s.lastOrder?.status?.toLowerCase() ?? '';
-        if (/dispatched|on_the_way|out_for_delivery|delivered|خرج للتوصيل|تم التوصيل/.test(status)) return 2;
-        if (/accepted|preparing|confirmed|قيد التحضير|تم القبول/.test(status)) return 1;
-        return 0;
-      })(),
+      orderLoaded: confirmation !== null,
+      orderUnavailable: s.orderUnavailable || (s.screen === 'confirm' && !confirmationNo),
+      retryTracking: this.refreshTracking,
+      orderNo: confirmationNo || '',
+      orderTotal: confirmation ? money(confirmation.total) : '0',
+      orderDelayed: confirmationDelayed,
+      orderOverdue: confirmationEstimate.overdue,
+      orderEta: confirmationEstimate.minutes,
+      orderLines: confirmation?.lines.map(line => isOrderLine(line) ? line : {
+        title: this.nm(line), modifiers: [], note: '',
+      }) ?? [],
+      orderAddress: confirmation?.address ?? null,
+      orderStage: orderProgress.findIndex(status => status === confirmationStatus),
+      orderStatusLabel: t['tracking.' + confirmationStatus],
+      orderNeedsSupport: confirmationEstimate.overdue || confirmationStatus === 'failed' || confirmationStatus === 'cancelled',
+      trackingInterrupted: s.trackingInterrupted,
 
       /* address */
       addrBack: this.backFromAddress,
       saveAddress: this.saveAddress,
+      askToRemoveAddress: addressBeingEdited ? this.askToRemoveAddress : undefined,
+      addressRemoval: addressBeingEdited && s.addressRemoval ? {
+        name: [addressBeingEdited.label, addressBeingEdited.street].filter(Boolean).join(' · '),
+        busy: s.addressRemoval === 'removing', failed: s.addressRemoval === 'error',
+        cancel: this.cancelAddressRemoval, confirm: this.removeAddress,
+      } : null,
       addressSaveLabel: !this.nm(s.addr.street).trim() ? t['address.enterStreet'] : (s.editingAddressId ? t['address.saveEdit'] : t['address.saveLabel']),
       canSaveAddress: Boolean(this.nm(s.addr.street).trim() && (s.addressPin || this.AREAS[addressAreaIdx])) && !s.busy,
       addressPinned: Boolean(s.addressPin),
@@ -1379,12 +2272,28 @@ export class OrderingApp extends React.Component<Props, State> {
       }),
 
       /* orders + account */
-      history: s.history.map((o): HistoryRowVM => ({
-        no: o.no, when: this.nm(o.when), total: money(o.total),
-        summary: [historyStatusLabel(o.status, t), o.branch, ...o.lines.map((line) => this.nm(line))].filter(Boolean).join(' · '),
-        reorder: () => { void this.reorder(o.no); },
-      })),
-      historyCount: fill(t['orders.count'], { n: s.history.length }),
+      history: s.history.map((o): HistoryRowVM => {
+        const status = orderStatus(o.status);
+        const delayed = status === 'waiting' && o.deliveryDelayed === true;
+        const estimate = !delayed && activeOrder(status) ? deliveryEstimate(o.eta ?? null, o.expectedAt, now)
+          : { minutes: null, overdue: false };
+        return {
+          no: o.no, when: this.nm(o.when), total: money(o.total),
+          summary: o.lines.map(line => isOrderLine(line) ? line.title : this.nm(line)).join(' · '),
+          status: delayed ? t['tracking.delayed'] : t['orders.status.' + status],
+          needsSupport: estimate.overdue || status === 'failed' || status === 'cancelled',
+          overdue: estimate.overdue,
+          eta: estimate.minutes,
+          detailsHref: validOrderNumber(o.no) ? pathFor('confirm', o.no) : null,
+          detailsLabel: t[activeOrder(status) ? 'orders.trackOrder' : 'orders.viewOrder'],
+          reorder: () => { void this.reorder(o.no); },
+        };
+      }),
+      historyCount: fill(t[s.historyNextCursor ? 'orders.loadedCount' : 'orders.count'], { n: s.history.length }),
+      historyHasMore: s.historyNextCursor !== null,
+      historyLoadingMore: s.historyLoadingMore,
+      historyPageError: s.historyPageError,
+      loadOlderOrders: this.loadOlderOrders,
       notificationsEnabled: s.notif,
       notifBg: s.notif ? red : 'transparent',
       notifKnob: s.notif ? '#fff' : '#201e1d',
@@ -1402,10 +2311,10 @@ export class OrderingApp extends React.Component<Props, State> {
       profileEdit: s.screen === 'profile' && s.signedIn,
       accountLanguage: s.screen === 'language',
       complaintOpen: s.screen === 'complaint' && s.signedIn,
-      goComplaint: () => {
-        if (s.signedIn) this.go('complaint');
-        else { this.setState({ desiredAfterAuth: 'complaint' }); this.go('signin'); }
-      },
+      complaintOrderNo: complaintOrder?.scope === this.scope && this.scope === readCustomerSession()?.user?.id &&
+        typeof complaintOrder.no === 'string' ? complaintOrder.no : null,
+      goComplaint: () => this.openComplaint(),
+      goOrderComplaint: (orderNo) => this.openComplaint(orderNo),
       profileEditName: s.profileEditName ?? [s.profile?.firstName, s.profile?.lastName].filter(Boolean).join(' '),
       profileEmail: s.signedIn ? readCustomerSession()?.user?.email ?? '' : '',
       openProfile: this.openProfile,
@@ -1439,7 +2348,7 @@ export class OrderingApp extends React.Component<Props, State> {
       tabAccountSw: tabOn('account') ? 2.4 : 1.9,
 
       goMenu: () => this.go('catalog'), goCart: () => this.go('cart'), goCheckout: this.reviewCheckout,
-      goOrders: () => this.go('orders'), goAccount: () => this.go('account'), goAddress: this.openAddressPicker,
+      goOrders: () => this.go('orders'), goOrder: this.openOrder, goAccount: () => this.go('account'), goAddress: this.openAddressPicker,
       goSignin: this.accountAction,
     };
   }

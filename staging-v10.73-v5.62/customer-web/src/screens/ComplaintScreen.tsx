@@ -18,6 +18,7 @@ function readPhoto(file: File): Promise<string> {
 
 export function ComplaintScreen({ v }: { v: ViewModel }) {
   const t = v.t;
+  const linkedOrder = v.complaintOrderNo;
   const [category, setCategory] = useState('');
   const [order, setOrder] = useState('');
   const [details, setDetails] = useState('');
@@ -40,7 +41,7 @@ export function ComplaintScreen({ v }: { v: ViewModel }) {
       const attachment = photo ? { type: photo.type, data: await readPhoto(photo) } : undefined;
       requestId.current ||= crypto.randomUUID();
       const result = await customerRequest<{ reference: string }>('complaint-submit', {
-        requestId: requestId.current, category, details, orderNo: order || undefined, photo: attachment,
+        requestId: requestId.current, category, details, orderNo: linkedOrder || order || undefined, photo: attachment,
       });
       if (!/^CP-\d+$/.test(result.reference)) throw new Error('Invalid complaint confirmation');
       setReference(result.reference);
@@ -80,7 +81,12 @@ export function ComplaintScreen({ v }: { v: ViewModel }) {
             {types.map((code) => <button key={code} type="button" aria-pressed={code === category} onClick={() => setCategory(code)}>{t['complaint.type.' + code]}</button>)}
           </div>
         </div>
-        {v.history.length > 0 && <div className="cc-complaint-field">
+        {linkedOrder ? <div className="cc-complaint-field">
+          <h2>{t['complaint.linkedOrder']}</h2>
+          <p className="cc-complaint-phone" data-testid="complaint-linked-order">
+            <bdi dir="ltr">{/^\d+$/.test(linkedOrder) ? 'CC-' + linkedOrder : linkedOrder}</bdi>
+          </p>
+        </div> : v.history.length > 0 && <div className="cc-complaint-field">
           <h2 id="cc-complaint-order-label">{t['complaint.order']} <small>{t['complaint.optional']}</small></h2>
           <div className="cc-complaint-orders cc-x" role="group" aria-labelledby="cc-complaint-order-label">
             {v.history.slice(0, 10).map((entry) => <button type="button" key={entry.no} aria-pressed={entry.no === order} onClick={() => setOrder(entry.no === order ? '' : entry.no)}>
