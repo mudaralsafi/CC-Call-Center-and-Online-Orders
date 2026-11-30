@@ -1448,6 +1448,11 @@ function modifierOptionAvailable(option,branch){const id=modifierOptionId(option
 function modifierQuantity(modifier){const q=Number(modifier?.quantity??modifier?.qty??1);return Number.isInteger(q)&&q>0?q:1}
 function modifierDisplayLabel(modifier){const name=String(modifier?.name||'').trim(),quantity=modifierQuantity(modifier);return quantity>1||modifier?.repeatable===true?`${quantity} × ${name}`:name}
 function modifierLineAmount(modifier){return Number(modifier?.price||0)*modifierQuantity(modifier)}
+function modifierSelectionSignature(modifiers){
+ return JSON.stringify((modifiers||[]).map(m=>JSON.stringify([
+  modifierOptionId(m)||String(m.name||'').trim().toLowerCase(),modifierQuantity(m)
+ ])).sort());
+}
 function normalizedCartNote(note){return String(note||'').trim().replace(/\s+/g,' ').toLowerCase()}
 function cartLineSignature(line){const mods=(line?.modifiers||[]).map(m=>`${String(m.optionId||'').trim()}|${String(m.name||'').trim().toLowerCase()}|${Number(m.price||0)}|${modifierQuantity(m)}`).sort();return JSON.stringify([String(line?.sku||''),mods,normalizedCartNote(line?.note)])}
 function upsertCartLine(line,editingIndex=null){const signature=cartLineSignature(line),match=state.cart.findIndex((x,index)=>index!==editingIndex&&cartLineSignature(x)===signature);if(match>=0){state.cart[match].qty=Math.max(1,Number(state.cart[match].qty||0)+Number(line.qty||0));if(Number.isInteger(editingIndex))state.cart.splice(editingIndex,1);return}if(Number.isInteger(editingIndex))state.cart[editingIndex]=line;else state.cart.push(line)}
@@ -1493,8 +1498,13 @@ function addItem(){
  const i=state.modalItem,mode=state.modalMode||'add',groups=mode==='required-add'?requiredModifierGroups(i):itemMods(i);
  for(let gi=0;gi<groups.length;gi++){const g=groups[gi],group=$('modifierArea').querySelectorAll('.mod-group')[gi],n=Math.max(0,Number(group?.dataset.selectedCount)||0),min=Number(g.minSelect??(g.required?1:0)),max=Number(g.maxSelect??(g.type==='single'?1:999));if(n<min)return alert(`Select at least ${min} option${min===1?'':'s'} from ${g.name}`);if(max>0&&n>max)return alert(`Select no more than ${max} option${max===1?'':'s'} from ${g.name}`)}
  const mods=chosenMods(),q=Math.max(1,+$('modalQty').value||1),note=mode==='required-add'?'':$('itemNote').value.trim();
- const line={id:state.modalEditIndex!==null?(state.cart[state.modalEditIndex]?.id||Date.now()+Math.random()):Date.now()+Math.random(),sku:i.sku,name:i.name,category:i.category,qty:q,basePrice:i.price,unitPrice:i.price+mods.reduce((sum,m)=>sum+modifierLineAmount(m),0),modifiers:mods,note};
- upsertCartLine(line,mode==='edit'&&state.modalEditIndex!==null?state.modalEditIndex:null);
+ const editIndex=mode==='edit'?state.modalEditIndex:null,previous=editIndex===null?null:state.cart[editIndex];
+ if(state.editingOrderId&&previous&&q===Number(previous.qty)&&modifierSelectionSignature(previous.modifiers)===modifierSelectionSignature(mods)){
+  state.cart[editIndex]={...previous,note};
+ }else{
+  const line={...(previous||{id:Date.now()+Math.random()}),sku:i.sku,name:i.name,category:i.category,qty:q,basePrice:i.price,unitPrice:i.price+mods.reduce((sum,m)=>sum+modifierLineAmount(m),0),modifiers:mods,note};
+  upsertCartLine(line,editIndex);
+ }
  $('itemModal').classList.add('hidden');state.modalEditIndex=null;state.modalMode='add';renderCart();
 }
 function renderCart(){
@@ -1974,20 +1984,32 @@ async function submitEditedOrderAtomic(order,snapshot,revision,changeMode,replac
 }
 function beepAlert(){if(!state.soundEnabled)return;try{const C=window.AudioContext||window.webkitAudioContext,ctx=new C(),osc=ctx.createOscillator(),gain=ctx.createGain();osc.frequency.value=880;gain.gain.value=.08;osc.connect(gain);gain.connect(ctx.destination);osc.start();setTimeout(()=>{osc.stop();ctx.close()},350)}catch(e){}}
 function reviewFail(message,focusId=null){return setFlowValidation('reviewValidationMsg',message,focusId,'error')}
+function sameOrderItemsForNote(current,saved){
+ return current.length===saved.length&&current.every((line,index)=>{
+  const draft=saved[index],lineId=String(line.id??''),draftId=String(draft.id??'');
+  // Older order lines can gain a local ID when edited in the POS.
+  return (!lineId||!draftId||lineId===draftId)&&line.sku===draft.sku&&line.name===draft.name&&
+   Number(line.qty)===Number(draft.qty)&&Number(line.basePrice??line.unitPrice)===Number(draft.basePrice??draft.unitPrice)&&
+   Number(line.unitPrice)===Number(draft.unitPrice)&&modifierSelectionSignature(line.modifiers)===modifierSelectionSignature(draft.modifiers);
+ });
+}
 async function confirmAcceptedOrderEdit(order){
  const submissionAccountId=state.sessionUser?.id;
  clearFlowValidation('reviewValidationMsg');
  if(!state.cart.length)return reviewFail(dashboardText('يجب أن يحتوي الطلب على مادة واحدة على الأقل.','The order must contain at least one item.'),null);
  if(state.revisionSubmitInFlight)return;
- const changedAt=new Date().toISOString(),before=orderWithApprovedRevisionSnapshot(order),snapshot=JSON.parse(JSON.stringify(before));
+ const changedAt=new Date().toISOString(),before=orderWithApprovedRevisionSnapshot(order);
  // Accepted orders are intentionally narrow: only items, quantities, modifiers,
  // item notes, and the general order note are submitted from the edit screen.
+ let snapshot=revisionClone(before);
  snapshot.items=JSON.parse(JSON.stringify(state.cart));
  snapshot.generalNotes=String($('generalNotes').value||'').trim();
+ const notesShareItems=sameOrderItemsForNote(before.items||[],snapshot.items);
+ if(notesShareItems)snapshot=buildNoteOnlySnapshot(order,snapshot);
  const revision=buildRevisionRecord('accepted-order-edit',before,snapshot,changedAt);
  if(!revision.changes.length)return reviewFail(dashboardText('لم يتم اكتشاف أي تغييرات في الطلب.','No order changes were detected.'),null);
  const noteOnly=revision.changes.every(change=>['item-note','order-note'].includes(change.kind));
- const changeMode=noteOnly?'note':'revision',submitSnapshot=noteOnly?buildNoteOnlySnapshot(order,snapshot):snapshot;
+ const changeMode=noteOnly?'note':'revision',submitSnapshot=noteOnly&&!notesShareItems?buildNoteOnlySnapshot(order,snapshot):snapshot;
  const confirmBtn=$('confirmOrder'),oldText=confirmBtn?.textContent||'Confirm & Send';state.revisionSubmitInFlight=true;if(confirmBtn){confirmBtn.disabled=true;confirmBtn.textContent=dashboardText('جارٍ إرسال التعديل...','Sending Changes...')}
  let updated=null;
  try{updated=await submitEditedOrderAtomic(order,submitSnapshot,revision,changeMode,state.reopenedSubmissionId)}
