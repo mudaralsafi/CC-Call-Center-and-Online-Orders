@@ -597,8 +597,15 @@ Deno.serve(async (req) => {
 
       const [customer] = await readRows(`cc_customers_core?select=id&auth_user_id=eq.${encodeURIComponent(auth.uid)}&limit=1`);
       if (!customer) return json({ error: "Delivery address not found" }, 404);
-      const [address] = await readRows(`cc_customer_addresses_core?select=area&id=eq.${addressId}&customer_id=eq.${encodeURIComponent(customer.id)}&is_active=eq.true&limit=1`);
+      const [address] = await readRows(`cc_customer_addresses_core?select=area,location_source,latitude,longitude&id=eq.${addressId}&customer_id=eq.${encodeURIComponent(customer.id)}&is_active=eq.true&limit=1`);
       if (!address) return json({ error: "Delivery address not found" }, 404);
+      if (address.location_source === "customer_web_boundary") {
+        const pin = deliveryPin(address);
+        const location = pin ? await lookupDeliveryLocation(pin) : null;
+        if (location?.status !== "matched" || location.area.routingKey !== address.area) {
+          return json({ availability: { available: false } });
+        }
+      }
 
       const { response, body: route } = await rpc("cc_route_customer_channel_order_secure", {
         p_channel_code: CUSTOMER_CHANNEL,
