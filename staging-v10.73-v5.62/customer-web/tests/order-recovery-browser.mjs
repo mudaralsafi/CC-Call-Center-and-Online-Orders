@@ -345,12 +345,12 @@ try {
   tracked.status='accepted';
   tracked.expectedAt=new Date(await page.evaluate(()=>Date.now())+42*60_000-10_000).toISOString();
   await el('confirmation.button.020').click();
-  await el('orders.div.009').getByRole('status').filter({hasText:'Preparing your order'}).waitFor();
+  await el('orders.div.009').getByRole('status').filter({hasText:'Accepted'}).waitFor();
   await el('orders.div.005').getByText(/Expected arrival · 42 min/).waitFor();
   tracked.expectedAt=new Date(await page.evaluate(()=>Date.now())-1000).toISOString();
   await page.clock.fastForward(16_000);
   await historyOrder.getByRole('status').filter({hasText:'Your order is past its estimated arrival time.'}).waitFor();
-  await historyOrder.getByRole('status').filter({hasText:'Preparing your order'}).waitFor();
+  await historyOrder.getByRole('status').filter({hasText:'Accepted'}).waitFor();
   assert.equal(await historyOrder.getByText(/Expected arrival/).count(),0);
   await historyOrder.getByRole('button',{name:'Contact support',exact:true}).click();
   await page.getByTestId('complaint-linked-order').filter({hasText:'CC-12345'}).waitFor();
@@ -377,7 +377,7 @@ try {
   await page.getByRole('button',{name:'Other',exact:true}).waitFor();
   assert.equal(await page.getByTestId('complaint-linked-order').count(),0);
   await page.goto(base+'/orders?lang=ar');
-  await el('orders.div.009').getByRole('status').filter({hasText:'تعذّر التوصيل'}).waitFor();
+  await el('orders.div.009').getByRole('status').filter({hasText:'تعذر التوصيل'}).waitFor();
   tracked.status='accepted';
   await page.reload();
   await historyOrder.getByRole('status').filter({hasText:'طلبك متأخر عن الوقت المتوقع.'}).waitFor();
@@ -535,7 +535,7 @@ try {
     await page.clock.fastForward(16_000);
     await (await headRefresh).finished();
     await historyOrder.first().getByText('CC-51106',{exact:true}).waitFor();
-    await olderActive.getByRole('status').filter({hasText:'Preparing your order'}).waitFor();
+    await olderActive.getByRole('status').filter({hasText:'Accepted'}).waitFor();
     assert.equal(await historyOrder.count(),101);
 
     await more.click();

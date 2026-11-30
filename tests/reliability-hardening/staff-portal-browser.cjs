@@ -25,6 +25,7 @@ async function verifyRejectedEditNotice(page) {
   const reason = 'QA reason & <em>literal</em>';
   const notice = '.pending-branch-event.rejected';
   const tile = page.locator('#todayLiveOrders [data-v9-order="' + order.id + '"]');
+  await page.locator('[data-call-nav="dashboard"]').click();
   await apply(order);
   await tile.locator('.mini-order-number').click();
   const details = page.locator('#orderDetailsModal');

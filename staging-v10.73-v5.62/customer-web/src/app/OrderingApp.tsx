@@ -225,9 +225,6 @@ interface State {
 }
 
 type Group = ModifierGroupConfig;
-type ItemEdit = { kind: 'cart' | 'reorder'; id: string };
-type ItemEditorValues = Pick<State, 'qty' | 'sel' | 'notes' | 'reviewItemOptions'>;
-
 type DeliveryAvailability = { available: true; eta: number } | { available: false };
 type AddressAvailability = { address: CustomerAddress } & (
   { status: 'checking' | 'unavailable' | 'error' } | { status: 'available'; eta: number }
@@ -1577,7 +1574,6 @@ export class OrderingApp extends React.Component<Props, State> {
       const order: HistoryOrder = {
         ...trackingDetails(created), when: this.t['orders.today'],
         total: Number(created.finalTotal || 0), status: String(created.status || 'waiting'),
-        branch: created.branch,
         address: created.address,
         lines: this.presentOrderLines(items),
       };
