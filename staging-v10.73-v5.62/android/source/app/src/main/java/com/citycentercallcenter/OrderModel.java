@@ -9,8 +9,17 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.TimeZone;
 
 final class OrderModel {
+    // The branch sorts and displays the same timestamp format on every order update.
+    // SimpleDateFormat is mutable, so each thread keeps its own formatter.
+    private static final ThreadLocal<SimpleDateFormat> UTC_TIMESTAMP_FORMAT = ThreadLocal.withInitial(() -> {
+        SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US);
+        format.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return format;
+    });
+
     final JSONObject raw;
     final int contentVersion;
     final String id;
@@ -267,9 +276,7 @@ final class OrderModel {
         try {
             String x=iso.trim();
             String main=x.length()>=19?x.substring(0,19):x;
-            SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss",Locale.US);
-            f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
-            long ms=f.parse(main).getTime();
+            long ms=UTC_TIMESTAMP_FORMAT.get().parse(main).getTime();
             int dot=x.indexOf('.',19);
             if(dot==19){int j=20;while(j<x.length()&&Character.isDigit(x.charAt(j)))j++;String frac=x.substring(20,j);if(!frac.isEmpty()){while(frac.length()<3)frac+="0";if(frac.length()>3)frac=frac.substring(0,3);ms+=Integer.parseInt(frac);}}
             if(x.endsWith("Z")||x.endsWith("z"))return ms;
