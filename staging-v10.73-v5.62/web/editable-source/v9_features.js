@@ -49,7 +49,7 @@ function compactOrder(o){
  const cancelMeta=cancelled&&(cancelReason||cancelEvent?.by)?`<div class="dashboard-cancel-meta">${cancelReason?`<span><b>${reasonTitle}:</b> ${esc(cancelReason)}</span>`:''}${cancelEvent?.by?`<span><b>${lang()==='ar'?'تم بواسطة':'By'}:</b> ${esc(cancelEvent.by)}</span>`:''}</div>`:'';
  const pending=typeof pendingBranchEvent==='function'?pendingBranchEvent(o):null;
  const pendingMeta=pending?`<div class="pending-branch-event ${esc(pending.kind)}"><strong>${esc(pending.label)}</strong>${pending.summary?`<span>${esc(pending.summary)}</span>`:''}${pending.at?`<time>${esc(fmt(pending.at))}</time>`:''}</div>`:'';
- return `<article class="dashboard-order-mini operational-mini clickable-order" data-v9-order="${esc(o.id)}" tabindex="0"><div class="dashboard-order-mini-main"><div class="dashboard-order-identity"><div class="mini-customer">${esc((o.firstName||'')+' '+(o.lastName||''))}</div><b class="mini-order-number">#${esc(o.orderNo)}</b><button class="order-phone-copy" data-copy-phone="${phone}" type="button"><span>${phone}</span><i class="cc-inline-icon cc-phone-icon" aria-hidden="true"></i></button></div><div class="dashboard-order-timeline"><span class="status ${esc(statusOf(o))}">${esc(displayStatus(o))}</span><span class="dashboard-time-line"><i class="cc-inline-icon cc-clock-icon" aria-hidden="true"></i><small>${orderLabel}: <b>${esc(time)}</b></small></span>${endedTime?`<span class="dashboard-time-line"><i class="cc-inline-icon ${terminalIcon}" aria-hidden="true"></i><small>${terminalLabel}: <b>${esc(endedTime)}</b></small></span>`:''}${timing.text?`<span class="dashboard-time-line"><i class="cc-inline-icon cc-clock-icon" aria-hidden="true"></i><small>${durationLabel}: <b class="order-countdown ${esc(timing.kind)}" data-order-clock="${esc(o.id)}">${esc(timing.text)}</b></small></span>`:''}</div></div>${pendingMeta}${cancelMeta}<div class="dashboard-order-total"><span class="cc-inline-icon cc-receipt-icon" aria-hidden="true"></span><b>${cash(o.finalTotal)}</b></div></article>`;
+ return `<article class="dashboard-order-mini operational-mini clickable-order" data-v9-order="${esc(o.id)}" tabindex="0"><div class="dashboard-order-mini-main"><div class="dashboard-order-identity"><div class="mini-customer">${esc((o.firstName||'')+' '+(o.lastName||''))}</div><b class="mini-order-number">#${esc(o.orderNo)}</b><button class="order-phone-copy" data-copy-phone="${phone}" type="button"><span>${phone}</span><i class="cc-inline-icon cc-phone-icon" aria-hidden="true"></i></button></div><div class="dashboard-order-timeline"><span class="status ${esc(statusOf(o))}">${esc(displayStatus(o))}</span><span class="dashboard-time-line"><i class="cc-inline-icon cc-clock-icon" aria-hidden="true"></i><small>${orderLabel}: <b>${esc(time)}</b></small></span>${endedTime?`<span class="dashboard-time-line"><i class="cc-inline-icon ${terminalIcon}" aria-hidden="true"></i><small>${terminalLabel}: <b>${esc(endedTime)}</b></small></span>`:''}${timing.text?`<span class="dashboard-time-line"><i class="cc-inline-icon cc-clock-icon" aria-hidden="true"></i><small>${durationLabel}: <b class="order-countdown ${esc(timing.kind)}" data-order-clock="${esc(o.id)}">${esc(timing.text)}</b></small></span>`:''}</div></div>${pendingMeta}${modificationRejectionHtml(o)}${cancelMeta}<div class="dashboard-order-total"><span class="cc-inline-icon cc-receipt-icon" aria-hidden="true"></span><b>${cash(o.finalTotal)}</b></div></article>`;
 }
 
 function agentStatusRow(o,withActions){
@@ -67,7 +67,7 @@ function agentStatusRow(o,withActions){
  }
  const pending=typeof pendingBranchEvent==='function'?pendingBranchEvent(o):null;
  const note=pending?`${esc(pending.label)}${pending.summary?`: ${esc(pending.summary)}`:''}${pending.at?` · ${esc(fmt(pending.at))}`:''}`:'';
- return `<article class="agent-order-row order-card" data-order="${id}" data-v9-order="${id}" tabindex="0"><div class="agent-order-main"><b>${esc((o.firstName||'')+' '+(o.lastName||''))}</b><small>#${esc(o.orderNo||o.id)}</small></div><div class="agent-order-cell"><button class="order-phone-copy" data-copy-phone="${phone}" type="button">${phone}</button><small>${esc(o.branch||'—')}</small></div><div class="agent-order-cell"><b>${esc(placedTime)}</b><small>${esc(placedDate)}</small></div><div class="agent-order-cell"><b>${cash(o.finalTotal)}</b><small>${esc(timing.text||'')}</small></div><span class="agent-order-status ${esc(status)}">${esc(displayStatus(o))}</span><div class="agent-order-actions">${actions}</div>${note?`<div class="agent-order-note">${note}</div>`:''}</article>`;
+ return `<article class="agent-order-row order-card" data-order="${id}" data-v9-order="${id}" tabindex="0"><div class="agent-order-main"><b>${esc((o.firstName||'')+' '+(o.lastName||''))}</b><small>#${esc(o.orderNo||o.id)}</small></div><div class="agent-order-cell"><button class="order-phone-copy" data-copy-phone="${phone}" type="button">${phone}</button><small>${esc(o.branch||'—')}</small></div><div class="agent-order-cell"><b>${esc(placedTime)}</b><small>${esc(placedDate)}</small></div><div class="agent-order-cell"><b>${cash(o.finalTotal)}</b><small>${esc(timing.text||'')}</small></div><span class="agent-order-status ${esc(status)}">${esc(displayStatus(o))}</span><div class="agent-order-actions">${actions}</div>${note?`<div class="agent-order-note">${note}</div>`:''}${modificationRejectionHtml(o)}</article>`;
 }
 
 function refreshDashboardHeaderTime(){const el=document.getElementById('globalLastUpdate');if(!el)return;const now=new Date().toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'});el.textContent=lang()==='ar'?`آخر تحديث: ${now}`:`Last update: ${now}`}
@@ -120,6 +120,13 @@ function showStatusPage(kind){
 
 function infoRow(label,value){return `<div class="order-detail-row"><span>${esc(label)}</span><b>${value||'—'}</b></div>`}
 function itemHtml(i){const mods=Array.isArray(i.modifiers)?i.modifiers:[];return `<div class="order-detail-item"><div class="order-detail-item-top"><b>${esc(i.qty||1)} × ${esc(i.name||direct('Item','مادة'))}</b><b>${cash((Number(i.unitPrice||i.basePrice||0))*Number(i.qty||1))}</b></div>${mods.length?`<div class="order-detail-mods">${mods.map(m=>`<span>${esc(modifierDisplayLabel(m))}${Number(m.price||0)>0?' +'+cash(Number(m.price)*modifierQty(m)):''}</span>`).join('')}</div>`:''}${i.note?`<div class="order-detail-note"><b>${direct('Note:','ملاحظة:')}</b> ${esc(i.note)}</div>`:''}</div>`}
+function refreshDetailsRejection(){
+ const modal=document.getElementById('orderDetailsModal');
+ if(!modal?.dataset.orderId||modal.classList.contains('hidden'))return;
+ const target=document.getElementById('orderDetailsRejection');
+ const html=modificationRejectionHtml(byId(modal.dataset.orderId));
+ if(target&&target.dataset.notice!==html){target.dataset.notice=html;target.innerHTML=html;}
+}
 function openDetails(id){
  const o=byId(id);if(!o)return;
  const modal=document.getElementById('orderDetailsModal'),body=document.getElementById('orderDetailsBody'),actions=document.getElementById('orderDetailsActions');if(!modal||!body)return;
@@ -131,6 +138,7 @@ function openDetails(id){
  const pending=typeof pendingBranchEvent==='function'?pendingBranchEvent(o):null;
  const timeline=Array.isArray(o.statusHistory)&&o.statusHistory.length?o.statusHistory.slice().reverse().map(h=>`<div class="order-timeline-row"><span>${fmt(h.at)}</span><div><b>${esc(localize(h.status||''))}</b><div class="helper">${esc(h.by||'')}</div></div></div>`).join(''):'—';
  body.innerHTML=`
+ <div id="orderDetailsRejection" aria-live="polite"></div>
  <div class="order-details-grid">
   <section class="order-detail-section"><h3>${tr('customer')}</h3>${infoRow(tr('phone'),`<button class="order-phone-copy" data-copy-phone="${esc(o.phone||'')}" type="button">${esc(o.phone||'—')}</button>`)}${infoRow(direct('Name','الاسم'),esc((o.firstName||'')+' '+(o.lastName||'')))}${flagList?infoRow(direct('Flags','العلامات'),esc(flagList)):''}${o.customerNotes?infoRow(tr('customerNotes'),esc(o.customerNotes)):''}</section>
   <section class="order-detail-section"><h3>${tr('delivery')}</h3>${infoRow(tr('assignedBranch'),esc(o.branch||'—'))}${infoRow(tr('created'),fmt(o.createdAt))}${infoRow(tr('deliveryTime'),o.deliveryWhen==='later'?`${tr('scheduled')}: ${fmt(o.scheduledAt)}`:tr('deliveryNow'))}${infoRow(tr('eta'),esc((o.eta||'—')+' '+direct('min','دقيقة')))}${infoRow(tr('address'),addressText(o.address))}</section>
@@ -141,7 +149,9 @@ function openDetails(id){
  </div>`;
  if(typeof bindCopyPhoneButtons==='function')bindCopyPhoneButtons(body);
  if(actions){let buttons=`<button class="secondary" data-v9-detail-action="close">${tr('close')}</button>`;if(isLive(o)){buttons+=`<button class="secondary" data-v9-detail-action="edit">${tr('editRevise')}</button>`;if(typeof canCancelOrder==='function'&&canCancelOrder(o))buttons+=`<button class="secondary danger-lite" data-v9-detail-action="cancel">${tr('cancelOrder')}</button>`}buttons+=`<button class="secondary" data-v9-detail-action="audit">${tr('audit')}</button>`;actions.innerHTML=buttons;actions.querySelectorAll('[data-v9-detail-action]').forEach(b=>b.onclick=()=>{const a=b.dataset.v9DetailAction;if(a==='close')return closeDetails();closeDetails();if(typeof openOrderAction==='function')openOrderAction(o.id,a)})}
+ modal.dataset.orderId=String(id);
  modal.classList.remove('hidden');document.body.classList.add('order-details-open');
+ refreshDetailsRejection();
 }
 function closeDetails(){document.getElementById('orderDetailsModal')?.classList.add('hidden');document.body.classList.remove('order-details-open')}
 window.CC_OPEN_ORDER_DETAILS=openDetails;
@@ -173,7 +183,7 @@ function installWrappers(){
   coreRenderLiveOrders=typeof renderLiveOrders==='function'?renderLiveOrders:null;
   if(coreShowPage){showPage=function(p){hideCustomPages();const r=coreShowPage(p);if(p==='dashboard')setTimeout(renderHomeLists,0);return r}}
   if(coreRenderDashboard){renderDashboard=function(){const r=coreRenderDashboard();renderHomeLists();return r}}
-  if(coreRenderLiveOrders){renderLiveOrders=function(){renderStatusList('liveOrders',currentStatusKind==='waiting'?isWaiting:isActive,true);if(!document.getElementById('deliveredOrdersPage')?.classList.contains('hidden'))renderStatusList('deliveredOrders',isDelivered,false);if(!document.getElementById('cancelledOrdersPage')?.classList.contains('hidden'))renderStatusList('cancelledOrders',isCancelled,false)}}
+  if(coreRenderLiveOrders){renderLiveOrders=function(){renderStatusList('liveOrders',currentStatusKind==='waiting'?isWaiting:isActive,true);if(!document.getElementById('deliveredOrdersPage')?.classList.contains('hidden'))renderStatusList('deliveredOrders',isDelivered,false);if(!document.getElementById('cancelledOrdersPage')?.classList.contains('hidden'))renderStatusList('cancelledOrders',isCancelled,false);refreshDetailsRejection();}}
  }catch(e){console.error('v9 wrapper install failed',e)}
 }
 function bindNav(){

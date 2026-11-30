@@ -148,6 +148,7 @@ body.call-center-header-nav .top-controls{grid-area:controls;justify-self:start;
 #callApp .agent-order-status.delivered{background:#e9faef;color:#08783b}
 #callApp .agent-order-status.cancelled{background:#fff0f1;color:#b42318}
 #callApp .agent-order-note{grid-column:1/-1;padding:7px 10px;border:1px solid #fed7aa;border-radius:7px;background:#fff8ed;color:#8a4210;font-size:12px}
+#callApp .agent-order-row > .pending-branch-event.rejected{grid-column:1/-1;margin-top:0}
 #callApp .agent-order-actions{display:flex;gap:6px;justify-content:flex-end}
 #callApp .agent-order-actions button{min-height:34px;padding:0 10px;font-size:11px}
 #callApp .status-page-empty{min-height:340px;display:grid;place-items:center;border:1px dashed #cdd6e2;border-radius:13px;background:#fff;color:var(--agent-muted)}
