@@ -216,11 +216,11 @@ html[dir="ltr"] #adminApp.cc-admin-nav-open .cc-admin-sidebar,html[dir="rtl"] #a
 /* Customer Web channel manager. All selectors are isolated so existing
    Call Center operational screens retain the v10.73 layout and behavior. */
 #adminCustomerChannel .cc-channel-isolation-badge{display:inline-flex;align-items:center;gap:7px;margin:0 0 16px;padding:8px 11px;border:1px solid #b9dfc8;border-radius:999px;background:#eef9f2;color:#17643a;font-size:12px;font-weight:800}
-:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-loading,:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-error,:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-empty{padding:22px;border:1px solid #e1e3e8;border-radius:11px;background:#fff;color:#68707d;text-align:center}
-:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-error{border-color:#f1b9b7;background:#fff4f3;color:#9d211c}
-:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-message{display:none;margin:0 0 13px;padding:10px 12px;border-radius:9px;font-size:13px;font-weight:750}
-:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-message.success{display:block;border:1px solid #b9dfc8;background:#eef9f2;color:#17643a}
-:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-message.error{display:block;border:1px solid #f1b9b7;background:#fff4f3;color:#9d211c}
+:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-loading,:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-error,:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-empty{padding:22px;border:1px solid #e1e3e8;border-radius:11px;background:#fff;color:#68707d;text-align:center}
+:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-error{border-color:#f1b9b7;background:#fff4f3;color:#9d211c}
+:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-message{display:none;margin:0 0 13px;padding:10px 12px;border-radius:9px;font-size:13px;font-weight:750}
+:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-message.success{display:block;border:1px solid #b9dfc8;background:#eef9f2;color:#17643a}
+:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-message.error{display:block;border:1px solid #f1b9b7;background:#fff4f3;color:#9d211c}
 #adminCustomerChannel .cc-channel-summary{display:grid;grid-template-columns:repeat(6,minmax(100px,1fr));gap:9px;margin:0 0 16px}
 #adminCustomerChannel .cc-channel-summary>div{padding:12px;border:1px solid #e1e3e8;border-radius:10px;background:#fff}
 #adminCustomerChannel .cc-channel-summary b{display:block;color:var(--cc-blue-dark,#10182f);font-size:20px;line-height:1.15}
@@ -229,39 +229,39 @@ html[dir="ltr"] #adminApp.cc-admin-nav-open .cc-admin-sidebar,html[dir="rtl"] #a
 #adminCustomerChannel .cc-channel-tab{flex:0 0 auto;min-height:42px;padding:9px 3px;border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:#59616d;font-size:13px;font-weight:800;box-shadow:none}
 #adminCustomerChannel .cc-channel-tab.active{border-bottom-color:var(--cc-red,#e51c2a);color:var(--cc-blue-dark,#10182f)}
 #adminCustomerChannel .cc-channel-panel-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-card{min-width:0;padding:16px;border:1px solid #e0e2e7;border-radius:11px;background:#fff;box-shadow:none}
-:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-card.wide{grid-column:1/-1}
-:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:0 0 14px;padding:0 0 12px;border-bottom:1px solid #eceef1}
-:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-card-head h3{margin:2px 0 0;color:var(--cc-blue-dark,#10182f);font-size:17px}
-:is(#adminCustomerChannel, #menuOnlineCatalog) .cc-channel-kicker{color:var(--cc-red,#e51c2a);font-size:10.5px;font-weight:900;letter-spacing:.05em;text-transform:uppercase}
+:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-card{min-width:0;padding:16px;border:1px solid #e0e2e7;border-radius:11px;background:#fff;box-shadow:none}
+:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-card.wide{grid-column:1/-1}
+:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:0 0 14px;padding:0 0 12px;border-bottom:1px solid #eceef1}
+:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-card-head h3{margin:2px 0 0;color:var(--cc-blue-dark,#10182f);font-size:17px}
+:is(#adminCustomerChannel, #websiteMenuCategories) .cc-channel-kicker{color:var(--cc-red,#e51c2a);font-size:10.5px;font-weight:900;letter-spacing:.05em;text-transform:uppercase}
 #adminCustomerChannel .cc-channel-status{display:inline-flex;padding:5px 8px;border-radius:999px;background:#eef9f2;color:#17643a;font-size:11px;font-weight:850;white-space:nowrap}
 #adminCustomerChannel .cc-channel-form{display:grid;gap:12px}
 #adminCustomerChannel .cc-channel-form.two-col{grid-template-columns:repeat(2,minmax(0,1fr))}
 #adminCustomerChannel .cc-channel-form label{display:grid;gap:6px;color:#343b47;font-size:12.5px;font-weight:750}
-#adminCustomerChannel .cc-channel-form input,#adminCustomerChannel .cc-channel-form select,#adminCustomerChannel .cc-channel-form textarea,:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-table input,:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-table select{width:100%;min-width:0;margin:0}
-:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-check{display:flex!important;grid-column:1/-1;flex-direction:row!important;align-items:center;gap:8px!important;min-height:40px}
-:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-check input{width:17px!important;height:17px;margin:0!important}
+#adminCustomerChannel .cc-channel-form input,#adminCustomerChannel .cc-channel-form select,#adminCustomerChannel .cc-channel-form textarea,:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-table input,:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-table select{width:100%;min-width:0;margin:0}
+:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-check{display:flex!important;grid-column:1/-1;flex-direction:row!important;align-items:center;gap:8px!important;min-height:40px}
+:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-check input{width:17px!important;height:17px;margin:0!important}
 #adminCustomerChannel .cc-channel-card-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:14px}
 #adminCustomerChannel .cc-channel-help{margin:8px 0 0;color:#747c87;font-size:12px;line-height:1.5}
 #adminCustomerChannel .cc-channel-explainer{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px;padding:14px 16px;border:1px solid #cfd8eb;border-radius:11px;background:#f5f8ff;color:#313b50}
 #adminCustomerChannel .cc-channel-explainer strong{display:block;margin-bottom:3px;color:#14233f}
 #adminCustomerChannel .cc-channel-flow{direction:ltr;color:#536078;font-size:12px;font-weight:850;white-space:nowrap}
-:is(#adminCustomerChannel, #menuOnlineCatalog) .cc-channel-inline-create{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:8px;margin-bottom:12px}
-:is(#adminCustomerChannel, #menuOnlineCatalog) .cc-channel-new-item,#adminCustomerChannel .cc-channel-new-area,#adminCustomerChannel .cc-channel-new-provider{display:grid;gap:8px;align-items:end;margin:0 0 13px;padding:12px;border:1px solid #e5e7eb;border-radius:10px;background:#fafaf8}
-:is(#adminCustomerChannel, #menuOnlineCatalog) .cc-channel-new-item{grid-template-columns:repeat(5,minmax(0,1fr)) auto}
+:is(#adminCustomerChannel, #websiteMenuCategories) .cc-channel-inline-create{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:8px;margin-bottom:12px}
+:is(#adminCustomerChannel, #websiteMenuCategories) .cc-channel-new-item,#adminCustomerChannel .cc-channel-new-area,#adminCustomerChannel .cc-channel-new-provider{display:grid;gap:8px;align-items:end;margin:0 0 13px;padding:12px;border:1px solid #e5e7eb;border-radius:10px;background:#fafaf8}
+:is(#adminCustomerChannel, #websiteMenuCategories) .cc-channel-new-item{grid-template-columns:repeat(5,minmax(0,1fr)) auto}
 #adminCustomerChannel .cc-channel-new-area{grid-template-columns:repeat(7,minmax(0,1fr)) auto}
 #adminCustomerChannel .cc-channel-new-provider{grid-template-columns:repeat(5,minmax(0,1fr)) auto}
-:is(#adminCustomerChannel, #menuOnlineCatalog) .cc-channel-compact-list{border:1px solid #e3e5e9;border-radius:10px;overflow:hidden;background:#fff}
-:is(#adminCustomerChannel, #menuOnlineCatalog) .cc-channel-compact-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto auto;align-items:center;gap:10px;min-height:48px;padding:9px 11px;border-bottom:1px solid #eceef1}
-:is(#adminCustomerChannel, #menuOnlineCatalog) .cc-channel-compact-row:last-child{border-bottom:0}
-:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-toolbar{display:flex;align-items:end;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 12px}
-:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-toolbar label{display:grid;gap:5px;min-width:220px}
-:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-table{overflow:auto;border:1px solid #e0e2e7;border-radius:10px;background:#fff}
-:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-table-head,:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-table-row{display:grid;align-items:center;gap:8px;min-width:900px;padding:9px 10px;border-bottom:1px solid #eceef1}
-:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-table-head{position:sticky;top:0;z-index:2;background:#f5f6f8;color:#555e6b;font-size:11.5px;font-weight:850}
-:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-table-row:last-child{border-bottom:0}
-:is(#adminCustomerChannel, #menuOnlineCatalog, #modifierOnlineCatalog) .cc-channel-table-row:hover{background:#fbfbf8}
-:is(#adminCustomerChannel, #menuOnlineCatalog) .cc-channel-menu-table .cc-channel-table-head,:is(#adminCustomerChannel, #menuOnlineCatalog) .cc-channel-menu-table .cc-channel-table-row{grid-template-columns:1.4fr .8fr .55fr .55fr auto}
+:is(#adminCustomerChannel, #websiteMenuCategories) .cc-channel-compact-list{border:1px solid #e3e5e9;border-radius:10px;overflow:hidden;background:#fff}
+:is(#adminCustomerChannel, #websiteMenuCategories) .cc-channel-compact-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto auto;align-items:center;gap:10px;min-height:48px;padding:9px 11px;border-bottom:1px solid #eceef1}
+:is(#adminCustomerChannel, #websiteMenuCategories) .cc-channel-compact-row:last-child{border-bottom:0}
+:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-toolbar{display:flex;align-items:end;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 12px}
+:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-toolbar label{display:grid;gap:5px;min-width:220px}
+:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-table{overflow:auto;border:1px solid #e0e2e7;border-radius:10px;background:#fff}
+:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-table-head,:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-table-row{display:grid;align-items:center;gap:8px;min-width:900px;padding:9px 10px;border-bottom:1px solid #eceef1}
+:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-table-head{position:sticky;top:0;z-index:2;background:#f5f6f8;color:#555e6b;font-size:11.5px;font-weight:850}
+:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-table-row:last-child{border-bottom:0}
+:is(#adminCustomerChannel, #websiteMenuCategories, #modifierOnlineCatalog) .cc-channel-table-row:hover{background:#fbfbf8}
+:is(#adminCustomerChannel, #websiteMenuCategories) .cc-channel-menu-table .cc-channel-table-head,:is(#adminCustomerChannel, #websiteMenuCategories) .cc-channel-menu-table .cc-channel-table-row{grid-template-columns:1.4fr .8fr .55fr .55fr auto}
 :is(#adminCustomerChannel, #modifierOnlineCatalog) .cc-channel-option-table .cc-channel-table-head,:is(#adminCustomerChannel, #modifierOnlineCatalog) .cc-channel-option-table .cc-channel-table-row{grid-template-columns:1.4fr 1.2fr .65fr .45fr auto}
 #adminCustomerChannel .cc-channel-area-table .cc-channel-table-head,#adminCustomerChannel .cc-channel-area-table .cc-channel-table-row{grid-template-columns:1fr 1fr 1fr 1fr .65fr .6fr .55fr .75fr .45fr auto}
 #adminCustomerChannel .cc-channel-branch-table .cc-channel-table-head,#adminCustomerChannel .cc-channel-branch-table .cc-channel-table-row{grid-template-columns:1.1fr .8fr .8fr .55fr .55fr .65fr auto}
@@ -274,14 +274,14 @@ html[dir="ltr"] #adminApp.cc-admin-nav-open .cc-admin-sidebar,html[dir="rtl"] #a
 
 @media(max-width:1050px){
   #adminCustomerChannel .cc-channel-summary{grid-template-columns:repeat(3,1fr)}
-  :is(#adminCustomerChannel, #menuOnlineCatalog) .cc-channel-new-item,#adminCustomerChannel .cc-channel-new-area,#adminCustomerChannel .cc-channel-new-provider,:is(#adminCustomerChannel, #modifierOnlineCatalog) .cc-channel-group-editor{grid-template-columns:repeat(2,minmax(0,1fr))}
+  :is(#adminCustomerChannel, #websiteMenuCategories) .cc-channel-new-item,#adminCustomerChannel .cc-channel-new-area,#adminCustomerChannel .cc-channel-new-provider,:is(#adminCustomerChannel, #modifierOnlineCatalog) .cc-channel-group-editor{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:720px){
   #adminCustomerChannel .cc-channel-summary{grid-template-columns:repeat(2,1fr)}
   #adminCustomerChannel .cc-channel-panel-grid,#adminCustomerChannel .cc-channel-form.two-col{grid-template-columns:1fr}
   #adminCustomerChannel .cc-channel-explainer{grid-template-columns:1fr}
   #adminCustomerChannel .cc-channel-flow{white-space:normal}
-  :is(#adminCustomerChannel, #menuOnlineCatalog) .cc-channel-inline-create,:is(#adminCustomerChannel, #menuOnlineCatalog) .cc-channel-new-item,#adminCustomerChannel .cc-channel-new-area,#adminCustomerChannel .cc-channel-new-provider,:is(#adminCustomerChannel, #menuOnlineCatalog) .cc-channel-compact-row,:is(#adminCustomerChannel, #modifierOnlineCatalog) .cc-channel-group-editor{grid-template-columns:1fr}
+  :is(#adminCustomerChannel, #websiteMenuCategories) .cc-channel-inline-create,:is(#adminCustomerChannel, #websiteMenuCategories) .cc-channel-new-item,#adminCustomerChannel .cc-channel-new-area,#adminCustomerChannel .cc-channel-new-provider,:is(#adminCustomerChannel, #websiteMenuCategories) .cc-channel-compact-row,:is(#adminCustomerChannel, #modifierOnlineCatalog) .cc-channel-group-editor{grid-template-columns:1fr}
   #adminCustomerChannel .cc-channel-history>div{grid-template-columns:1fr;gap:3px}
 }
 

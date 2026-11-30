@@ -2,14 +2,13 @@
 (()=>{
   'use strict';
   const API='https://crtaidddnnybksaupidx.supabase.co/functions/v1/city-center-customer-admin-api';
-  const state={data:null,loading:false,error:'',tab:'overview',menuSearch:'',modifierGroupId:''};
+  const state={data:null,loading:false,error:'',tab:'overview',modifierGroupId:''};
   let pendingLoad=null;
   let lastLoadedAt=0;
-  let pricingEditor=null;
   let timeoutRequest=null;
   let timeoutRevision=null;
   const deliveryTabs=new Set(['delivery','branches','providers']);
-  const embeddedHosts={menu:'menuOnlineCatalog',modifiers:'modifierOnlineCatalog'};
+  const embeddedHosts={menu:'websiteMenuCategories',modifiers:'modifierOnlineCatalog'};
   const channelHosts=['customerChannelAdminRoot','deliveryChannelHost',...Object.values(embeddedHosts)];
   function root(){
     const host=embeddedHosts[state.tab]||(deliveryTabs.has(state.tab)?'deliveryChannelHost':'customerChannelAdminRoot');
@@ -114,91 +113,15 @@
       .finally(()=>{
         if(pendingLoad!==attempt)return;
         pendingLoad=null;state.loading=false;renderShell();renderHomeStatus();
+        if(state.tab==='menu'&&rootVisible())renderAdminPos();
       });
     pendingLoad=attempt;
     return attempt;
   }
 
   function localizedName(record,fallback=''){return isArabic()?(record?.name_ar||record?.name_en||fallback):(record?.name_en||record?.name_ar||fallback)}
-  function onlinePriceCell(item){
-    if(!item.base_sku)return `<input data-field="price" type="number" min="0" step="any" value="${Number(item.price)}" aria-label="${L('Online-only price','سعر الصنف للطلبات أونلاين فقط')}">`;
-    const source=item.price_override==null?L('Shared base price','السعر الأساسي المشترك'):L('Online price override','سعر خاص للطلبات أونلاين');
-    return `<div class="cc-channel-price-link"><b>${money(item.price)}</b><small>${source}</small><button type="button" class="cc-btn cc-btn-quiet" data-cc-edit-pricing="${esc(item.base_sku)}">${L('Edit item pricing','تعديل سعر الصنف')}</button></div>`;
-  }
-
-  function updatePricingPreview(){
-    const panel=document.getElementById('menuOnlinePricing');
-    const form=panel?.querySelector('form');
-    if(!form)return;
-    const override=field(form,'override'),onlinePrice=field(form,'overridePrice'),base=document.getElementById('editItemPrice');
-    const shown=override.checked?onlinePrice:base;
-    form.querySelector('[data-pricing-override-row]').hidden=!override.checked;
-    onlinePrice.disabled=!override.checked;
-    form.querySelector('[data-pricing-effective]').textContent=field(form,'active').checked
-      ? shown.value.trim()&&shown.checkValidity()?money(shown.valueAsNumber):'—'
-      : L('Hidden online','مخفي عن الطلبات أونلاين');
-  }
-
-  async function openItemPricing(sku){
-    if(currentRole()!=='Admin')return;
-    const panel=document.getElementById('menuOnlinePricing');
-    if(!panel)return;
-    const editor={sku};
-    pricingEditor=editor;
-    panel.classList.toggle('hidden',!sku);
-    if(!sku){panel.replaceChildren();return}
-    panel.textContent=L('Loading online pricing…','جارٍ تحميل سعر الطلبات أونلاين…');
-    let item;
-    try{
-      ({item}=await request('item-pricing?sku='+encodeURIComponent(sku)));
-    }catch{
-      if(pricingEditor===editor)panel.textContent=L('Could not load online pricing. Reopen the item to retry.','تعذر تحميل سعر الطلبات أونلاين. افتح الصنف مجدداً للمحاولة.');
-      return;
-    }
-    if(pricingEditor!==editor)return;
-    if(!item){panel.textContent=L('To list this item online, add the same SKU under Menu & Prices → Online catalog.','لعرض هذا الصنف أونلاين، أضف رمز الصنف نفسه في القائمة والأسعار ← قائمة الطلبات أونلاين.');return}
-    panel.innerHTML=`<h3>${L('Online Ordering','الطلبات أونلاين')}</h3>
-      <form class="cc-menu-online-pricing-form">
-        <label class="cc-editor-field"><span>${L('Online English name','الاسم الإنجليزي على الموقع')}</span><input data-field="nameEn" value="${esc(item.name_en)}" maxlength="200" required></label>
-        <label class="cc-editor-field"><span>${L('Online Arabic name','الاسم العربي على الموقع')}</span><input data-field="nameAr" value="${esc(item.name_ar)}" dir="rtl" lang="ar" maxlength="200" required></label>
-        <label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(item.is_active)}> <span>${L('Show item online','عرض الصنف أونلاين')}</span></label>
-        <label class="cc-channel-check"><input data-field="override" type="checkbox" ${item.price_override==null?'':'checked'}> <span>${L('Set a different price online','تحديد سعر مختلف للطلبات أونلاين')}</span></label>
-        <label class="cc-editor-field" data-pricing-override-row><span>${L('Online price (IQD)','سعر الطلبات أونلاين (د.ع)')}</span><input data-field="overridePrice" type="number" step="any" min="0" value="${Number(item.price_override??item.price)}" required></label>
-        <div class="cc-menu-online-pricing-summary"><span>${L('Online price preview','معاينة سعر الطلبات أونلاين')}</span><output data-pricing-effective aria-live="polite"></output></div>
-        <div class="cc-menu-online-pricing-actions">
-          <button type="button" class="secondary" data-pricing-photos>${L('Edit storefront photos','تعديل صور الموقع')}</button>
-          <button type="submit" class="cc-btn cc-btn-primary">${L('Save Online Ordering','حفظ إعدادات الطلبات أونلاين')}</button>
-        </div>
-        <p class="cc-channel-message" role="status"></p>
-      </form>`;
-    const form=panel.querySelector('form');
-    form.querySelector('[data-pricing-photos]').onclick=()=>openStorefrontEditor();
-    form.addEventListener('input',updatePricingPreview);
-    form.onsubmit=async event=>{
-      event.preventDefault();
-      const status=form.querySelector('[role="status"]'),submit=form.querySelector('button[type="submit"]');
-      submit.disabled=true;status.textContent='';
-      try{
-        const saved=await request('item-pricing','POST',{
-          id:item.id,updatedAt:item.updated_at,nameEn:value(form,'nameEn'),nameAr:value(form,'nameAr'),
-          active:value(form,'active'),priceOverride:value(form,'override')?field(form,'overridePrice').valueAsNumber:null
-        });
-        if(pricingEditor!==editor)return;
-        item=saved.item;
-        if(state.data?.items){
-          state.data.items=state.data.items.map(row=>row.id===item.id?item:row);
-          renderShell();
-        }
-        status.textContent=L('Online settings saved.','تم حفظ إعدادات الطلبات أونلاين.');
-      }catch(error){
-        if(pricingEditor===editor)status.textContent=window.CCI18N?.t?.(error.message)||error.message;
-      }finally{submit.disabled=false}
-    };
-    updatePricingPreview();
-  }
   function branchName(id,fallback){const branch=state.data?.branches?.find(x=>String(x.branch_id||x.id)===String(id));return localizedName(branch,branch?.legacy_name||fallback||(isArabic()?'فرع غير معروف':'Unknown branch'))}
   function providerName(id){const provider=state.data?.providers?.find(x=>String(x.id)===String(id));return localizedName(provider,isArabic()?'لا توجد شركة توصيل':'No provider')}
-  function categoryName(id){const category=state.data?.categories?.find(x=>String(x.id)===String(id));return localizedName(category,isArabic()?'غير مصنف':'Uncategorized')}
   function branchOptions(value,blank=false){return `${blank?'<option value="">— None —</option>':''}${(state.data?.branches||[]).map(x=>`<option value="${esc(x.branch_id||x.id)}" ${selected(x.branch_id||x.id,value)}>${esc(localizedName(x,x.legacy_name))}</option>`).join('')}`}
   function providerOptions(value,blank=true){return `${blank?'<option value="">— Default / none —</option>':''}${(state.data?.providers||[]).map(x=>`<option value="${esc(x.id)}" ${selected(x.id,value)}>${esc(localizedName(x))}${x.active===false?' (disabled)':''}</option>`).join('')}`}
   function categoryOptions(value,blank=true){return `${blank?'<option value="">— Uncategorized —</option>':''}${(state.data?.categories||[]).map(x=>`<option value="${esc(x.id)}" ${selected(x.id,value)}>${esc(localizedName(x))}${x.is_active===false?' (hidden)':''}</option>`).join('')}`}
@@ -226,13 +149,6 @@
     <div class="cc-channel-inline-create"><input id="ccNewCategoryEn" placeholder="New category name"><input id="ccNewCategoryAr" placeholder="Arabic name"><button class="cc-btn cc-btn-primary" data-cc-add-category>+ Add</button></div>
     <div class="cc-channel-compact-list">${(state.data.categories||[]).map(category=>`<div class="cc-channel-compact-row" data-cc-category-row="${esc(category.id)}"><input data-field="nameEn" value="${esc(category.name_en)}"><input data-field="nameAr" value="${esc(category.name_ar||'')}" placeholder="Arabic"><label><input data-field="active" type="checkbox" ${checked(category.is_active)}> Visible</label><button class="cc-btn cc-btn-quiet" data-cc-save-category="${esc(category.id)}">Save</button></div>`).join('')}</div>
   </section>`}
-
-  function menu(){const query=state.menuSearch.trim().toLowerCase();const items=(state.data.items||[]).filter(item=>!query||[item.sku,item.name_en,item.name_ar,categoryName(item.category_id)].join(' ').toLowerCase().includes(query));return `${categoriesBlock()}<section class="cc-channel-card"><div class="cc-channel-card-head"><div><span class="cc-channel-kicker">CUSTOMER CATALOG</span><h2>Products & Prices</h2></div><span>${items.length} products</span></div>
-    <div class="cc-channel-inline-create cc-channel-new-item"><input id="ccNewItemSku" placeholder="SKU"><input id="ccNewItemName" placeholder="English product name"><input id="ccNewItemNameAr" placeholder="Arabic product name"><select id="ccNewItemCategory">${categoryOptions('',true)}</select><input id="ccNewItemPrice" type="number" min="0" step="any" placeholder="Online-only price"><button class="cc-btn cc-btn-primary" data-cc-add-item>+ Add Product</button></div>
-    <div class="cc-channel-toolbar"><input id="ccChannelMenuSearch" value="${esc(state.menuSearch)}" placeholder="Search customer product, SKU or category..."><span>Linked items use the shared price unless you set an online override. Enter a price here for online-only items.</span></div>
-    <div class="cc-channel-table cc-channel-menu-table"><div class="cc-channel-table-head"><span>Product</span><span>Category</span><span>Customer Price</span><span>Status</span><span></span></div>
-      ${items.map(item=>`<div class="cc-channel-table-row" data-cc-item-row="${esc(item.id)}"><div><b>${esc(item.sku)}</b><input data-field="nameEn" value="${esc(item.name_en)}"><input data-field="nameAr" value="${esc(item.name_ar||'')}" placeholder="Arabic name"></div><select data-field="categoryId">${categoryOptions(item.category_id,true)}</select>${onlinePriceCell(item)}<label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(item.is_active)}><span>${item.is_active?'Visible':'Hidden'}</span></label><button class="cc-btn cc-btn-quiet" data-cc-save-item="${esc(item.id)}">Save</button></div>`).join('')||'<div class="cc-channel-empty">No products match the search.</div>'}
-    </div></section>`}
 
   function inheritedModifierSummary(group,options){
     const summary=group.min_select===group.max_select
@@ -335,7 +251,7 @@
   function auditLabel(value){const key=String(value||'').toLowerCase().replace(/[._-]+/g,' ');const ar={create:'إنشاء',created:'إنشاء',update:'تحديث',updated:'تحديث',delete:'حذف',deleted:'حذف',upload:'رفع',settings:'الإعدادات','home card':'بطاقة الصفحة الرئيسية',provider:'شركة التوصيل',category:'التصنيف',item:'المنتج','modifier group':'مجموعة الإضافات','modifier option':'خيار الإضافة',branch:'الفرع',area:'المنطقة'};return isArabic()?(ar[key]||key):String(value||'')}
   function history(){return `<section class="cc-channel-card"><div class="cc-channel-card-head"><div><span class="cc-channel-kicker">AUDIT</span><h2>Customer Web Changes</h2></div><span>Latest 100 changes</span></div><div class="cc-channel-history">${(state.data.audit||[]).map(entry=>`<div><time>${esc(new Date(entry.created_at).toLocaleString(isArabic()?'ar-IQ':'en-US'))}</time><b>${esc(entry.actor_label)}</b><span>${esc(auditLabel(entry.action))} ${esc(auditLabel(entry.resource_type))}</span><code>${esc(entry.resource_id||'')}</code></div>`).join('')||'<div class="cc-channel-empty">No customer-channel changes yet.</div>'}</div></section>`}
 
-  function content(){return state.tab==='overview'?overview():state.tab==='menu'?menu():state.tab==='modifiers'?modifiers():state.tab==='delivery'?delivery():state.tab==='branches'?branches():state.tab==='providers'?providers():history()}
+  function content(){return state.tab==='overview'?overview():state.tab==='menu'?categoriesBlock():state.tab==='modifiers'?modifiers():state.tab==='delivery'?delivery():state.tab==='branches'?branches():state.tab==='providers'?providers():history()}
 
   function renderPageHeading(){const headings={overview:[L('Ordering Rules','قواعد الطلب'),L('Customer Web channel rules and separation.','قواعد وإعدادات موقع الزبون المستقلة.')],branches:[L('Branches','الفروع'),L('Customer Web branch access, services and timing.','فروع وخدمات وأوقات موقع الزبون.')],delivery:[L('Delivery Areas','مناطق التوصيل'),L('Customer Web areas, fees, providers and delivery times.','مناطق ورسوم وشركات وأوقات توصيل موقع الزبون.')],menu:[L('Menu & Prices','القائمة والأسعار'),L('Customer Web products, categories and prices.','منتجات وتصنيفات وأسعار موقع الزبون.')],modifiers:[L('Modifiers','الإضافات'),L('Customer Web choices, extras and additional prices.','خيارات وإضافات وأسعار موقع الزبون.')],history:[L('Online settings history','سجل إعدادات الطلبات أونلاين'),L('Customer Web configuration change history.','سجل تغييرات إعدادات موقع الزبون.')],providers:[L('Providers','شركات التوصيل'),L('Customer Web delivery providers and timing buffers.','شركات التوصيل والوقت الإضافي لموقع الزبون.')]};const current=headings[state.tab]||headings.overview;const title=document.getElementById('customerChannelPageTitle'),description=document.getElementById('customerChannelPageDescription');if(title)title.textContent=current[0];if(description)description.textContent=current[1]}
   function renderShell(){
@@ -368,8 +284,6 @@
   function message(textValue,error=false){const el=document.getElementById('ccChannelMessage');if(!el)return;el.textContent=textValue;el.className='cc-channel-message '+(error?'error':'success');if(textValue)setTimeout(()=>{if(el.textContent===textValue)el.textContent=''},4500)}
   async function save(action,payload,button){const old=button?.textContent;if(button){button.disabled=true;button.textContent=L('Saving…','جارٍ الحفظ…')}try{await request(action,'POST',payload);message(L('Customer Web configuration saved.','تم حفظ إعدادات موقع الزبون.'));state.data=null;await load(true)}catch(error){message(error?.message||String(error),true);if(button){button.disabled=false;button.textContent=old}}}
   function bind(){const el=root();if(!el)return;
-    const search=el.querySelector('#ccChannelMenuSearch');if(search)search.oninput=event=>{state.menuSearch=event.target.value;renderShell();const next=root().querySelector('#ccChannelMenuSearch');next?.focus();next?.setSelectionRange(state.menuSearch.length,state.menuSearch.length)};
-    el.querySelectorAll('[data-cc-edit-pricing]').forEach(button=>button.onclick=()=>openMenuEditor(button.dataset.ccEditPricing));
     const sharedLink=el.querySelector('[data-cc-open-shared-modifiers]');
     if(sharedLink)sharedLink.onclick=()=>{
       setModifierSettingsView('shared');
@@ -387,8 +301,6 @@
     el.querySelector('[data-cc-save-settings]')?.addEventListener('click',event=>save('settings',{nameEn:document.getElementById('ccChannelNameEn').value,nameAr:document.getElementById('ccChannelNameAr').value,active:document.getElementById('ccChannelActive').checked,allowScheduledOrders:document.getElementById('ccChannelSchedule').checked,inheritPhysicalAvailability:document.getElementById('ccChannelPhysicalAvail').checked},event.currentTarget));
     el.querySelector('[data-cc-add-category]')?.addEventListener('click',event=>save('category',{nameEn:document.getElementById('ccNewCategoryEn').value,nameAr:document.getElementById('ccNewCategoryAr').value,active:true},event.currentTarget));
     el.querySelectorAll('[data-cc-save-category]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-category-row]'),category=state.data.categories.find(x=>String(x.id)===button.dataset.ccSaveCategory);save('category',{id:category.id,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),code:category.code,legacyName:category.legacy_name,descriptionEn:category.description_en,descriptionAr:category.description_ar,imageUrl:category.image_url,sortOrder:category.sort_order,active:value(row,'active')},button)});
-    el.querySelector('[data-cc-add-item]')?.addEventListener('click',event=>save('item',{sku:document.getElementById('ccNewItemSku').value,nameEn:document.getElementById('ccNewItemName').value,nameAr:document.getElementById('ccNewItemNameAr').value,categoryId:document.getElementById('ccNewItemCategory').value,price:document.getElementById('ccNewItemPrice').value,active:true},event.currentTarget));
-    el.querySelectorAll('[data-cc-save-item]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-item-row]'),item=state.data.items.find(x=>String(x.id)===button.dataset.ccSaveItem);save('item',{id:item.id,sku:item.sku,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),categoryId:value(row,'categoryId'),updatedAt:item.updated_at,price:item.base_sku?undefined:value(row,'price'),descriptionEn:item.description_en,descriptionAr:item.description_ar,imageUrl:item.image_url,allowItemNotes:item.allow_item_notes,sortOrder:item.sort_order,active:value(row,'active')},button)});
     el.querySelectorAll('[data-cc-save-group]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-group-row]'),group=state.data.modifierGroups.find(x=>String(x.id)===button.dataset.ccSaveGroup);save('modifier-group',{id:group.id,itemId:group.item_id,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),selectionType:value(row,'selectionType'),required:group.required,minSelect:value(row,'minSelect'),maxSelect:value(row,'maxSelect'),sortOrder:group.sort_order,active:value(row,'active')},button)});
     el.querySelectorAll('[data-cc-save-option]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-option-row]'),option=state.data.modifierOptions.find(x=>String(x.id)===button.dataset.ccSaveOption);save('modifier-option',{id:option.id,groupId:option.group_id,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),priceDelta:value(row,'priceDelta'),sortOrder:option.sort_order,active:value(row,'active')},button)});
     el.querySelector('[data-cc-add-area]')?.addEventListener('click',event=>{
@@ -404,7 +316,20 @@
 
   window.CCCustomerChannelAdmin={
     render(){if(typeof currentRole==='function'&&currentRole()!=='Admin')return;load(!lastLoadedAt).then(()=>renderShell())},
-    openItemPricing,
+    catalog(){
+      return {items:state.data?.items||[],categories:state.data?.categories||[],modifierGroups:state.data?.modifierGroups||[],
+        ready:Boolean(state.data)&&!state.error,canWriteWebsite:state.data?.unifiedMenuWrites===true,error:state.error};
+    },
+    async saveCatalogItem(body){
+      const token=liveToken;
+      const {item}=await request('item','POST',body);
+      if(!item)throw new Error('Could not read the saved website item.');
+      await pendingLoad;
+      if(token!==liveToken)return;
+      if(state.data)state.data.items=[...state.data.items.filter(entry=>entry.id!==item.id),item];
+      renderAdminPos();
+    },
+    focusItemModifiers(itemId){state.modifierGroupId=state.data?.modifierGroups?.find(group=>group.item_id===itemId)?.id||''},
     loadDeliveryBoundary(areaKey){return request('delivery-boundary?areaKey='+encodeURIComponent(areaKey))},
     saveDeliveryBoundary(body){return request('delivery-boundary','POST',body)},
     checkDeliveryBoundary(body){return request('delivery-boundary-check','POST',body,AbortSignal.timeout(8000))},
@@ -426,13 +351,12 @@
     },
     clearSession(){
       pendingLoad=null;lastLoadedAt=0;
-      pricingEditor=null;
       timeoutRequest=null;timeoutRevision=null;
       if(timeoutForm){
         timeoutForm.reset();timeoutFields.disabled=true;
         timeoutReload.hidden=true;timeoutStatus.textContent='';
       }
-      Object.assign(state,{data:null,loading:false,error:'',tab:'overview',menuSearch:'',modifierGroupId:''});
+      Object.assign(state,{data:null,loading:false,error:'',tab:'overview',modifierGroupId:''});
       for(const hostId of channelHosts)document.getElementById(hostId)?.replaceChildren();
       renderHomeStatus();
     },
@@ -441,7 +365,6 @@
     getTab(){return state.tab}
   };
 
-  document.getElementById('editItemPrice')?.addEventListener('input',updatePricingPreview);
   document.addEventListener('cc:languagechange',()=>{if(state.data)renderShell();renderHomeStatus()});
   document.addEventListener('visibilitychange',()=>{
     if(!document.hidden&&currentRole()==='Admin'&&!document.getElementById('adminHome')?.classList.contains('hidden')){

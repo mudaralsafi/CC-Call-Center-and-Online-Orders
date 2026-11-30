@@ -307,6 +307,7 @@ async function adminBootstrap() {
   });
   return {
     channel: CHANNEL,
+    unifiedMenuWrites: true,
     settings: settings[0] || null,
     providers,
     categories,
@@ -723,25 +724,36 @@ Deno.serve(async (req) => {
     }
 
     if (action === "item") {
+      const priceMode = body.priceMode;
+      const unified = priceMode !== undefined;
+      const expected = text(body.updatedAt, 80);
+      if (unified && (!optionalUuid(body.id) || !["inherit", "fixed", "standalone"].includes(priceMode) ||
+          (priceMode !== "inherit" && (typeof body.price !== "number" || !Number.isFinite(body.price) || body.price < 0)))) {
+        return json(req, { error: "Enter a valid website price." }, 400);
+      }
       const id = optionalUuid(body.id) || crypto.randomUUID();
       const filter = `channel_code=eq.${CHANNEL}&id=eq.${encodeURIComponent(id)}`;
       const before = (await readRows(`cc_effective_channel_menu_items?select=*&${filter}&limit=1`))[0] || null;
-      const sku = text(body.sku || before?.sku, 80).toUpperCase();
+      const sku = unified && before ? before.sku : text(body.sku || before?.sku, 80).toUpperCase();
       const nameEn = text(body.nameEn ?? before?.name_en, 200);
       const nameAr = text(body.nameAr ?? before?.name_ar, 200);
       if (!sku || !nameEn || !hasArabicText(nameAr)) return json(req, { error: "SKU plus English and a valid Arabic product name are required" }, 400);
       // A new online listing for an existing SKU adopts the shared price by default.
-      const shared = before ? null : (await readRows(
-        `cc_menu_items_core?select=id,price&sku=eq.${encodeURIComponent(sku)}&legacy_present=is.true&limit=1`,
+      const sharedSku = unified ? text(body.sharedSku, 80) : before ? "" : sku;
+      const shared = !sharedSku ? null : (await readRows(
+        `cc_menu_items_core?select=id,price&sku=eq.${encodeURIComponent(sharedSku)}&legacy_present=is.true&limit=1`,
       ))[0];
-      if (!before && !shared && (body.price === "" || body.price == null ||
+      if (unified && ((priceMode !== "standalone" && !shared) || (priceMode === "standalone" && (sharedSku || before?.base_sku)))) {
+        return json(req, { error: "Call Center listing changed. Reload the catalog before saving." }, 409);
+      }
+      if (!unified && !before && !shared && (body.price === "" || body.price == null ||
         !Number.isFinite(Number(body.price)) || Number(body.price) < 0)) {
         return json(req, { error: "Enter a price for an online-only item." }, 400);
       }
       const record: Record<string, unknown> = {
         channel_code: CHANNEL,
         id,
-        source_item_id: before?.source_item_id || shared?.id || null,
+        source_item_id: shared?.id || before?.source_item_id || null,
         sku,
         category_id: body.categoryId === undefined ? before?.category_id || null : optionalUuid(body.categoryId),
         name_en: nameEn,
@@ -753,7 +765,19 @@ Deno.serve(async (req) => {
         sort_order: Math.round(number(body.sortOrder, before?.sort_order || 0)),
         is_active: bool(body.active, before?.is_active ?? true),
       };
-      if (shared) record.price = shared.price;
+      if (unified) {
+        record.price = priceMode === "standalone" ? body.price : shared.price;
+        record.price_override = priceMode === "fixed" || (priceMode === "standalone" && record.source_item_id) ? body.price : null;
+        if (before && before.updated_at !== expected) {
+          const sameListing = before.sku === sku && before.source_item_id === record.source_item_id &&
+            before.name_en === nameEn && before.name_ar === nameAr && before.category_id === record.category_id &&
+            before.is_active === record.is_active && before.price_override === record.price_override &&
+            (priceMode === "inherit" || Number(before.price) === body.price);
+          if (sameListing) return json(req, { item: before });
+          return json(req, { error: "Online item changed. Reload it before saving again." }, 409);
+        }
+        if (!before && expected) return json(req, { error: "Online item changed. Reload it before saving again." }, 409);
+      } else if (shared) record.price = shared.price;
       else if (!before?.source_item_id) record.price = Math.max(0, number(body.price ?? before?.price, 0));
       else if (!before.base_sku && body.price !== undefined) {
         // Retired base items keep their existing listing and can be managed as online-only.
@@ -762,9 +786,15 @@ Deno.serve(async (req) => {
         return json(req, { error: "Edit linked prices in the shared item editor." }, 409);
       }
       if (before) {
-        const expected = text(body.updatedAt, 80);
         const rows = await patchRows("cc_channel_menu_items", expected ? `${filter}&updated_at=eq.${encodeURIComponent(expected)}` : filter, record);
         if (!rows.length) return json(req, { error: "Online item changed. Reload it before saving again." }, 409);
+      } else if (unified) {
+        const response = await rest("cc_channel_menu_items", { method: "POST", body: JSON.stringify(record) });
+        if (!response.ok) {
+          const detail = await response.json();
+          if (detail.code === "23505") return json(req, { error: "Online item changed. Reload it before saving again." }, 409);
+          throw new Error("Could not create the website listing.");
+        }
       } else {
         await writeRow("cc_channel_menu_items", record, "channel_code,id");
       }

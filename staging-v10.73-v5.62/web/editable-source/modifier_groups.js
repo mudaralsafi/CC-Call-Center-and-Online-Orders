@@ -290,10 +290,10 @@
     try{persistDepth++;await persist(raw,'Modifier group assignments updated',`${g.nameEn||g.nameAr} · ${assignmentDraft.size} items`);renderAdmin();alert(`Modifier group applied to ${assignmentDraft.size} item${assignmentDraft.size===1?'':'s'}.`)}catch(e){alert(e.message)}finally{persistDepth=Math.max(0,persistDepth-1)}
   }
 
-  function renderItemPicker(sku='',category=''){
+  function renderItemPicker(sku='',category='',useCategoryDefaults=true){
     const root=$m('itemModifierGroupPicker');if(!root)return;const raw=ensureSystem(),a=assignments(raw);let ids=[];
     if(sku&&Object.prototype.hasOwnProperty.call(a,sku))ids=(a[sku]||[]).slice();
-    else{const ref=(typeof MENU!=='undefined'?MENU:[]).find(i=>i.category===category&&Object.prototype.hasOwnProperty.call(a,i.sku));if(ref)ids=(a[ref.sku]||[]).slice()}
+    else if(useCategoryDefaults){const ref=(typeof MENU!=='undefined'?MENU:[]).find(i=>i.category===category&&Object.prototype.hasOwnProperty.call(a,i.sku));if(ref)ids=(a[ref.sku]||[]).slice()}
     itemPickerSelection=new Set(ids);
     const list=sortedGroups(raw).filter(g=>g.active!==false);
     root.innerHTML=list.length?`<div class="item-modifier-picker-summary"><b>${itemPickerSelection.size} group${itemPickerSelection.size===1?'':'s'} attached</b><span>Check or uncheck groups. Prices and options remain centrally managed.</span></div><div class="item-modifier-picker-list">${list.map(g=>`<label class="item-modifier-picker-row ${itemPickerSelection.has(g.id)?'selected':''}"><input type="checkbox" data-item-group="${esc(g.id)}" ${itemPickerSelection.has(g.id)?'checked':''}><div><b>${esc(groupLabel(g))}</b><span>${(g.options||[]).filter(o=>o.active!==false).map(o=>`${esc(optionLabel(o))}${Number(o.price)>0?' +'+moneyText(o.price):''}`).join(' · ')||'No options yet'}</span></div><em>${g.type==='single'?'Single':'Multiple'}${g.required?' · Required':''}</em></label>`).join('')}</div>`:'<div class="info-box">No shared modifier groups exist yet. Create one from the Modifier Groups tab.</div>';
@@ -305,8 +305,11 @@
   function persistWithRetry(raw,action,detail,tries=3){
     persist(raw,action,detail).catch(e=>{if(tries>0&&/Unknown menu SKU/i.test(e.message||''))setTimeout(()=>persistWithRetry(raw,action,detail,tries-1),700);else alert(e.message)});
   }
-  function saveItemAssignments(oldSku,newSku){
-    const raw=ensureSystem(),a=assignments(raw),ids=[...itemPickerSelection].filter(id=>groups(raw).some(g=>g.id===id));if(oldSku&&oldSku!==newSku){delete a[oldSku];delete raw[oldSku]}a[newSku]=ids;delete raw[newSku];raw[ASSIGN_KEY]=a;localStorage.setItem('cc74_item_mods',JSON.stringify(raw));setTimeout(()=>persistWithRetry(raw,'Menu item modifier assignments updated',`${newSku} · ${ids.length} groups`),500);return ids;
+  async function saveItemAssignments(oldSku,newSku){
+    const raw=ensureSystem(),a=assignments(raw),ids=[...itemPickerSelection].filter(id=>groups(raw).some(g=>g.id===id));
+    if(oldSku&&oldSku!==newSku){delete a[oldSku];delete raw[oldSku]}
+    a[newSku]=ids;delete raw[newSku];raw[ASSIGN_KEY]=a;
+    await persist(raw,'Menu item modifier assignments updated',`${newSku} · ${ids.length} groups`);
   }
   function migrateItemSku(oldSku,newSku){
     if(!oldSku||!newSku||oldSku===newSku)return;const raw=ensureSystem(),a=assignments(raw);if(Object.prototype.hasOwnProperty.call(a,oldSku)){a[newSku]=a[oldSku];delete a[oldSku]}if(Object.prototype.hasOwnProperty.call(raw,oldSku)){raw[newSku]=raw[oldSku];delete raw[oldSku]}raw[ASSIGN_KEY]=a;localStorage.setItem('cc74_item_mods',JSON.stringify(raw));
