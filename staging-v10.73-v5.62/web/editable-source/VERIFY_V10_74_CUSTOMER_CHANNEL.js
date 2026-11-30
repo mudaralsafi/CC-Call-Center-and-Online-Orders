@@ -34,8 +34,10 @@ for (const route of ['history','overview']) {
 }
 if (sidebar.includes('data-customer-channel-tab="menu"')) throw new Error('Online catalog belongs in Menu & Prices');
 if (sidebar.includes('data-customer-channel-tab="modifiers"')) throw new Error('Online modifiers belong in Modifiers');
+for (const marker of ['id="menuCatalog"','id="editItemCallCenter"','id="editItemWebsite"']) {
+  requireText(html, marker, 'Unified Menu & Prices catalog');
+}
 for (const view of ['shared','online']) {
-  requireText(html, `data-menu-view="${view}"`, 'Menu & Prices catalog view');
   requireText(html, `data-modifier-view="${view}"`, 'Modifiers catalog view');
 }
 for (const view of ['shared','branches','delivery','providers']) {

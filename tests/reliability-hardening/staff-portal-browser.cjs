@@ -109,6 +109,8 @@ async function main() {
     } };
     const onlineCategory = { id: 'qa-category', name_en: 'Online specials', name_ar: 'عروض أونلاين', is_active: true };
     const onlineOnly = [];
+    let failWebsiteSave = false;
+    let staffMenu = [{ sku: 'CC-1001', name: 'Synthetic Burger', category: 'Burgers', price: 5000 }];
     let item = { id: 'qa-online-item', sku: 'CC-1001', base_sku: 'CC-1001', base_price: 5000, price: 5000,
       price_override: null, name_en: 'Synthetic Burger', name_ar: 'بركر تجريبي',
       category_id: onlineCategory.id, is_active: true, updated_at: '2026-11-27T12:00:00Z' };
@@ -147,6 +149,7 @@ async function main() {
           name_ar: sharedGroup.options[0].nameAr, price_delta: sharedGroup.options[0].price,
           max_quantity: sharedGroup.options[0].maxQuantity, is_active: sharedGroup.options[0].active };
         return route.fulfill({ json: {
+          unifiedMenuWrites: true,
           settings: { active: onlineActive },
           areas: [onlineArea], branches: [{ id: 'qa-branch', legacy_name: 'Naseem' }],
           providers: [{ id: 'qa-provider', code: 'demo', name_en: 'Demo Provider', provider_type: 'in_house', active: true }],
@@ -160,7 +163,8 @@ async function main() {
         assert.equal(token, 'qa-admin');
         if (req.method() === 'PUT') {
           const body = req.postDataJSON();
-          assert.deepEqual(body.assignments, sharedAssignments);
+          assert.deepEqual(body.assignments['CC-1001'], sharedAssignments['CC-1001']);
+          Object.assign(sharedAssignments, body.assignments);
           assert.equal(body.groups.length, 1);
           sharedGroup = body.groups[0];
         }
@@ -180,29 +184,35 @@ async function main() {
         onlineOption = { ...onlineOption, price_delta: Number(body.priceDelta) };
         return route.fulfill({ json: { option: onlineOption } });
       }
-      if (endpoint === 'item-pricing') {
-        assert.equal(token, 'qa-admin');
-        if (req.method() === 'POST') {
-          const body = req.postDataJSON();
-          assert.equal(body.updatedAt, item.updated_at);
-          item = { ...item, price_override: body.priceOverride, price: body.priceOverride ?? item.base_price,
-            name_ar: body.nameAr, updated_at: '2026-11-27T12:00:01Z' };
-        } else assert.equal(url.searchParams.get('sku'), 'CC-1001');
-        return route.fulfill({ json: { item } });
-      }
       if (endpoint === 'item' && req.method() === 'POST') {
         assert.equal(token, 'qa-admin');
+        if (failWebsiteSave) {
+          failWebsiteSave = false;
+          return route.fulfill({ status: 503, json: { error: 'Website save temporarily unavailable.' } });
+        }
         const body = req.postDataJSON();
-        assert.equal(body.sku, 'QA-ONLINE-ONLY');
-        const onlineItem = { id: 'qa-online-only', sku: body.sku, name_en: body.nameEn, name_ar: body.nameAr,
-          category_id: body.categoryId, is_active: body.active, price: Number(body.price), updated_at: '2026-11-27T12:01:00Z' };
-        onlineOnly.splice(0, 1, onlineItem);
+        const before = [item, ...onlineOnly].find(row => row.id === body.id);
+        if (before) assert.equal(body.updatedAt, before.updated_at);
+        const source = staffMenu.find(entry => entry.sku === body.sharedSku);
+        if (body.priceMode !== 'standalone') assert.ok(source, 'Call Center listing should be saved before it is linked');
+        const onlineItem = { id: body.id, sku: body.sku, name_en: body.nameEn, name_ar: body.nameAr,
+          base_sku: source?.sku || null, base_price: source?.price ?? null,
+          price_override: body.priceMode === 'fixed' ? body.price : null,
+          category_id: body.categoryId, is_active: body.active,
+          price: body.priceMode === 'inherit' ? source.price : body.price, updated_at: new Date().toISOString() };
+        if (item.id === body.id) item = onlineItem;
+        else {
+          const index = onlineOnly.findIndex(row => row.id === body.id);
+          if (index < 0) onlineOnly.push(onlineItem);
+          else onlineOnly[index] = onlineItem;
+        }
         return route.fulfill({ json: { item: onlineItem } });
       }
       if (endpoint === 'state' && req.method() === 'PUT') {
         assert.equal(token, 'qa-admin');
         const { key, value } = req.postDataJSON();
         if (key === 'cc74_menu') {
+          staffMenu = value;
           const savedProduct = value.find(row => row.sku === item.base_sku);
           item = { ...item, base_price: savedProduct.price, price: item.price_override ?? savedProduct.price };
         }
@@ -292,7 +302,7 @@ async function main() {
         return route.fulfill({ json: result });
       }
       if (endpoint === 'bootstrap') return route.fulfill({ json: { user: users[token],
-        state: { cc74_menu: [{sku:'CC-1001',name:'Synthetic Burger',category:'Burgers',price:item.base_price}],
+        state: { cc74_menu: staffMenu,
           cc74_item_mods: { __modifier_groups_version: 3, __modifier_groups: [sharedGroup], __modifier_assignments: sharedAssignments },
           ...(token === 'qa-agent' ? { cc6_orders: waitingOnline } : {}),
           cc6_area_routes: [testArea], cc6_branch_load: { Naseem: { areaOverrides: { [testArea.id]: { closed: true } } } } },
@@ -339,73 +349,114 @@ async function main() {
     await page.locator('#adminPos').waitFor();
     assert.equal(await page.locator('#adminNavigation [data-atab="pos"]').getAttribute('aria-current'), 'page');
     assert.equal(await page.locator('#adminNavigation [data-customer-channel-tab="menu"]').count(), 0);
-    const sharedCatalog = page.locator('#menuSharedCatalog');
-    const onlineCatalog = page.locator('#menuOnlineCatalog');
-    const sharedView = page.getByRole('button', { name: 'Shared catalog', exact: true });
-    const onlineView = page.getByRole('button', { name: 'Online catalog', exact: true });
-    assert.equal(await sharedView.getAttribute('aria-pressed'), 'true');
-    assert.equal(await onlineCatalog.isVisible(), false);
-    await page.locator('[data-edit-menu="CC-1001"]').click();
-    const pricing = page.locator('#menuOnlinePricing');
-    await pricing.locator('form').waitFor();
-    assert.match(await pricing.locator('[data-pricing-effective]').textContent(), /5,000/);
-    await page.locator('#editItemPrice').fill('6250');
-    assert.match(await pricing.locator('[data-pricing-effective]').textContent(), /6,250/);
-    await page.locator('#saveMenuItem').click();
-    await page.locator('#menuEditorModal').waitFor({ state: 'hidden' });
-    await page.waitForFunction(() => JSON.parse(localStorage.getItem('cc74_item_mods') || '{}').__modifier_backend === 'normalized_shared_v1');
-    await onlineView.click();
-    assert.equal(await onlineView.getAttribute('aria-pressed'), 'true');
-    assert.equal(await sharedCatalog.isVisible(), false);
-    assert.equal(await page.locator('#addMenuItemBtn').isVisible(), false);
-    assert.equal(await page.locator('#menuDraftStatus').isVisible(), false);
-    assert.equal(await page.locator('#adminNavigation [data-atab="pos"]').getAttribute('aria-current'), 'page');
-    const onlineLinkedPrice = onlineCatalog.locator('[data-cc-item-row="qa-online-item"] .cc-channel-price-link');
-    await onlineLinkedPrice.getByText('6,250 IQD').waitFor();
+    const catalog = page.locator('#menuCatalog');
+    const rows = catalog.locator('[data-menu-row]');
+    const linked = rows.filter({ hasText: 'CC-1001' });
+    await linked.getByText('Same price', { exact: true }).waitFor().catch(async error => {
+      throw new Error(`${error.message}\nCatalog: ${await catalog.innerText()}\nPage errors: ${errors.join('; ')}`);
+    });
+    assert.equal(await linked.count(), 1);
+    await linked.getByRole('button', { name: 'Edit', exact: true }).click();
+    const modal = page.locator('#menuEditorModal');
+    const effective = modal.locator('#editItemWebsiteEffective');
+    const saveItem = async () => {
+      await modal.locator('#saveMenuItem').click();
+      await modal.waitFor({ state: 'hidden' });
+    };
+    assert.match(await effective.textContent(), /5,000/);
+    await modal.getByRole('button', { name: 'Appearance' }).click();
+    await modal.getByText('Live POS Preview').waitFor();
+    await modal.getByRole('button', { name: 'Copy Appearance to Other Items' }).click();
+    await page.locator('#appearanceCopyModal').waitFor();
+    await page.locator('#closeAppearanceCopy').click();
+    await modal.locator('#editItemBg').fill('#9a2629');
+    await modal.locator('#editItemFont').selectOption('18');
+    await modal.getByRole('button', { name: /Modifier Groups/ }).first().click();
+    await modal.locator('#itemModifierGroupPicker [data-item-group]').waitFor();
+    await modal.getByRole('button', { name: 'Item Details' }).click();
+    await modal.locator('#editItemPrice').fill('6250');
+    assert.match(await effective.textContent(), /6,250/);
+    await saveItem();
     assert.equal(item.base_price, 6250);
-    await onlineLinkedPrice.getByRole('button', { name: 'Edit item pricing' }).click();
-    await pricing.locator('form').waitFor();
-    await pricing.locator('[data-field="override"]').check();
-    await pricing.locator('[data-field="overridePrice"]').fill('6750');
-    assert.match(await pricing.locator('[data-pricing-effective]').textContent(), /6,750/);
-    await pricing.locator('[data-field="nameAr"]').fill('بركر تجريبي معدل');
-    await pricing.getByRole('button', { name: 'Save Online Ordering' }).click();
-    await pricing.getByText('Online settings saved.').waitFor();
+    assert.equal(await linked.getByText('6,250 IQD').count(), 2);
+    await linked.getByRole('button', { name: 'Edit', exact: true }).click();
+    await modal.locator('#editItemWebsiteOverride').check();
+    await modal.locator('#editItemWebsitePrice').fill('6750');
+    assert.match(await effective.textContent(), /6,750/);
+    await modal.locator('#editItemWebsiteNameAr').fill('بركر تجريبي معدل');
+    await saveItem();
     assert.equal(item.price_override, 6750);
     assert.equal(item.base_price, 6250);
-    await onlineLinkedPrice.getByText('6,750 IQD').waitFor({ state: 'attached' });
-    await pricing.locator('[data-field="override"]').uncheck();
-    await pricing.getByRole('button', { name: 'Save Online Ordering' }).click();
-    await pricing.getByText('Online settings saved.').waitFor();
+    await linked.getByText('6,750 IQD').waitFor();
+    await linked.getByRole('button', { name: 'Edit', exact: true }).click();
+    await modal.locator('#editItemWebsiteOverride').uncheck();
+    await saveItem();
     assert.equal(item.price_override, null);
-    await page.locator('#closeMenuEditor').click();
-    await onlineLinkedPrice.getByText('6,250 IQD').waitFor();
-    await onlineCatalog.locator('#ccNewItemSku').fill('QA-ONLINE-ONLY');
-    await onlineCatalog.locator('#ccNewItemName').fill('Online only special');
-    await onlineCatalog.locator('#ccNewItemNameAr').fill('وجبة خاصة أونلاين');
-    await onlineCatalog.locator('#ccNewItemCategory').selectOption(onlineCategory.id);
-    await onlineCatalog.locator('#ccNewItemPrice').fill('8200');
-    await onlineCatalog.getByRole('button', { name: '+ Add Product', exact: true }).click();
-    const onlineOnlyRow = onlineCatalog.locator('[data-cc-item-row="qa-online-only"]');
-    await onlineOnlyRow.waitFor();
-    await onlineOnlyRow.getByRole('spinbutton', { name: 'Online-only price' }).fill('8500');
-    await onlineOnlyRow.getByRole('button', { name: 'Save', exact: true }).click();
-    await page.waitForFunction(() => document.querySelector('[data-cc-item-row="qa-online-only"] [data-field="price"]')?.defaultValue === '8500');
-    await onlineCatalog.locator('#ccChannelMenuSearch').fill('QA-ONLINE-ONLY');
-    assert.equal(await onlineLinkedPrice.count(), 0);
+
+    const openNew = async (sku, name) => {
+      await page.locator('#addMenuItemBtn').click();
+      await modal.locator('#editItemSku').fill(sku);
+      await modal.locator('#editItemName').fill(name);
+    };
+    await openNew('QA-ONLINE-ONLY', 'وجبة خاصة');
+    await modal.locator('#editItemCallCenter').uncheck();
+    await modal.locator('#editItemWebsite').check();
+    await modal.locator('#editItemWebsiteCategory').selectOption(onlineCategory.id);
+    await modal.locator('#editItemWebsitePrice').fill('8200');
+    await saveItem();
+    assert.equal(staffMenu.some(row => row.sku === 'QA-ONLINE-ONLY'), false);
+    const onlineOnlyRow = rows.filter({ hasText: 'QA-ONLINE-ONLY' });
+    await onlineOnlyRow.getByText('8,200 IQD').waitFor();
+    await onlineOnlyRow.getByRole('button', { name: 'Edit', exact: true }).click();
+    await modal.locator('#editItemWebsitePrice').fill('8500');
+    await saveItem();
+    await onlineOnlyRow.getByText('8,500 IQD').waitFor();
+    await onlineOnlyRow.getByRole('button', { name: 'List here', exact: true }).click();
+    assert.equal(await modal.locator('#editItemCallCenter').isChecked(), true);
+    assert.equal(await modal.locator('#editItemWebsite').isChecked(), true);
+    await modal.locator('#editItemPrice').fill('7500');
+    await saveItem();
+    assert.equal(await onlineOnlyRow.count(), 1);
+    assert.equal(onlineOnly[0].price, 8500);
+    assert.equal(onlineOnly[0].base_sku, 'QA-ONLINE-ONLY');
+
+    await openNew('QA-CALL-ONLY', 'مادة هاتفية');
+    await modal.locator('#editItemPrice').fill('5500');
+    await saveItem();
+    const callOnly = rows.filter({ hasText: 'QA-CALL-ONLY' });
+    await callOnly.getByText('5,500 IQD').waitFor();
+    assert.equal(onlineOnly.some(row => row.sku === 'QA-CALL-ONLY'), false);
+    await callOnly.getByRole('button', { name: 'List here', exact: true }).click();
+    await saveItem();
+    assert.equal(await callOnly.count(), 1);
+    await callOnly.getByText('Same price', { exact: true }).waitFor();
+
+    await openNew('QA-BOTH', 'مادة للقناتين');
+    await modal.locator('#editItemWebsite').check();
+    await modal.locator('#editItemPrice').fill('3900');
+    failWebsiteSave = true;
+    await modal.locator('#saveMenuItem').click();
+    await modal.getByText(/Call Center saved. Website update failed./).waitFor();
+    await saveItem();
+    assert.equal(staffMenu.filter(row => row.sku === 'QA-BOTH').length, 1);
+    assert.equal(onlineOnly.filter(row => row.sku === 'QA-BOTH').length, 1);
+    const both = rows.filter({ hasText: 'QA-BOTH' });
+    await both.getByRole('button', { name: 'Edit', exact: true }).click();
+    await modal.locator('#editItemWebsite').uncheck();
+    await saveItem();
+    await both.getByText('Hidden', { exact: true }).waitFor();
+    assert.equal(staffMenu.some(row => row.sku === 'QA-BOTH'), true);
+    await catalog.locator('#adminProductSearch').fill('QA-ONLINE-ONLY');
+    assert.equal(await rows.count(), 1);
     await page.keyboard.press('Control+k');
-    assert.equal(await page.evaluate(() => document.activeElement.id), 'ccChannelMenuSearch');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'adminProductSearch');
     await page.evaluate(() => CCI18N.setLanguage('ar'));
-    await page.getByRole('button', { name: 'قائمة الطلبات أونلاين', exact: true }).waitFor();
+    await catalog.locator('.cc-table-head').getByText('موقع الزبون', { exact: true }).waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
-    assert(await onlineCatalog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    assert(await catalog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.evaluate(() => CCI18N.setLanguage('en'));
-    await sharedView.click();
-    assert.equal(await onlineCatalog.isVisible(), false);
-    assert.equal(await sharedCatalog.getByText('QA-ONLINE-ONLY', { exact: true }).count(), 0);
-    assert.equal(await page.locator('#addMenuItemBtn').isVisible(), true);
-    console.log('PASS one Menu & Prices section supports shared prices, online overrides, and online-only listings in English and Arabic');
+    console.log('PASS one Menu & Prices catalog preserves the full editor and supports both sales channels and retry');
 
     const modifiersNav = page.locator('#adminNavigation [data-atab="modifiers"]');
     await modifiersNav.click();

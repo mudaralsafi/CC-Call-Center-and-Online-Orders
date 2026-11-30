@@ -37,7 +37,7 @@ jobs:
         run: node staging-v10.73-v5.62/web/editable-source/VERIFY_STAGING_LOCAL.js
       - name: Actual failure recovery and Customer Web contract checks
         run: |
-          node --test --test-isolation=none tests/reliability-hardening/local.test.cjs tests/reliability-hardening/history.test.cjs
+          node --test --test-isolation=none tests/reliability-hardening/local.test.cjs tests/reliability-hardening/history.test.cjs tests/reliability-hardening/unified-menu-api.test.cjs
           npm ci --ignore-scripts --prefix staging-v10.73-v5.62/customer-web
           npm run build --prefix staging-v10.73-v5.62/customer-web
           npm test --prefix staging-v10.73-v5.62/customer-web

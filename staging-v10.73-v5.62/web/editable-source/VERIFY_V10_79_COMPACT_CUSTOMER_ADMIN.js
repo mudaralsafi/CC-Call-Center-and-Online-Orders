@@ -9,7 +9,7 @@ assert.ok(i18n.includes("'Design & Content':'التصميم والمحتوى'"))
 assert.match(app,/function openStorefrontEditor\(\)\{\s*if\(currentRole\(\)!=='Admin'\)return;[\s\S]*?window\.open\(shortcut\.dataset\.customerAdminUrl,'_blank','noopener,noreferrer'\)/);
 assert.ok(!/data-customer-channel-tab="(?:home|design)"/.test(html));
 assert.ok(!/data-cc-(?:save-theme|upload-theme-asset|save-home-card|upload-home-card)/.test(admin));
-assert.ok(html.includes('data-menu-view="online"'),'Online catalog must remain available in Menu & Prices');
+assert.ok(html.includes('id="menuCatalog"')&&html.includes('id="editItemWebsite"'),'Online items must remain available in the unified Menu & Prices');
 assert.ok(html.includes('data-modifier-view="online"'),'Online modifiers must remain available in Modifiers');
 for(const tab of ['history','overview']){
   assert.ok(html.includes('data-customer-channel-tab="'+tab+'"'),tab+' must remain available');

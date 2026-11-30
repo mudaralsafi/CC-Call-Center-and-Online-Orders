@@ -502,7 +502,7 @@ function reportLiveSaveFailure(key,body){
  lastLiveSaveNoticeKey=signature;lastLiveSaveNoticeAt=now;
  setTimeout(()=>alert('A change could not be saved. The live connection is still connected. Please try again.'),0);
 }
-async function liveWriteKey(key,value){
+async function liveWriteKey(key,value,strict=false){
  if(!liveToken||!LIVE_KEYS.has(key)||liveApplying)return true;
  const expected=liveVersions[key]||null;
  const{r,body}=await coreFetch('state',{method:'PUT',body:JSON.stringify({key,value,expectedUpdatedAt:expected})});
@@ -511,6 +511,11 @@ async function liveWriteKey(key,value){
    return true;
  }
  if(r.status===409&&body.current){
+   if(strict){
+     applyRemoteKey(key,body.current.value,body.current.updated_at);
+     rerenderForRemote([key]);
+     return false;
+   }
    if(key==='cc6_area_routes'){
      applyRemoteKey(key,body.current.value,body.current.updated_at);
      rerenderForRemote([key]);
@@ -526,12 +531,12 @@ async function liveWriteKey(key,value){
  }
  reportLiveSaveFailure(key,body);return false;
 }
-function save(k,v){
+function save(k,v,strict=false){
  const snapshot=JSON.parse(JSON.stringify(v));
  if(k==='cc6_orders')cacheOrderProjection(snapshot);
  else if(k!=='cc6_area_routes'||!liveToken||liveApplying)localStorage.setItem(k,JSON.stringify(snapshot));
  if(liveToken&&LIVE_KEYS.has(k)&&!liveApplying){
-   const queued=(liveQueues[k]||Promise.resolve(true)).then(()=>liveWriteKey(k,snapshot)).catch(e=>{reportLiveSaveFailure(k,{error:e?.message||String(e)});return false});
+   const queued=(liveQueues[k]||Promise.resolve(true)).then(()=>liveWriteKey(k,snapshot,strict)).catch(e=>{reportLiveSaveFailure(k,{error:e?.message||String(e)});return false});
    liveQueues[k]=queued;
    return queued;
  }
@@ -646,8 +651,8 @@ function itemMods(item){
  const map=itemModifierMap();
  return Array.isArray(map[item.sku])?map[item.sku]:(MODS[item.category]||MODS.default);
 }
-function persistMenu(){
- const pending=save('cc74_menu',MENU);
+function persistMenu(strict=false){
+ const pending=save('cc74_menu',MENU,strict);
  pending.then(ok=>{if(ok&&currentRole()==='Admin')window.CCCustomerChannelAdmin?.invalidateCatalog?.()});
  return pending;
 }
@@ -745,30 +750,13 @@ function activateAdminTab(tab,customerChannelTab=''){
  Object.entries(adminTabPanels).forEach(([key,id])=>$(id)?.classList.toggle('hidden',key!==tab));
  if(tab==='home')window.CCCustomerChannelAdmin?.renderHome?.();
  if(tab==='branch')renderBranchManagement();
- if(tab==='pos')setMenuSettingsView(onlineTab==='menu'?'online':'shared');
+ if(tab==='pos'){renderAdminPos();window.CCCustomerChannelAdmin?.setTab('menu');window.CCCustomerChannelAdmin?.render();}
  if(tab==='customer')window.CCCustomerChannelAdmin?.render();
  if(tab==='areas'){renderAreaManagement();setDeliverySettingsView(deliveryView);}
  if(tab==='modifiers')setModifierSettingsView(onlineTab==='modifiers'?'online':'shared');
  if(tab==='audit')renderAudit();
  if(tab==='settings')setSettingsTab(state.adminSettingsTab||'complaints');
  if(tab==='users')loadUsers();
-}
-function setMenuSettingsView(view){
- const online=view==='online';
- $('menuSharedCatalog').classList.toggle('hidden',online);
- $('menuSharedActions').classList.toggle('hidden',online);
- $('menuSharedDraftStatus').classList.toggle('hidden',online);
- $('menuOnlineCatalog').classList.toggle('hidden',!online);
- $('menuOnlineActions').classList.toggle('hidden',!online);
- document.querySelectorAll('[data-menu-view]').forEach(button=>{
-  const selected=button.dataset.menuView===view;
-  button.classList.toggle('active',selected);
-  button.setAttribute('aria-pressed',String(selected));
- });
- if(online){
-  window.CCCustomerChannelAdmin?.setTab('menu');
-  window.CCCustomerChannelAdmin?.render();
- }else renderAdminPos();
 }
 function setModifierSettingsView(view){
  const online=view==='online';
@@ -1504,32 +1492,23 @@ function normalizeCategoryPositions(category){
  items.forEach((item,index)=>{lay[item.sku]={...(lay[item.sku]||{}),pos:index+1}});
  save('cc6_layout',lay);
 }
-function moveItemToPosition(sku,category,targetPosition){
+function moveItemToPosition(sku,category,targetPosition,lay=layout()){
  const item=MENU.find(i=>i.sku===sku);if(!item)return;
  const items=orderedItemsInCategory(category).filter(i=>i.sku!==sku);
  const target=Math.max(1,Math.min(items.length+1,Number(targetPosition)||items.length+1));
  items.splice(target-1,0,item);
- const lay=layout();
  items.forEach((x,index)=>{lay[x.sku]={...(lay[x.sku]||{}),pos:index+1}});
- save('cc6_layout',lay);
+ return save('cc6_layout',lay);
 }
 
 function renderAdminCategories(){
  if(!$('adminCategoryList'))return;
  if(!CATEGORIES.includes(state.category))state.category=CATEGORIES[0];
- $('adminCategoryList').innerHTML=`<button class="category-btn ${!state.adminCategoryFilter?'active':''}" data-admin-cat-all="1">All</button>`+CATEGORIES.map(c=>`<button class="category-btn ${state.adminCategoryFilter===c?'active':''}" data-admin-cat="${encodeURIComponent(c)}">${escapeHtml(c)}</button>`).join('');
+ $('adminCategoryList').innerHTML=`<button class="category-btn ${!state.adminCategoryFilter?'active':''}" data-admin-cat-all="1">All</button>`+(window.CCMenuCatalogAdmin?.categoryFilters()||CATEGORIES).map(c=>`<button class="category-btn ${state.adminCategoryFilter===c?'active':''}" data-admin-cat="${encodeURIComponent(c)}">${escapeHtml(c)}</button>`).join('');
  $('adminCategoryList').querySelectorAll('[data-admin-cat-all]').forEach(b=>b.onclick=()=>{state.adminCategoryFilter='';renderAdminCategories();renderAdminPos()});
  $('adminCategoryList').querySelectorAll('[data-admin-cat]').forEach(b=>b.onclick=()=>{state.adminCategoryFilter=decodeURIComponent(b.dataset.adminCat);renderAdminCategories();renderAdminPos()});
 }
-function renderAdminPos(){
- if(!$('adminProductGrid'))return;renderAdminCategories();
- const q=($('adminProductSearch')?.value||'').trim().toLowerCase(),cat=state.adminCategoryFilter||'';
- let list=MENU.filter(i=>(!cat||i.category===cat)&&(!q||i.name.toLowerCase().includes(q)||i.sku.toLowerCase().includes(q)||i.category.toLowerCase().includes(q)));
- list=list.slice().sort((a,b)=>a.category.localeCompare(b.category)||itemLayout(a).pos-itemLayout(b).pos||a.name.localeCompare(b.name));
- $('adminItemCount').textContent=`${list.length} items`;
- $('adminProductGrid').innerHTML=list.length?list.map(i=>{const mods=itemMods(i).length;const unavailable=BRANCHES.filter(b=>!itemAvailable(i,b)).length;const active=unavailable<BRANCHES.length;return `<div class="cc-table-row menu-admin-item" data-admin-sku="${escapeHtml(i.sku)}"><span class="cc-cell-primary"><b>${escapeHtml(i.name)}</b></span><span>${escapeHtml(i.category)}</span><span class="cc-ltr">${money(i.price)}</span><span class="cc-ltr cc-code">${escapeHtml(i.sku)}</span><span>${mods?`<span class="cc-badge neutral">${mods}</span>`:'—'}</span><span>${active?`<span class="cc-badge success">Active</span>`:`<span class="cc-badge danger">Inactive</span>`}${unavailable?`<small>${unavailable} branch${unavailable===1?'':'es'} unavailable</small>`:''}</span><span class="cc-row-actions"><button class="cc-btn cc-btn-quiet" data-edit-menu="${escapeHtml(i.sku)}">Edit</button></span></div>`}).join(''):'<div class="cc-empty-state">No menu items match your filters.</div>';
- $('adminProductGrid').querySelectorAll('[data-edit-menu]').forEach(b=>b.onclick=()=>{if(currentRole()!=='Admin')return alert('Admin login required.');openMenuEditor(b.dataset.editMenu)});
-}
+function renderAdminPos(){window.CCMenuCatalogAdmin?.render()}
 function itemAvailable(i,branch){const a=availability();return a[branch]?.[i.sku]!==false}
 function currentPosBranch(){const z=bestZone(state.address);return routeForZone(z).branch||z?.branch||assignedBranch()}
 function unavailableBranchMessage(item,branch){
@@ -2697,7 +2676,8 @@ function escapeHtml(v){
 }
 function generateMenuSku(){
  let max=1000;
- MENU.forEach(i=>{const m=String(i.sku||'').match(/(\d+)$/);if(m)max=Math.max(max,+m[1])});
+ const website=window.CCCustomerChannelAdmin?.catalog().items||[];
+ [...MENU,...website].forEach(i=>{const m=String(i.sku||'').match(/(\d+)$/);if(m)max=Math.max(max,+m[1])});
  return 'CC-'+(max+1);
 }
 function cloneDefaultMods(category){
@@ -2779,18 +2759,18 @@ function decorateItemModifierPicker(){
  if($('itemModifierAssignedSummary'))$('itemModifierAssignedSummary').textContent=`${assigned} assigned`;
  if($('menuEditorModifierCount'))$('menuEditorModifierCount').textContent=String(assigned);
 }
-function openMenuEditor(sku=null){
+function openMenuEditor(sku=null,websiteItem=null){
  if(currentRole()!=='Admin')return alert('Admin login required.');
  editingMenuSku=sku;
  const item=sku?MENU.find(x=>x.sku===sku):null;
- const category=item?.category||state.category||CATEGORIES[0];
+ const category=item?.category||window.CCMenuCatalogAdmin.callCenterCategory(websiteItem)||state.category||CATEGORIES[0];
  const style=item?itemLayout(item):{bg:'#111827',fg:'#ffffff',font:14,pos:MENU.filter(x=>x.category===category).length+1};
 
- $('menuEditorTitle').textContent=item?'Edit Menu Item':'Add Menu Item';
+ $('menuEditorTitle').textContent=item||websiteItem?'Edit Menu Item':'Add Menu Item';
  $('menuEditorSubtitle').textContent=item?`${item.sku} · ${item.category}`:'Create a new menu item.';
- $('editItemSku').value=item?.sku||generateMenuSku();
- $('editItemName').value=item?.name||'';
- $('editItemPrice').value=item?.price??0;
+ $('editItemSku').value=item?.sku||websiteItem?.sku||generateMenuSku();
+ $('editItemName').value=item?.name||window.CCMenuCatalogAdmin.websiteName(websiteItem)||'';
+ $('editItemPrice').value=item?.price??websiteItem?.price??0;
  $('editItemCategory').innerHTML=CATEGORIES.map(c=>`<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
  $('editItemCategory').value=category;
  const orderedForEditor=orderedItemsInCategory(category);
@@ -2802,7 +2782,7 @@ function openMenuEditor(sku=null){
  $('deleteMenuItem').classList.toggle('hidden',!item);
  $('copyItemAppearance').classList.toggle('hidden',!item);
 
- if(window.CCModifierGroups?.renderItemPicker){window.CCModifierGroups.renderItemPicker(item?.sku||'',category);setTimeout(decorateItemModifierPicker,0);}
+ if(window.CCModifierGroups?.renderItemPicker){window.CCModifierGroups.renderItemPicker(item?.sku||'',category,Boolean(item)||!websiteItem);setTimeout(decorateItemModifierPicker,0);}
  else{
   const saved=item?itemModifierMap()[item.sku]:null;
   renderModifierEditor(Array.isArray(saved)?saved:cloneDefaultMods(category));
@@ -2811,7 +2791,7 @@ function openMenuEditor(sku=null){
  if($('itemModifierGroupSearch'))$('itemModifierGroupSearch').value='';
  updateMenuAppearancePreview();
  $('menuEditorModal').classList.remove('hidden');
- window.CCCustomerChannelAdmin?.openItemPricing?.(item?.sku||'');
+ window.CCMenuCatalogAdmin.openEditor(item,websiteItem);
 }
 
 function collectModifierEditor(){
@@ -2883,31 +2863,42 @@ function migrateSkuReferences(oldSku,newSku){
  save('cc6_avail',av);
 }
 
-function saveMenuEditor(){
- if(currentRole()!=='Admin')return alert('Admin login required.');
- const sku=$('editItemSku').value.trim(),name=$('editItemName').value.trim(),category=$('editItemCategory').value;
+async function saveCallCenterMenuItem(sku){
+ if(currentRole()!=='Admin')throw new Error('Admin login required.');
+ const name=$('editItemName').value.trim(),category=$('editItemCategory').value;
  const priceField=$('editItemPrice'),price=priceField.valueAsNumber,requestedPosition=Math.max(1,+$('editItemPosition').value||1);
- if(!sku)return alert('SKU is required.');
- if(!name)return alert('Item name is required.');
- if(!Number.isFinite(price)||!priceField.checkValidity())return alert('Enter a valid shared base price.');
- if(!CATEGORIES.includes(category))return alert('Select a valid category.');
- if(MENU.some(i=>i.sku===sku&&i.sku!==editingMenuSku))return alert('That SKU is already used by another menu item.');
+ if(!priceField.checkValidity()||!CATEGORIES.includes(category))throw new Error('Enter a valid price and category for the Call Center.');
+ if(MENU.some(i=>i.sku.toUpperCase()===sku.toUpperCase()&&i.sku!==editingMenuSku))throw new Error('That SKU is already used by another menu item.');
  const oldSku=editingMenuSku;
- let oldCategory=null;
- if(oldSku){
-  const index=MENU.findIndex(i=>i.sku===oldSku);if(index<0)return alert('Menu item not found.');
-  oldCategory=MENU[index].category;
-  MENU[index]={...MENU[index],sku,name,category,price,defaultColor:$('editItemBg').value};
-  migrateSkuReferences(oldSku,sku);
- }else MENU.push({sku,name,category,price,defaultColor:$('editItemBg').value});
- persistMenu();
- if(window.CCModifierGroups?.saveItemAssignments)window.CCModifierGroups.saveItemAssignments(oldSku,sku);
- else{const modMap=itemModifierMap();if(oldSku&&oldSku!==sku)delete modMap[oldSku];modMap[sku]=collectModifierEditor();save('cc74_item_mods',modMap);}
- const lay=layout();lay[sku]={...(lay[sku]||{}),bg:$('editItemBg').value,fg:$('editItemFg').value,font:+$('editItemFont').value||14};save('cc6_layout',lay);
- if(oldCategory&&oldCategory!==category)normalizeCategoryPositions(oldCategory);
- moveItemToPosition(sku,category,requestedPosition);
+ const previousMenu=MENU;
+ const original=oldSku?MENU.find(item=>item.sku===oldSku):null;
+ if(oldSku&&!original)throw new Error('Menu item not found.');
+ const nextItem={...original,sku,name,category,price,defaultColor:$('editItemBg').value};
+ MENU=original?MENU.map(item=>item===original?nextItem:item):[...MENU,nextItem];
+ if(!await persistMenu(true)){
+  if(MENU.includes(nextItem)){
+   MENU=previousMenu;
+   localStorage.setItem('cc74_menu',JSON.stringify(previousMenu));
+  }
+  await liveBootstrap();
+  throw new Error('Call Center changes could not be saved. Please try again.');
+ }
+ editingMenuSku=sku;
+ if(oldSku&&oldSku!==sku)migrateSkuReferences(oldSku,sku);
+ const lay=layout();lay[sku]={...(lay[sku]||{}),bg:$('editItemBg').value,fg:$('editItemFg').value,font:+$('editItemFont').value||14};
+ if(original&&original.category!==category)orderedItemsInCategory(original.category).forEach((item,index)=>{
+  lay[item.sku]={...(lay[item.sku]||{}),pos:index+1};
+ });
+ if(!await moveItemToPosition(sku,category,requestedPosition,lay))throw new Error('Item saved. Its appearance or position could not be saved. Please try again.');
+ if(window.CCModifierGroups?.saveItemAssignments)await window.CCModifierGroups.saveItemAssignments(oldSku,sku);
+ else{
+  const modMap=itemModifierMap();
+  if(oldSku&&oldSku!==sku)delete modMap[oldSku];
+  modMap[sku]=collectModifierEditor();
+  if(!await save('cc74_item_mods',modMap))throw new Error('Item saved. Its modifier groups could not be saved. Please try again.');
+ }
  audit(oldSku?'Menu item edited':'Menu item added',`${sku} · ${name} · ${money(price)} · ${category} · position ${requestedPosition}`);
- state.category=category;$('menuEditorModal').classList.add('hidden');editingMenuSku=null;
+ state.category=category;
  renderAdminCategories();renderAdminPos();renderCategories();renderPos();
 }
 function deleteMenuEditorItem(){
@@ -2915,7 +2906,7 @@ function deleteMenuEditorItem(){
  if(!editingMenuSku)return;
  const item=MENU.find(i=>i.sku===editingMenuSku);
  if(!item)return;
- if(!confirm(`Delete ${item.name} (${item.sku}) from the menu?`))return;
+ if(!confirm(dashboardText(`إزالة ${item.name} (${item.sku}) من قائمة مركز الاتصال؟`,`Remove ${item.name} (${item.sku}) from the Call Center catalog?`)))return;
 
  MENU=MENU.filter(i=>i.sku!==editingMenuSku);
  persistMenu();
@@ -3066,7 +3057,7 @@ if($('newCategoryName'))$('newCategoryName').addEventListener('keydown',e=>{if(e
 if($('addMenuItemBtn'))$('addMenuItemBtn').onclick=()=>openMenuEditor();
 if($('closeMenuEditor'))$('closeMenuEditor').onclick=()=>{$('menuEditorModal').classList.add('hidden');editingMenuSku=null};
 if($('cancelMenuEditor'))$('cancelMenuEditor').onclick=()=>{$('menuEditorModal').classList.add('hidden');editingMenuSku=null};
-if($('saveMenuItem'))$('saveMenuItem').onclick=saveMenuEditor;
+if($('saveMenuItem'))$('saveMenuItem').onclick=()=>window.CCMenuCatalogAdmin.saveEditor();
 if($('deleteMenuItem'))$('deleteMenuItem').onclick=deleteMenuEditorItem;
 if($('copyItemAppearance'))$('copyItemAppearance').onclick=openAppearanceCopy;
 if($('closeAppearanceCopy'))$('closeAppearanceCopy').onclick=closeAppearanceCopy;
@@ -3112,14 +3103,13 @@ setAdminSidebarCollapsed(true);
 if($('adminSidebarLauncher'))$('adminSidebarLauncher').onclick=()=>{setAdminSidebarCollapsed(false);requestAnimationFrame(()=>document.querySelector('#adminNavigation button.active:not(.hidden)')?.focus())};
 if($('adminSidebarToggle'))$('adminSidebarToggle').onclick=()=>{setAdminSidebarCollapsed(true);$('adminSidebarLauncher')?.focus()};
 if($('adminSidebarBackdrop'))$('adminSidebarBackdrop').onclick=()=>{setAdminSidebarCollapsed(true);$('adminSidebarLauncher')?.focus()};
-document.querySelectorAll('[data-settings-tab]').forEach(b=>b.onclick=()=>setSettingsTab(b.dataset.settingsTab));if($('areaResetFilters'))$('areaResetFilters').onclick=()=>{$('areaManagementSearch').value='';$('areaManagementBranchFilter').value='';renderAreaRoutes()};if($('userResetFilters'))$('userResetFilters').onclick=()=>{$('userSearch').value='';$('userStatusFilter').value='all';renderUsers()};if($('auditResetFilters'))$('auditResetFilters').onclick=()=>{$('auditSearch').value='';$('auditBranchFilter').value='';$('auditUserFilter').value='';$('auditDateFrom').value='';$('auditDateTo').value='';renderAudit()};document.addEventListener('keydown',e=>{if($('adminApp')?.classList.contains('hidden'))return;if(e.key==='Escape'){if(!$('areaEditorDrawer')?.classList.contains('hidden')){$('closeAreaDrawer')?.click();return}if($('adminApp')?.classList.contains('cc-admin-nav-open')){setAdminSidebarCollapsed(true);$('adminSidebarLauncher')?.focus();return}document.querySelectorAll('.admin-action-menu[open],.cc-row-menu[open]').forEach(d=>d.removeAttribute('open'))}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();const map={areas:'areaManagementSearch',pos:$('menuOnlineCatalog').classList.contains('hidden')?'adminProductSearch':'ccChannelMenuSearch',modifiers:$('modifierOnlineCatalog').classList.contains('hidden')?'modifierGroupSearch':'ccModifierGroupSelect',users:'userSearch',audit:'auditSearch'};$(map[state.adminTab])?.focus()}});
+document.querySelectorAll('[data-settings-tab]').forEach(b=>b.onclick=()=>setSettingsTab(b.dataset.settingsTab));if($('areaResetFilters'))$('areaResetFilters').onclick=()=>{$('areaManagementSearch').value='';$('areaManagementBranchFilter').value='';renderAreaRoutes()};if($('userResetFilters'))$('userResetFilters').onclick=()=>{$('userSearch').value='';$('userStatusFilter').value='all';renderUsers()};if($('auditResetFilters'))$('auditResetFilters').onclick=()=>{$('auditSearch').value='';$('auditBranchFilter').value='';$('auditUserFilter').value='';$('auditDateFrom').value='';$('auditDateTo').value='';renderAudit()};document.addEventListener('keydown',e=>{if($('adminApp')?.classList.contains('hidden'))return;if(e.key==='Escape'){if(!$('areaEditorDrawer')?.classList.contains('hidden')){$('closeAreaDrawer')?.click();return}if($('adminApp')?.classList.contains('cc-admin-nav-open')){setAdminSidebarCollapsed(true);$('adminSidebarLauncher')?.focus();return}document.querySelectorAll('.admin-action-menu[open],.cc-row-menu[open]').forEach(d=>d.removeAttribute('open'))}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();const map={areas:'areaManagementSearch',pos:'adminProductSearch',modifiers:$('modifierOnlineCatalog').classList.contains('hidden')?'modifierGroupSearch':'ccModifierGroupSelect',users:'userSearch',audit:'auditSearch'};$(map[state.adminTab])?.focus()}});
 document.querySelectorAll('[data-admin-jump]').forEach(b=>b.onclick=()=>activateAdminTab(b.dataset.adminJump));
 
 document.querySelectorAll('[data-bmstep]').forEach(b=>b.onclick=()=>{if(b.classList.contains('hidden'))return;state.branchMgmtStep=b.dataset.bmstep;renderBranchManagement()});
 if($('branchMgmtSelect'))$('branchMgmtSelect').onchange=()=>renderBranchManagement();
 if($('manageBranchesBtn'))$('manageBranchesBtn').onclick=openBranchManager;if($('closeBranchManager'))$('closeBranchManager').onclick=closeBranchManager;if($('doneBranchManager'))$('doneBranchManager').onclick=closeBranchManager;if($('addBranchBtn'))$('addBranchBtn').onclick=addBranch;if($('newBranchName'))$('newBranchName').addEventListener('keydown',e=>{if(e.key==='Enter')addBranch()});
 if($('userRole'))$('userRole').onchange=updateUserBranchVisibility;if($('saveUserBtn'))$('saveUserBtn').onclick=saveUserAccount;if($('cancelUserEditBtn'))$('cancelUserEditBtn').onclick=closeUserEditor;if($('closeUserEditor'))$('closeUserEditor').onclick=closeUserEditor;if($('addUserBtn'))$('addUserBtn').onclick=openNewUserEditor;if($('refreshUsersBtn'))$('refreshUsersBtn').onclick=loadUsers;if($('userSearch'))$('userSearch').oninput=renderUsers;if($('userStatusFilter'))$('userStatusFilter').onchange=renderUsers;if($('addBranchOverrideReason'))$('addBranchOverrideReason').onclick=addBranchOverrideReason;if($('newBranchOverrideReason'))$('newBranchOverrideReason').addEventListener('keydown',e=>{if(e.key==='Enter')addBranchOverrideReason()});if($('addOrderRejectionReason'))$('addOrderRejectionReason').onclick=()=>addOutcomeReason('order-rejections');if($('newOrderRejectionReason'))$('newOrderRejectionReason').addEventListener('keydown',e=>{if(e.key==='Enter')addOutcomeReason('order-rejections')});if($('addModificationRejectionReason'))$('addModificationRejectionReason').onclick=()=>addOutcomeReason('modification-rejections');if($('newModificationRejectionReason'))$('newModificationRejectionReason').addEventListener('keydown',e=>{if(e.key==='Enter')addOutcomeReason('modification-rejections')});if($('addFailedDeliveryReason'))$('addFailedDeliveryReason').onclick=()=>addOutcomeReason('failed-deliveries');if($('newFailedDeliveryReason'))$('newFailedDeliveryReason').addEventListener('keydown',e=>{if(e.key==='Enter')addOutcomeReason('failed-deliveries')});resetUserEditor();
-document.querySelectorAll('[data-menu-view]').forEach(button=>button.onclick=()=>setMenuSettingsView(button.dataset.menuView));
 $('menuOnlineRefresh').onclick=()=>window.CCCustomerChannelAdmin?.refresh();
 document.querySelectorAll('[data-modifier-view]').forEach(button=>button.onclick=()=>setModifierSettingsView(button.dataset.modifierView));
 $('modifierOnlineRefresh').onclick=()=>window.CCCustomerChannelAdmin?.refresh();
