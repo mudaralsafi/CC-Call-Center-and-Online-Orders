@@ -10,6 +10,14 @@
   const RETRYABLE=new Set([408,425,429,500,502,503,504]);
   const MAX_AUTOMATIC_AGE=120000,MAX_ATTEMPTS=5,LEASE_MS=60000;
 
+  function canReopenAcceptedEdit(entry){
+    const payload=entry?.payload;
+    return entry?.status==='review'&&entry.kind==='edit'&&payload?.expectedStatus==='waiting'&&
+      payload.changeMode==='waiting'&&Boolean(payload.orderId)&&Array.isArray(payload.snapshot?.items)&&
+      (entry.errorCode==='ORDER_ACCEPTED_DURING_EDIT'||(entry.errorCode==='SERVER_REVIEW'&&
+        /^status conflict: expected waiting, current accepted[.]?$/i.test(String(entry.errorDetail||'').trim())));
+  }
+
   function indexedDBStore(indexedDB,name='cc-order-outbox-v1'){
     let opening;
     function open(){
@@ -46,6 +54,13 @@
           if(next.id!==id)throw new Error('INVALID_SUBMISSION_ID');
           s.put(next);done(clone(next));
         }catch(error){abort(error);}};
+      });},
+      async replace(id,build){return transaction('readwrite',(s,done,abort)=>{
+        const r=s.get(id);r.onsuccess=()=>{try{
+          const next=build(r.result?clone(r.result):null);
+          // Both writes are rolled back if the new submission cannot be stored.
+          s.add(next);s.delete(id);done(clone(next));
+        }catch(error){abort(error);}};
       });}
     };
   }
@@ -57,14 +72,21 @@
     let polling=false;
     function owner(){const value=scope();return typeof value==='string'?value:'';}
     async function list(){const current=owner();return current?(await store.list(current)).sort((a,b)=>b.createdAt-a.createdAt):[];}
-    async function enqueue(kind,payload,summary){
+    async function enqueue(kind,payload,summary,replaces=null){
       const current=owner();if(!current)throw new Error('SIGN_IN_REQUIRED');
       if(!['create','edit'].includes(kind))throw new Error('INVALID_SUBMISSION_KIND');
       const id=String((kind==='create'?payload.clientRequestId:payload.idempotencyKey)||'');
       if(!/^[a-zA-Z0-9_:.-]{1,120}$/.test(id))throw new Error('INVALID_SUBMISSION_ID');
-      if((await list()).filter(x=>x.status!=='confirmed').length>=100)throw new Error('PENDING_QUEUE_FULL');
+      if(!replaces&&(await list()).filter(x=>x.status!=='confirmed').length>=100)throw new Error('PENDING_QUEUE_FULL');
       const t=now(),entry={id,scope:current,kind,payload:clone(payload),summary:clone(summary||{}),createdAt:t,retryWindow:t,updatedAt:t,status:'queued',attempts:0,dueAt:t,leaseToken:null,leaseUntil:0,errorCode:'',result:null};
-      const saved=await store.mutate(id,old=>{
+      const saved=replaces?await store.replace(replaces,old=>{
+        const next=entry.payload;
+        if(owner()!==current||old?.scope!==current||!canReopenAcceptedEdit(old)||old.leaseUntil>now()||
+          replaces===id||kind!=='edit'||next.expectedStatus!=='accepted'||!['revision','note'].includes(next.changeMode)||
+          String(old.payload.orderId)!==String(next.orderId)||
+          Number(old.payload.expectedContentVersion)!==Number(next.expectedContentVersion))throw new Error('SAVED_EDIT_CHANGED');
+        return entry;
+      }):await store.mutate(id,old=>{
         if(old){if(old.scope!==current||old.kind!==kind||JSON.stringify(old.payload)!==JSON.stringify(entry.payload))throw new Error('SUBMISSION_ID_CONFLICT');return undefined;}
         return entry;
       });
@@ -78,7 +100,7 @@
       changed();return saved;
     }
     function errorFrom(response){
-      const e=new Error(response.body?.error||'SUBMISSION_FAILED');e.status=response.status;e.code=response.body?.code||'';return e;
+      const e=new Error(response.body?.error||'SUBMISSION_FAILED');e.status=response.status;e.code=response.body?.code||'';e.currentOrderStatus=response.body?.currentOrder?.status;return e;
     }
     async function process(entry){
       try{
@@ -108,7 +130,8 @@
         const transient=!error.status||RETRYABLE.has(error.status);
         const exhausted=entry.attempts>=MAX_ATTEMPTS||now()-entry.retryWindow>=MAX_AUTOMATIC_AGE;
         const status=auth?'paused':transient&&!exhausted?'retrying':'review';
-        try{await finish(entry,{status,errorCode:auth?'SIGN_IN_REQUIRED':transient?(exhausted?'AUTOMATIC_RETRY_LIMIT':'NETWORK_UNCERTAIN'):'SERVER_REVIEW',errorDetail:transient||auth?'':String(error.message).slice(0,500),dueAt:now()+Math.min(30000,1000*2**(entry.attempts-1))*(0.75+random()*0.5)});}
+        const acceptedDuringEdit=error.status===409&&error.code==='ORDER_STATUS_CHANGED'&&error.currentOrderStatus==='accepted';
+        try{await finish(entry,{status,errorCode:auth?'SIGN_IN_REQUIRED':transient?(exhausted?'AUTOMATIC_RETRY_LIMIT':'NETWORK_UNCERTAIN'):acceptedDuringEdit?'ORDER_ACCEPTED_DURING_EDIT':'SERVER_REVIEW',errorDetail:transient||auth?'':String(error.message).slice(0,500),dueAt:now()+Math.min(30000,1000*2**(entry.attempts-1))*(0.75+random()*0.5)});}
         catch(storageError){options.onStorageError?.(storageError);}
       }finally{active.delete(entry.id);}
     }
@@ -141,7 +164,7 @@
     }
     async function retry(id){
       await store.mutate(id,current=>{
-        if(!current||current.scope!==owner()||current.status==='confirmed'||current.leaseUntil>now())return undefined;
+        if(!current||current.scope!==owner()||current.status==='confirmed'||current.leaseUntil>now()||canReopenAcceptedEdit(current))return undefined;
         return {...current,status:'queued',retryWindow:now(),attempts:0,dueAt:now(),leaseToken:null,leaseUntil:0,errorCode:'',errorDetail:''};
       });changed();void tick();
     }
@@ -150,5 +173,5 @@
     }
     return {enqueue,list,tick,retry,dismiss,inFlight:()=>active.size};
   }
-  return {indexedDBStore,create,MAX_AUTOMATIC_AGE,MAX_ATTEMPTS};
+  return {indexedDBStore,create,canReopenAcceptedEdit,MAX_AUTOMATIC_AGE,MAX_ATTEMPTS};
 });

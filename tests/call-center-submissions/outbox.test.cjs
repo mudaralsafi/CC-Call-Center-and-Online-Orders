@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict');
-const {create,MAX_AUTOMATIC_AGE}=require('../../staging-v10.73-v5.62/web/editable-source/durable_outbox.js');
+const {create,canReopenAcceptedEdit,MAX_AUTOMATIC_AGE}=require('../../staging-v10.73-v5.62/web/editable-source/durable_outbox.js');
 const {randomUUID}=require('node:crypto');
 function memory(){const rows=new Map();return {rows,async list(scope){return structuredClone([...rows.values()].filter(x=>x.scope===scope));},async mutate(id,fn){const old=rows.get(id),next=fn(old?structuredClone(old):null);if(next===null)rows.delete(id);else if(next!==undefined)rows.set(id,structuredClone(next));return structuredClone(rows.get(id)||null);}};}
 const ok=body=>({ok:true,status:200,body});
@@ -74,6 +74,27 @@ test('401 pauses; 503 retries; a version conflict requires review without rebasi
   await s.box.enqueue('edit',{idempotencyKey:randomUUID(),orderId:'known',expectedContentVersion:4,snapshot:{}},{});await send(s);
   assert.equal((await s.box.list())[0].status,expected);s.advance(1000);if(status===409){await send(s);assert.equal(creates,1);}
  }
+});
+test('waiting edits rejected after acceptance can reopen, including legacy records, and never retry stale envelopes',async()=>{
+ const s=setup({transport:async(action,body)=>{
+  if(action==='submission')return ok({found:false});
+  s.writes.push(body);
+  return {ok:false,status:409,body:{code:'ORDER_STATUS_CHANGED',error:'status conflict: expected waiting, current accepted',currentOrder:{status:'accepted'}}};
+ }});
+ const draft={idempotencyKey:'old-edit',orderId:'same-order',expectedStatus:'waiting',expectedContentVersion:1,changeMode:'waiting',snapshot:{items:[{qty:2,note:'item note'}],generalNotes:'order note'}};
+ await s.box.enqueue('edit',draft,{});
+ await send(s);
+ const entry=(await s.box.list())[0];
+ assert.equal(entry.errorCode,'ORDER_ACCEPTED_DURING_EDIT');
+ assert.equal(canReopenAcceptedEdit(entry),true);
+ assert.deepEqual(entry.payload,draft);
+ await s.box.retry(entry.id);await send(s);
+ assert.equal(s.writes.length,1);
+ assert.equal((await s.box.list())[0].status,'review');
+ const legacy={...entry,errorCode:'SERVER_REVIEW',errorDetail:'status conflict: expected waiting, current accepted'};
+ assert.equal(canReopenAcceptedEdit(legacy),true);
+ assert.equal(canReopenAcceptedEdit({...legacy,errorDetail:'status conflict: expected waiting, current dispatched'}),false);
+ assert.equal(canReopenAcceptedEdit({...entry,payload:{...draft,expectedStatus:'accepted'}}),false);
 });
 test('old queued order is resolved but not newly sent without operator retry',async()=>{
  const s=setup();await s.box.enqueue('create',payload(),{});s.advance(MAX_AUTOMATIC_AGE+1);await send(s);

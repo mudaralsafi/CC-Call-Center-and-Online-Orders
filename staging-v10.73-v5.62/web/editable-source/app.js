@@ -12,7 +12,7 @@ const $=id=>document.getElementById(id), uiLocale=()=>window.CCI18N?.language===
 const phoneFormatMessage=()=>dashboardText('أدخل رقم هاتف مكوّناً من 11 رقماً: 07XXXXXXXXX','Enter exactly 11 digits in the format 07XXXXXXXXX.');
 const phoneStartMessage=()=>dashboardText('أدخل رقم هاتف الزبون للبدء.','Enter the customer phone number to begin.');
 const phoneRemainingMessage=count=>dashboardIsArabic()?`متبقي ${count} رقم`:`${count} digit${count===1?'':'s'} remaining.`;
-let state={page:'dashboard',customer:null,address:null,cart:[],category:CATEGORIES[0],availabilityCategory:CATEGORIES[0],availabilitySearch:'',availabilityFilter:'all',modalItem:null,modalMode:'add',modalEditIndex:null,customMode:false,customSku:null,branchTab:'active',adminTab:'branch',editingAddressId:null,editingAreaRouteId:null,editingOrderId:null,editingOrderBaseStatus:null,editingOrderContentVersion:null,reviewAutoBranch:null,reviewSelectedBranch:null,reviewBranchManual:false,soundEnabled:false,lastAlertAt:0,sessionRole:null,sessionBranch:null,loginTarget:null,complaintCustomerPhone:null,complaintOrderId:null,complaintMode:null,sessionUser:null,editingUserId:null,customerMode:'none',customerProfileSaved:false,customerProfileBaseline:null,addressBeforeDraft:null,repeatLastPendingAddressConfirm:false,phoneSuggestionIndex:-1,dashboardBranchFilter:'',deviceHealth:{},deviceHealthOfflineAfterSeconds:20,deviceHealthFetchedAt:0,deviceHealthStatus:'checking',deviceHealthLastAttemptAt:0};
+let state={page:'dashboard',customer:null,address:null,cart:[],category:CATEGORIES[0],availabilityCategory:CATEGORIES[0],availabilitySearch:'',availabilityFilter:'all',modalItem:null,modalMode:'add',modalEditIndex:null,customMode:false,customSku:null,branchTab:'active',adminTab:'branch',editingAddressId:null,editingAreaRouteId:null,editingOrderId:null,editingOrderBaseStatus:null,editingOrderContentVersion:null,reopenedSubmissionId:null,reviewAutoBranch:null,reviewSelectedBranch:null,reviewBranchManual:false,soundEnabled:false,lastAlertAt:0,sessionRole:null,sessionBranch:null,loginTarget:null,complaintCustomerPhone:null,complaintOrderId:null,complaintMode:null,sessionUser:null,editingUserId:null,customerMode:'none',customerProfileSaved:false,customerProfileBaseline:null,addressBeforeDraft:null,repeatLastPendingAddressConfirm:false,phoneSuggestionIndex:-1,dashboardBranchFilter:'',deviceHealth:{},deviceHealthOfflineAfterSeconds:20,deviceHealthFetchedAt:0,deviceHealthStatus:'checking',deviceHealthLastAttemptAt:0};
 const LIVE_API="https://crtaidddnnybksaupidx.supabase.co/functions/v1/city-center-live-api-v3";
 const CORE_API="https://crtaidddnnybksaupidx.supabase.co/functions/v1/city-center-live-api";
 const ORDER_API="https://crtaidddnnybksaupidx.supabase.co/functions/v1/city-center-order-api";
@@ -586,7 +586,7 @@ function saveLiveSession(info,persistent=sessionPersistent){
  if(sessionPersistent)localStorage.setItem('cc_keep_signed_in','1');else localStorage.removeItem('cc_keep_signed_in');
 }
 function sanitizeLocalStateForRole(role){const readable={Admin:LIVE_KEYS,'Call Center Agent':LIVE_KEYS,'Branch Manager':new Set(['cc74_menu','cc76_categories','cc74_item_mods','cc6_area_routes','cc6_orders','cc6_audit','cc6_avail','cc6_modifier_avail','cc6_branch_load','cc6_hours','cc6_layout','cc6_branches']),Supervisor:new Set(['cc6_branches','cc6_area_routes','cc6_orders','cc6_audit','cc6_avail','cc6_modifier_avail','cc6_branch_load','cc6_hours'])}[role]||new Set();for(const k of LIVE_KEYS)if(!readable.has(k))localStorage.removeItem(k)}
-function clearLiveSession(){orderMemoryCache=[];liveOrdersCheckpoint='';lastFullReconcile=0;try{localStorage.removeItem('cc6_orders')}catch{}livePollFailures=0;liveToken='';resetOnlineComplaints();window.CCOrderReads?.reset();state.complaintOrderSnapshot=null;state.complaintOrderId=null;state.complaintCustomerPhone=null;sessionPersistent=false;state.sessionRole=null;state.sessionBranch=null;state.sessionUser=null;window.CCOrderSubmissions?.sessionChanged();state.deviceHealth={};state.deviceHealthFetchedAt=0;state.deviceHealthStatus='checking';state.deviceHealthLastAttemptAt=0;['cc_live_token','cc_live_role','cc_live_branch','cc_live_user'].forEach(k=>{localStorage.removeItem(k);sessionStorage.removeItem(k)});localStorage.removeItem('cc_keep_signed_in');if(livePollTimer)clearTimeout(livePollTimer);if(deviceHealthTimer)clearInterval(deviceHealthTimer);livePollTimer=null;deviceHealthTimer=null}
+function clearLiveSession(){orderMemoryCache=[];liveOrdersCheckpoint='';lastFullReconcile=0;try{localStorage.removeItem('cc6_orders')}catch{}livePollFailures=0;liveToken='';clearReopenedEdit();resetOnlineComplaints();window.CCOrderReads?.reset();state.complaintOrderSnapshot=null;state.complaintOrderId=null;state.complaintCustomerPhone=null;sessionPersistent=false;state.sessionRole=null;state.sessionBranch=null;state.sessionUser=null;window.CCOrderSubmissions?.sessionChanged();state.deviceHealth={};state.deviceHealthFetchedAt=0;state.deviceHealthStatus='checking';state.deviceHealthLastAttemptAt=0;['cc_live_token','cc_live_role','cc_live_branch','cc_live_user'].forEach(k=>{localStorage.removeItem(k);sessionStorage.removeItem(k)});localStorage.removeItem('cc_keep_signed_in');if(livePollTimer)clearTimeout(livePollTimer);if(deviceHealthTimer)clearInterval(deviceHealthTimer);livePollTimer=null;deviceHealthTimer=null}
 function currentUserLabel(){return state.sessionUser?.fullName||state.sessionUser?.username||currentRole()}
 function sessionLabel(){const u=state.sessionUser;if(!u)return 'Not signed in';return `${u.fullName||u.username} · ${u.role}${u.branch?' · '+u.branch:''}`}
 function sessionInitials(u){const raw=String(u?.fullName||u?.username||'').trim();if(!raw)return '?';const parts=raw.split(/\s+/).filter(Boolean);return (parts.length>1?(parts[0][0]+parts[parts.length-1][0]):raw.slice(0,2)).toUpperCase()}
@@ -972,7 +972,15 @@ function bindCopyPhoneButtons(root=document){root?.querySelectorAll?.('[data-cop
 function renderCallCenterBranchStatus(){const root=$('callBranchStatusGrid');if(!root)return;const labels={ready:dashboardText('جاهز','READY'),busy:dashboardText('مشغول','BUSY'),closed:dashboardText('مغلق','CLOSED'),offline:dashboardText('غير متصل','OFFLINE'),checking:dashboardText('جارٍ الفحص','CHECKING'),unavailable:dashboardText('غير متاح','UNAVAILABLE')};root.innerHTML=BRANCHES.map(branch=>{const bi=branchBusyInfo(branch),open=isBranchOpenAt(branch,new Date()),di=branchDeviceInfo(branch),status=di.status==='checking'?'checking':di.status==='unavailable'?'unavailable':di.offline?'offline':!open?'closed':bi.busy?'busy':'ready',delayClass=bi.delayMinutes?' delayed':'',note=bi.manual?dashboardText('تم تعيين الفرع مشغول يدوياً','Manually marked busy'):bi.auto?dashboardText('بلغ حد الطلبات النشطة','Active-order limit reached'):bi.delayMinutes?dashboardText('الوقت الإضافي مفعل','Extra time is active'):'';return `<button class="call-branch-tile ${status}${delayClass}" data-dashboard-branch="${escapeHtml(branch)}" type="button"><div class="call-branch-tile-top"><b>${escapeHtml(branch)}</b><span class="branch-state ${status}">${labels[status]}</span></div><div class="call-branch-tile-metrics"><span><small>${dashboardText('الطلبات النشطة','Active')}</small><strong>${bi.count}</strong></span><span><small>${dashboardText('الوقت الإضافي','Extra time')}</small><strong>${bi.delayMinutes?`+${bi.delayMinutes} ${dashboardText('دقيقة','min')}`:`0 ${dashboardText('دقيقة','min')}`}</strong></span></div><div class="call-branch-connection ${di.offline?'offline-note':''}">${escapeHtml(branchDeviceConnectionText(di))}</div>${note?`<div class="call-branch-note">${escapeHtml(note)}</div>`:''}</button>`}).join('');root.querySelectorAll('[data-dashboard-branch]').forEach(btn=>btn.addEventListener('click',()=>openBranchDashboardDetails(btn.dataset.dashboardBranch)))}
 function renderDashboard(){if(!$('dashboardPendingOrders'))return;renderCallCenterBranchStatus();const list=activePendingOrders(),all=orders().filter(dashboardBranchMatch),today=all.filter(o=>{const d=new Date(o.createdAt),n=new Date();return !Number.isNaN(d.getTime())&&d.getFullYear()===n.getFullYear()&&d.getMonth()===n.getMonth()&&d.getDate()===n.getDate()});$('dashboardPendingCount').textContent=String(list.length);if($('dashboardActiveKpiCount'))$('dashboardActiveKpiCount').textContent=String(all.filter(o=>['accepted','dispatched'].includes(o.status)).length);if($('dashboardDeliveredKpiCount'))$('dashboardDeliveredKpiCount').textContent=String(today.filter(o=>o.status==='delivered').length);if($('dashboardCancelledKpiCount'))$('dashboardCancelledKpiCount').textContent=String(today.filter(o=>o.status==='cancelled').length);const bar=$('dashboardBranchFilterBar');if(bar){bar.classList.toggle('hidden',!state.dashboardBranchFilter);$('dashboardBranchFilterText').textContent=state.dashboardBranchFilter?`${dashboardText('عرض طلبات فرع','Showing orders for')} ${state.dashboardBranchFilter}`:''}$('dashboardPendingOrders').innerHTML=list.length?list.slice(0,30).map(o=>{const missed=orderDueNow(o)&&Date.now()-new Date(o.createdAt).getTime()>120000;return `<div class="pending-mini operational-mini ${missed?'missed':''}" data-order="${o.id}">${orderOperationalMeta(o)}${missed?`<div class="order-warning">${dashboardText('لم يقبل الفرع الطلب منذ أكثر من دقيقتين','Not accepted for more than 2 minutes')}</div>`:''}</div>`}).join(''):`<div class="dashboard-empty-state"><b>${dashboardText('لا توجد طلبات بانتظار قبول الفرع.','No orders are awaiting branch acceptance.')}</b></div>`;bindCopyPhoneButtons($('dashboardPendingOrders'));updateOrderTimers()}
 function setAcceptedOrderEditMode(enabled){state.acceptedOrderEdit=!!enabled;document.querySelectorAll('.step[data-page="customer"]').forEach(el=>{el.disabled=!!enabled;el.classList.toggle('hidden',!!enabled)});['reviewBranch','branchOverrideReasonSelect','branchOverrideOther','payment','cashChange'].forEach(id=>{if($(id))$(id).disabled=!!enabled})}
-function startNewOrder(){setAcceptedOrderEditMode(false);state.customer=null;state.address=null;state.cart=[];state.category=CATEGORIES[0];state.editingOrderId=null;state.reviewAutoBranch=null;state.reviewSelectedBranch=null;state.reviewBranchManual=false;state.customerMode='none';state.customerProfileSaved=false;state.customerProfileBaseline=null;state.addressBeforeDraft=null;state.repeatLastPendingAddressConfirm=false;state.phoneSuggestionIndex=-1;resetRepeatAddressConfirmation();['profileValidationMsg','addressValidationMsg','customerValidationMsg','posValidationMsg','reviewValidationMsg'].forEach(clearFlowValidation);$('phone').value='';clearCustomerForm();$('area').value='';$('street').value='';$('addressDetails').value='';$('addressLabel').value='';$('zonePreview').innerHTML='';$('lookupMsg').textContent=phoneStartMessage();$('generalNotes').value='';$('addressForm').classList.add('hidden');$('searchProduct').value='';renderBranchOverrideReasonOptions(false);if($('branchOverrideReasonSelect'))$('branchOverrideReasonSelect').value='';if($('branchOverrideOther'))$('branchOverrideOther').value='';updateBranchOverrideReasonControls();$('discountType').value='none';$('manualDiscount').value='0';$('manualDiscountWrap').classList.add('hidden');$('managerPin').value='';$('payment').value='Cash';$('cashChange').value='';$('cashChangeWrap').classList.remove('hidden');document.querySelectorAll('input[name="deliveryWhen"]').forEach(r=>r.checked=r.value==='now');$('scheduleWrap').classList.add('hidden');$('scheduledAt').value='';renderCart();showPage('customer');updateOrderNavigationState();setTimeout(()=>$('phone')?.focus(),30)}
+function resetOrderEdit(){
+ state.editingOrderId=null;state.editingOrderBaseStatus=null;state.editingOrderContentVersion=null;state.reopenedSubmissionId=null;
+}
+function clearReopenedEdit(){
+ if(!state.reopenedSubmissionId)return;
+ resetOrderEdit();state.cart=[];state.customer=null;state.address=null;
+ $('phone').value='';$('generalNotes').value='';clearCustomerForm();renderCart();setAcceptedOrderEditMode(false);
+}
+function startNewOrder(){setAcceptedOrderEditMode(false);state.customer=null;state.address=null;state.cart=[];state.category=CATEGORIES[0];resetOrderEdit();state.reviewAutoBranch=null;state.reviewSelectedBranch=null;state.reviewBranchManual=false;state.customerMode='none';state.customerProfileSaved=false;state.customerProfileBaseline=null;state.addressBeforeDraft=null;state.repeatLastPendingAddressConfirm=false;state.phoneSuggestionIndex=-1;resetRepeatAddressConfirmation();['profileValidationMsg','addressValidationMsg','customerValidationMsg','posValidationMsg','reviewValidationMsg'].forEach(clearFlowValidation);$('phone').value='';clearCustomerForm();$('area').value='';$('street').value='';$('addressDetails').value='';$('addressLabel').value='';$('zonePreview').innerHTML='';$('lookupMsg').textContent=phoneStartMessage();$('generalNotes').value='';$('addressForm').classList.add('hidden');$('searchProduct').value='';renderBranchOverrideReasonOptions(false);if($('branchOverrideReasonSelect'))$('branchOverrideReasonSelect').value='';if($('branchOverrideOther'))$('branchOverrideOther').value='';updateBranchOverrideReasonControls();$('discountType').value='none';$('manualDiscount').value='0';$('manualDiscountWrap').classList.add('hidden');$('managerPin').value='';$('payment').value='Cash';$('cashChange').value='';$('cashChangeWrap').classList.remove('hidden');document.querySelectorAll('input[name="deliveryWhen"]').forEach(r=>r.checked=r.value==='now');$('scheduleWrap').classList.add('hidden');$('scheduledAt').value='';renderCart();showPage('customer');updateOrderNavigationState();setTimeout(()=>$('phone')?.focus(),30)}
 function renderComplaintTypeOptions(){
  const el=$('complaintType');if(!el)return;const prev=el.value;const list=complaintTypes().filter(x=>x&&x.active!==false);
  el.innerHTML='<option value="">Select complaint type...</option>'+list.map(x=>`<option value="${escapeHtml(x.id)}">${escapeHtml(x.name)}</option>`).join('');
@@ -1884,21 +1892,36 @@ async function fetchCurrentOrderAtomic(id){
  if(!r.ok||!body?.order){const error=new Error(body?.error||'Could not load the current order.');error.status=r.status;throw error}
  applyAtomicOrder(body.order,body.updatedAt);return body.order;
 }
-async function loadOrderForEdit(id){
+function canOpenSavedEdit(){
+ return ['dashboard','orders'].includes(state.page)&&!state.editingOrderId&&!state.cart.length;
+}
+function savedEditVersionMessage(){
+ return dashboardText('تغيّر الطلب مرة أخرى. راجع أحدث نسخة من الطلب. المسودة الأصلية محفوظة في الإرسالات المحفوظة.','The order changed again. Review the latest order. The original draft is still in Saved submissions.');
+}
+async function loadOrderForEdit(id,savedEdit=null){
+ const session=liveToken;
+ const finishCurrentDraft=()=>alert(dashboardText('أنهِ الطلب المفتوح أولاً، ثم افتح التعديل المحفوظ.','Finish your open draft, then reopen the saved edit.'));
+ if(savedEdit&&!canOpenSavedEdit())return finishCurrentDraft();
  let raw;
  try{raw=await fetchCurrentOrderAtomic(id)}catch(e){console.error(e);return alert(dashboardText('تعذر تحميل أحدث نسخة من الطلب. حاول مرة أخرى.','Could not load the latest order. Please try again.'))}
- if(!raw)return;
+ if(!raw||session!==liveToken)return;
+ if(savedEdit){
+  if(!canOpenSavedEdit())return finishCurrentDraft();
+  if(raw.status!=='accepted'||orderContentVersion(raw)!==Number(savedEdit.payload.expectedContentVersion))return alert(savedEditVersionMessage());
+ }
  if(orderRevisionMode(raw)!=='full')return alert(orderRevisionLockMessage(raw));
  const o=orderWithApprovedRevisionSnapshot(raw);
  state.editingOrderId=id;state.editingOrderBaseStatus=String(raw.status||'waiting');state.editingOrderContentVersion=orderContentVersion(raw);state.repeatLastPendingAddressConfirm=false;resetRepeatAddressConfirmation();['customerValidationMsg','posValidationMsg','reviewValidationMsg'].forEach(clearFlowValidation);
- state.cart=JSON.parse(JSON.stringify(o.items));
+ state.reopenedSubmissionId=savedEdit?.id||null;
+ const draft=savedEdit?savedEdit.payload.snapshot:o;
+ state.cart=JSON.parse(JSON.stringify(draft.items));
  state.address=JSON.parse(JSON.stringify(o.address));
  state.customer=JSON.parse(JSON.stringify(customers()[o.phone]||{phone:o.phone,firstName:o.firstName,lastName:o.lastName,vip:false,blacklist:false,notes:'',addresses:[o.address],flagAudit:[]}));
  $('phone').value=o.phone;
  $('blacklistOtherReason').value='';$('firstName').value=state.customer.firstName||o.firstName||'';
  $('lastName').value=state.customer.lastName||o.lastName||'';
  $('vip').checked=!!state.customer.vip;$('blacklist').checked=!!state.customer.blacklist;loadBlacklistControls(state.customer);updateCustomerControlVisibility();$('customerNotes').value=state.customer.notes||'';state.customerMode='existing';state.customerProfileSaved=true;showCustomerStage('existing');renderAddresses();updateMetrics(o.phone);renderCustomerAudit();setCustomerProfileBaseline();updateCustomerProfileSaveVisibility();
- $('generalNotes').value=o.generalNotes||'';
+ $('generalNotes').value=draft.generalNotes||'';
  state.reviewAutoBranch=o.autoBranch||o.primaryBranch||'';
  state.reviewSelectedBranch=o.branch||o.autoBranch||BRANCHES[0];
  state.reviewBranchManual=!!state.reviewAutoBranch&&state.reviewSelectedBranch!==state.reviewAutoBranch;
@@ -1938,16 +1961,16 @@ function buildBranchOverrideRecord(autoBranch,finalBranch,reason,at=new Date().t
 function applyOrderFields(target,p,z,when,route,finalBranch,overrideReason){
  target.address=JSON.parse(JSON.stringify(state.address));target.items=JSON.parse(JSON.stringify(state.cart));target.generalNotes=$('generalNotes').value.trim();target.zoneId=z.id;target.primaryBranch=z.branch;target.autoBranch=route.branch;target.branch=finalBranch;target.deviceHealthAware=true;target.rerouteReason=route.rerouted?route.reason:'';target.overrideReason=overrideReason?.changed?overrideReason.reasonText:'';target.branchOverride=buildBranchOverrideRecord(route.branch,finalBranch,overrideReason);target.deliveryFee=p.fee;target.subtotal=p.sub;target.discount=0;target.discountType='none';target.manualDiscountPct=0;target.finalTotal=p.total;target.payment=$('payment').value;target.cashChange=target.payment==='Cash'?$('cashChange').value:'';target.deliveryWhen=when;target.scheduledAt=when==='later'?$('scheduledAt').value:null;const etaInfo=etaInfoForBranch(z,target.branch,when,target.scheduledAt);target.etaBase=etaInfo.base;target.branchDelayMinutes=etaInfo.delay;target.eta=etaInfo.total
 }
-async function queueOrderSubmission(kind,payload){
+async function queueOrderSubmission(kind,payload,replaces=null){
  if(!window.CCOrderSubmissions)throw new Error('PENDING_STORAGE_UNAVAILABLE');
  const order=payload.order||payload.snapshot;
- return window.CCOrderSubmissions.enqueue(kind,payload,{name:[order.firstName,order.lastName].filter(Boolean).join(' '),phone:order.phone||'',branch:order.branch||'',orderId:kind==='edit'?payload.orderId:null});
+ return window.CCOrderSubmissions.enqueue(kind,payload,{name:[order.firstName,order.lastName].filter(Boolean).join(' '),phone:order.phone||'',branch:order.branch||'',orderId:kind==='edit'?payload.orderId:null},replaces);
 }
 function submissionStorageError(error){return window.CCOrderSubmissions?.errorMessage(error)||dashboardText('تعذر حفظ الإرسال محلياً. مسودتك ما زالت مفتوحة؛ لا تغلق الصفحة.','Could not save the submission locally. Your draft is still open; do not close the page.');}
-async function submitEditedOrderAtomic(order,snapshot,revision,changeMode){
+async function submitEditedOrderAtomic(order,snapshot,revision,changeMode,replaces=null){
  const expectedStatus=String(order.status||'waiting'),expectedContentVersion=state.editingOrderContentVersion||orderContentVersion(order);
  const idempotencyKey=String(revision?.eventId||revision?.id||'').trim();
- return queueOrderSubmission('edit',{orderId:String(order.id),expectedStatus,expectedContentVersion,changeMode,snapshot,revision,idempotencyKey});
+ return queueOrderSubmission('edit',{orderId:String(order.id),expectedStatus,expectedContentVersion,changeMode,snapshot,revision,idempotencyKey},replaces);
 }
 function beepAlert(){if(!state.soundEnabled)return;try{const C=window.AudioContext||window.webkitAudioContext,ctx=new C(),osc=ctx.createOscillator(),gain=ctx.createGain();osc.frequency.value=880;gain.gain.value=.08;osc.connect(gain);gain.connect(ctx.destination);osc.start();setTimeout(()=>{osc.stop();ctx.close()},350)}catch(e){}}
 function reviewFail(message,focusId=null){return setFlowValidation('reviewValidationMsg',message,focusId,'error')}
@@ -1967,12 +1990,12 @@ async function confirmAcceptedOrderEdit(order){
  const changeMode=noteOnly?'note':'revision',submitSnapshot=noteOnly?buildNoteOnlySnapshot(order,snapshot):snapshot;
  const confirmBtn=$('confirmOrder'),oldText=confirmBtn?.textContent||'Confirm & Send';state.revisionSubmitInFlight=true;if(confirmBtn){confirmBtn.disabled=true;confirmBtn.textContent=dashboardText('جارٍ إرسال التعديل...','Sending Changes...')}
  let updated=null;
- try{updated=await submitEditedOrderAtomic(order,submitSnapshot,revision,changeMode)}
+ try{updated=await submitEditedOrderAtomic(order,submitSnapshot,revision,changeMode,state.reopenedSubmissionId)}
  catch(e){return reviewFail(submissionStorageError(e),null)}
  finally{state.revisionSubmitInFlight=false;if(confirmBtn){confirmBtn.disabled=false;confirmBtn.textContent=oldText}}
  if(!updated||state.sessionUser?.id!==submissionAccountId)return;
  // The durable panel tracks server acknowledgement; do not claim it was sent yet.
- state.editingOrderId=null;state.editingOrderBaseStatus=null;state.editingOrderContentVersion=null;state.cart=[];state.reviewAutoBranch=null;state.reviewSelectedBranch=null;state.reviewBranchManual=false;
+ resetOrderEdit();state.cart=[];state.reviewAutoBranch=null;state.reviewSelectedBranch=null;state.reviewBranchManual=false;
  showPage('dashboard');renderDashboard();
 }
 async function confirmOrder(){
@@ -1985,9 +2008,12 @@ async function confirmOrder(){
    try{current=await fetchCurrentOrderAtomic(state.editingOrderId)}catch(e){console.error(e);return reviewFail(dashboardText('تعذر التحقق من أحدث نسخة للطلب. مسودتك محفوظة؛ حاول مرة أخرى.','Could not verify the latest order. Your draft is preserved; please try again.'),null)}
    if(state.sessionUser?.id!==submissionAccountId)return;
    if(!current)return alert('Original order not found.');
+   if(state.reopenedSubmissionId&&(current.status!=='accepted'||orderContentVersion(current)!==state.editingOrderContentVersion)){
+     return reviewFail(savedEditVersionMessage(),null);
+   }
    if(state.editingOrderBaseStatus==='waiting'&&current.status==='accepted'){
+     if(orderContentVersion(current)!==state.editingOrderContentVersion)return reviewFail(dashboardText('تغيّرت مواد الطلب قبل قبول الفرع. راجع أحدث نسخة من الطلب. مسودتك ما زالت مفتوحة.','The order contents changed before the branch accepted it. Review the latest order. Your draft is still open.'),null);
      state.editingOrderBaseStatus='accepted';
-     state.editingOrderContentVersion=orderContentVersion(current);
     }
    const mode=orderRevisionMode(current);
    if(mode!=='full'){
@@ -2055,7 +2081,7 @@ async function confirmOrder(){
    finally{state.revisionSubmitInFlight=false;if(confirmBtn){confirmBtn.disabled=false;confirmBtn.textContent=oldText}}
    if(!updated||state.sessionUser?.id!==submissionAccountId)return;
    // Queued locally; the panel owns server confirmation and any later conflict.
-   state.editingOrderId=null;state.editingOrderBaseStatus=null;state.editingOrderContentVersion=null;state.cart=[];state.reviewAutoBranch=null;state.reviewSelectedBranch=null;state.reviewBranchManual=false;
+   resetOrderEdit();state.cart=[];state.reviewAutoBranch=null;state.reviewSelectedBranch=null;state.reviewBranchManual=false;
    showPage('dashboard');renderDashboard();return;
  }
 
