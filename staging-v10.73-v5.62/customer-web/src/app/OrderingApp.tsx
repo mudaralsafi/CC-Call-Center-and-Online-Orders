@@ -74,7 +74,20 @@ interface Props {
 }
 
 type Text = L10n | string;
-interface HistoryOrder { no: string; when: Text; total: number; lines: Text[]; status?: string }
+interface HistoryOrder { no: string; when: Text; total: number; lines: Text[]; status?: string; branch?: string }
+
+const legacyHistoryStatuses = new Map([
+  ['pending', 'waiting'], ['received', 'waiting'], ['بانتظار_القبول', 'waiting'],
+  ['preparing', 'accepted'], ['confirmed', 'accepted'], ['قيد_التحضير', 'accepted'], ['تم_القبول', 'accepted'],
+  ['on_the_way', 'dispatched'], ['out_for_delivery', 'dispatched'], ['خرج_للتوصيل', 'dispatched'],
+  ['تم_التوصيل', 'delivered'], ['canceled', 'cancelled'], ['ملغي', 'cancelled'], ['ملغى', 'cancelled'],
+  ['delivery_failed', 'failed'], ['تعذر_التوصيل', 'failed'],
+]);
+
+function historyStatusLabel(status: string | undefined, t: Dictionary) {
+  const key = status?.trim().toLowerCase().replace(/[\s-]+/g, '_') ?? '';
+  return t[`orders.status.${legacyHistoryStatuses.get(key) ?? key}`] || t['orders.status.unknown'];
+}
 
 interface State {
   screen: Screen;
@@ -494,7 +507,8 @@ export class OrderingApp extends React.Component<Props, State> {
         when: order.createdAt ? new Date(order.createdAt).toLocaleString(this.props.locale === 'ar' ? 'ar-IQ' : 'en-IQ', { numberingSystem: 'latn' }) : '',
         total: Number(order.finalTotal ?? order.total ?? 0),
         status: String(order.status || ''),
-        lines: [String(order.status || ''), String(order.branch || '')].filter(Boolean),
+        branch: String(order.branch || ''),
+        lines: [],
       }));
       this.setState({ history });
     } catch (cause) { this.fail(cause); }
@@ -832,6 +846,7 @@ export class OrderingApp extends React.Component<Props, State> {
       const order: HistoryOrder = {
         no: String(created.orderNo), when: this.t['orders.today'],
         total: Number(created.finalTotal || 0), status: String(created.status || 'waiting'),
+        branch: created.branch,
         lines: (pending.draft?.cart || this.state.cart).map(l => (l.qty > 1 ? l.qty + '× ' : '') + l.name),
       };
       // Persist the empty cart before removing the confirmed recovery record.
@@ -1366,7 +1381,7 @@ export class OrderingApp extends React.Component<Props, State> {
       /* orders + account */
       history: s.history.map((o): HistoryRowVM => ({
         no: o.no, when: this.nm(o.when), total: money(o.total),
-        summary: o.lines.map((l) => this.nm(l)).join(' · '),
+        summary: [historyStatusLabel(o.status, t), o.branch, ...o.lines.map((line) => this.nm(line))].filter(Boolean).join(' · '),
         reorder: () => { void this.reorder(o.no); },
       })),
       historyCount: fill(t['orders.count'], { n: s.history.length }),
