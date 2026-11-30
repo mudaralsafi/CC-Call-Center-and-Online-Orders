@@ -2008,6 +2008,33 @@ function buildRevisionRecord(kind,before,snapshot,at=new Date().toISOString()){
  const eventId=newRevisionEventId(),changes=buildOrderChangeSet(before,snapshot,eventId),summary=changes.map(x=>x.summary);
  return{id:eventId,eventId,eventVersion:1,kind,note:summary.join('\n'),summary,changes,at,by:currentUserLabel(),byRole:currentRole(),snapshot,receiptText:''};
 }
+function branchNoteText(changes){
+ return changes.map(change=>{
+  const previous=String(change.before??'').trim(),next=String(change.after??'').trim();
+  if(change.kind==='item-note')return `${change.itemName||change.sku}: ${next||'Item note cleared'}`;
+  if(!next)return 'Order note cleared';
+  return previous&&next.startsWith(previous+' | ')?next.slice(previous.length+3).trim():next;
+ }).join('\n');
+}
+function buildAcceptedEditAfterStatusChange(payload,currentOrder){
+ const changes=payload.revision?.changes;
+ const allowed=new Set(['item-removed','item-added','item-quantity','item-modifiers','item-note','item-price','item-order','order-note','finalTotal']);
+ if(!Array.isArray(changes)||!changes.length||!changes.every(change=>allowed.has(change.kind))||
+  orderRevisionMode(currentOrder)!=='full'||!Array.isArray(payload.snapshot?.items)||!payload.snapshot.items.length)return null;
+ const before=orderWithApprovedRevisionSnapshot(currentOrder);
+ // Routing and payment edits from a waiting order still need operator review.
+ // Item totals are recalculated by the server from the accepted order and edited items.
+ if(['zoneId','branch','payment','cashChange','deliveryWhen','scheduledAt','address']
+  .some(field=>!revisionEqual(before[field],payload.snapshot[field])))return null;
+ let snapshot={...before,items:payload.snapshot.items,generalNotes:payload.snapshot.generalNotes};
+ if(sameOrderItemsForNote(before.items||[],snapshot.items))snapshot=buildNoteOnlySnapshot(currentOrder,snapshot);
+ const revision=buildRevisionRecord('accepted-order-edit',before,snapshot);
+ if(!revision.changes.length)return null;
+ const changeMode=revision.changes.every(change=>['item-note','order-note'].includes(change.kind))?'note':'revision';
+ if(changeMode==='note')revision.note=branchNoteText(revision.changes);
+ return {orderId:String(currentOrder.id),expectedStatus:'accepted',expectedContentVersion:orderContentVersion(currentOrder),
+  changeMode,snapshot,revision,idempotencyKey:revision.eventId};
+}
 async function fetchCurrentOrderAtomic(id){
  const{r,body}=await orderFetch('current',{method:'POST',body:JSON.stringify({orderId:String(id)})});
  if(!r.ok||!body?.order){const error=new Error(body?.error||'Could not load the current order.');error.status=r.status;throw error}
@@ -2088,9 +2115,10 @@ async function queueOrderSubmission(kind,payload,replaces=null){
  return window.CCOrderSubmissions.enqueue(kind,payload,{name:[order.firstName,order.lastName].filter(Boolean).join(' '),phone:order.phone||'',branch:order.branch||'',orderId:kind==='edit'?payload.orderId:null},replaces);
 }
 function submissionStorageError(error){return window.CCOrderSubmissions?.errorMessage(error)||dashboardText('تعذر حفظ الإرسال محلياً. مسودتك ما زالت مفتوحة؛ لا تغلق الصفحة.','Could not save the submission locally. Your draft is still open; do not close the page.');}
-async function submitEditedOrderAtomic(order,snapshot,revision,changeMode,replaces=null){
- const expectedStatus=String(order.status||'waiting'),expectedContentVersion=state.editingOrderContentVersion||orderContentVersion(order);
+async function submitEditedOrderAtomic(order,snapshot,revision,changeMode,replaces=null,expectedContentVersion=state.editingOrderContentVersion||orderContentVersion(order)){
+ const expectedStatus=String(order.status||'waiting');
  const idempotencyKey=String(revision?.eventId||revision?.id||'').trim();
+ if(changeMode==='note')revision={...revision,note:branchNoteText(revision.changes)};
  return queueOrderSubmission('edit',{orderId:String(order.id),expectedStatus,expectedContentVersion,changeMode,snapshot,revision,idempotencyKey},replaces);
 }
 function beepAlert(){if(!state.soundEnabled)return;try{const C=window.AudioContext||window.webkitAudioContext,ctx=new C(),osc=ctx.createOscillator(),gain=ctx.createGain();osc.frequency.value=880;gain.gain.value=.08;osc.connect(gain);gain.connect(ctx.destination);osc.start();setTimeout(()=>{osc.stop();ctx.close()},350)}catch(e){}}
@@ -2310,27 +2338,31 @@ function openOrderAction(id,act){
 async function cancelOrder(id){const o=findKnownOrder(id);if(!o)return;if(!canCancelOrder(o))return alert('You do not have permission to cancel this order at its current stage.');const reason=String($('cancelReason')?.value||'').trim(),details=String($('cancelDetails')?.value||'').trim();if(!reason)return alert('Select a cancellation reason.');const btn=$('doCancel'),oldText=btn?.textContent||'Cancel Order';if(btn){btn.disabled=true;btn.textContent='Cancelling...'}try{const body=await performOrderAction(o,'cancel',{reason,details});if(!body.order)throw new Error('Server did not return the cancelled order.');if(body.changed)audit('Order cancelled',`${reason}${details?' · '+details:''}`,body.order.orderNo);$('actionModal').classList.add('hidden');renderLiveOrders();renderDashboard();renderBranch()}catch(e){console.error(e);if(!e?.currentOrder)await livePoll();alert(e?.message||'Could not cancel the order.')}finally{if(btn&&document.body.contains(btn)){btn.disabled=false;btn.textContent=oldText}}}
 async function reviseOrder(id){
  if(state.revisionSubmitInFlight)return;
- const o=findKnownOrder(id);
- if(!o)return;
- if(orderRevisionMode(o)==='locked')return alert(orderRevisionLockMessage(o));
+ const displayed=findKnownOrder(id),session=liveToken;
+ if(!displayed)return;
+ if(orderRevisionMode(displayed)==='locked')return alert(orderRevisionLockMessage(displayed));
  const note=$('revisionNote').value.trim();
  if(!note)return alert('Describe the change.');
- const at=new Date().toISOString(),before=orderWithApprovedRevisionSnapshot(o),snapshot=JSON.parse(JSON.stringify(before));
- snapshot.generalNotes=[snapshot.generalNotes,note].filter(Boolean).join(' | ');
- snapshot.revision=null;snapshot.revisionAck=false;delete snapshot.revisionAckAt;delete snapshot.noteNotice;
- const revision=buildRevisionRecord('text-note',before,snapshot,at);if(!revision.changes.length)return alert(dashboardText('لم يتم اكتشاف أي تغييرات في الطلب.','No order changes were detected.'));
  const btn=$('doRevision'),oldText=btn?.textContent||'Send Text Revision';state.revisionSubmitInFlight=true;if(btn){btn.disabled=true;btn.textContent='Sending...'}
- let updated=null;
- const previousBaseStatus=state.editingOrderBaseStatus,previousVersion=state.editingOrderContentVersion;
- state.editingOrderBaseStatus=o.status;state.editingOrderContentVersion=orderContentVersion(o);
- const changeMode=o.status==='waiting'?'waiting':'note',submitSnapshot=changeMode==='note'?buildNoteOnlySnapshot(o,snapshot):snapshot;
- try{updated=await submitEditedOrderAtomic(o,submitSnapshot,revision,changeMode)}
- catch(e){console.error(e);alert(orderHasPendingRevision(e?.currentOrder)?dashboardText('يوجد تعديل سابق بانتظار موافقة الفرع. حاول بعد اعتماده.','A previous modification is awaiting branch approval. Try again after it is approved.'):dashboardText('تعذر إرسال الملاحظة الآن. حاول مرة أخرى.','Could not send the note right now. Please try again.'));}
+ try{
+  const order=await fetchCurrentOrderAtomic(id);
+  if(liveToken!==session||!btn?.isConnected)return;
+  if(orderRevisionMode(order)==='locked')return alert(orderRevisionLockMessage(order));
+  const version=orderContentVersion(order);
+  if(version!==orderContentVersion(displayed))return alert(dashboardText('تم تحديث الطلب. ملاحظتك ما زالت مفتوحة. راجع أحدث نسخة قبل إعادة الإرسال.','The order changed. Your note is still open. Review the latest order before sending it.'));
+  const before=orderWithApprovedRevisionSnapshot(order),snapshot=revisionClone(before);
+  snapshot.generalNotes=[snapshot.generalNotes,note].filter(Boolean).join(' | ');
+  snapshot.revision=null;snapshot.revisionAck=false;delete snapshot.revisionAckAt;delete snapshot.noteNotice;
+  const revision=buildRevisionRecord('text-note',before,snapshot);
+  const changeMode=order.status==='waiting'?'waiting':'note',submitted=changeMode==='note'?buildNoteOnlySnapshot(order,snapshot):snapshot;
+  const queued=await submitEditedOrderAtomic(order,submitted,revision,changeMode,null,version);
+  if(!queued||liveToken!==session||!btn.isConnected)return;
+  audit('Order note queued for sending',note,order.orderNo);
+  $('actionModal').classList.add('hidden');renderLiveOrders();renderDashboard();renderBranch();
+ }catch(e){
+  if(liveToken===session&&btn?.isConnected)alert(dashboardText('تعذر إرسال الملاحظة الآن. ملاحظتك ما زالت مفتوحة؛ حاول مرة أخرى.','Could not send the note. It is still open. Please try again.'));
+ }
  finally{state.revisionSubmitInFlight=false;if(btn&&document.body.contains(btn)){btn.disabled=false;btn.textContent=oldText}}
- state.editingOrderBaseStatus=previousBaseStatus;state.editingOrderContentVersion=previousVersion;
- if(!updated)return;
- audit(o.status==='waiting'?'Waiting-order note updated':'Accepted-order note sent',note,updated.orderNo);
- $('actionModal').classList.add('hidden');renderLiveOrders();renderDashboard();renderBranch();
 }
 function orderDueNow(o,now=Date.now()){return o.deliveryWhen!=='later'||bookedDeliveryTime(o.scheduledAt)-now<=Math.max(15,Number(o.eta||45))*60000;}
 function orderHistoryHasPrefix(o,prefix){return(o?.statusHistory||[]).some(h=>String(h?.status||'').toLowerCase().startsWith(String(prefix||'').toLowerCase()))}

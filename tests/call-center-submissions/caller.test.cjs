@@ -76,3 +76,44 @@ test('late single-order response cannot regress status/version or advance collec
  apply({id:'one',status:'accepted',contentVersion:2,stateUpdatedAt:'2026-09-05T10:00:00Z'});
  assert.equal(cache[0].status,'dispatched');assert.equal(cache[0].contentVersion,3);assert.equal(ctx.liveVersions.cc6_orders,'original');
 });
+test('accepted recovery rebuilds a note from current contents and retains the audit changes',()=>{
+ const ctx=vm.createContext({Date,JSON,String,Number,Set,
+  orderRevisionMode:()=> 'full',orderContentVersion:o=>o.contentVersion,orderWithApprovedRevisionSnapshot:o=>JSON.parse(JSON.stringify(o)),
+  revisionEqual:(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null),
+  sameOrderItemsForNote:(a,b)=>a[0].qty===b[0].qty,
+  buildRevisionRecord:(_kind,before,after)=>({eventId:'new',summary:['audit summary'],changes:[{kind:'order-note',before:before.generalNotes,after:after.generalNotes}]}),
+ });
+ for(const name of ['branchNoteText','buildNoteOnlySnapshot','buildAcceptedEditAfterStatusChange'])vm.runInContext(extract(name),ctx);
+ ctx.currentOrder={id:'same',status:'accepted',contentVersion:4,items:[{qty:1,note:'old item note',basePrice:5000}],generalNotes:'past note',address:{id:'unchanged'},payment:'Cash'};
+ ctx.payload={snapshot:{...ctx.currentOrder,generalNotes:'past note | بدون بصل'},revision:{changes:[{kind:'order-note'}]}};
+ const next=vm.runInContext('buildAcceptedEditAfterStatusChange(payload,currentOrder)',ctx);
+ assert.equal(next.changeMode,'note');assert.equal(next.idempotencyKey,'new');assert.equal(next.expectedContentVersion,4);
+ assert.equal(next.snapshot.generalNotes,'past note | بدون بصل');assert.equal(next.snapshot.items[0].basePrice,5000);
+ assert.equal(next.revision.note,'بدون بصل');assert.deepEqual(next.revision.summary,['audit summary']);
+ ctx.payload.snapshot.payment='Card';
+ assert.equal(vm.runInContext('buildAcceptedEditAfterStatusChange(payload,currentOrder)',ctx),null);
+ ctx.payload.snapshot.payment='Cash';
+ ctx.payload.revision.changes.push({kind:'address'});
+ assert.equal(vm.runInContext('buildAcceptedEditAfterStatusChange(payload,currentOrder)',ctx),null);
+});
+test('quick note reads the authoritative accepted status and preserves the modal on a content conflict',async()=>{
+ for(const contentVersion of [4,5]){
+  const textarea={value:'بدون بصل'},button={textContent:'Send',isConnected:true};
+  const shown={id:'one',status:'waiting',contentVersion:4},alerts=[],queued=[];
+  const ctx=vm.createContext({liveToken:'session',state:{},alert:m=>alerts.push(m),dashboardText:(_ar,en)=>en,
+   $:id=>({revisionNote:textarea,doRevision:button,actionModal:{classList:{add(){}}}}[id]),
+   document:{body:{contains:()=>true}},findKnownOrder:()=>shown,orderRevisionMode:()=> 'full',
+   orderContentVersion:o=>o.contentVersion,fetchCurrentOrderAtomic:async()=>({...shown,status:'accepted',contentVersion}),
+   orderWithApprovedRevisionSnapshot:o=>o,revisionClone:o=>({...o}),buildNoteOnlySnapshot:(_order,snapshot)=>snapshot,
+   buildRevisionRecord:()=>({changes:[{kind:'order-note'}]}),
+   submitEditedOrderAtomic:async(...args)=>{queued.push(args);return {};},audit(){},renderLiveOrders(){},renderDashboard(){},renderBranch(){}});
+  vm.runInContext(extract('reviseOrder'),ctx);
+  await vm.runInContext('reviseOrder("one")',ctx);
+  assert.equal(button.disabled,false);
+  if(contentVersion===4){
+   assert.equal(queued[0][0].status,'accepted');assert.equal(queued[0][3],'note');assert.equal(queued[0][5],4);
+  }else{
+   assert.equal(queued.length,0);assert.equal(textarea.value,'بدون بصل');assert.match(alerts[0],/note is still open/);
+  }
+ }
+});

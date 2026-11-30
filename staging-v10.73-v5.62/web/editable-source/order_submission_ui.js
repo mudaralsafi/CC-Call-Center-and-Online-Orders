@@ -18,10 +18,13 @@
       const response=await fetch(ORDER_API+'/'+action,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(payload),signal:controller.signal});
       let body;try{body=await response.json();}catch{throw new Error('INVALID_SERVER_RESPONSE');}
       if(body?.code==='BRANCH_UNAVAILABLE'&&context()===owner)void pollDeviceHealth();
+      if(response.status===409&&body?.currentOrder?.id&&context()===owner){
+        try{applyAtomicOrder(body.currentOrder,body.updatedAt);}catch{warning='cache';void render();}
+      }
       return {ok:response.ok,status:response.status,body};
     }finally{clearTimeout(timer);}
   }
-  const box=engine.create({store:engine.indexedDBStore(window.indexedDB),scope:context,transport,
+  const box=engine.create({store:engine.indexedDBStore(window.indexedDB),scope:context,transport,acceptedEdit:buildAcceptedEditAfterStatusChange,
     onChange:()=>{void render();},
     onConfirmed:entry=>{applyAtomicOrder(entry.result.order,entry.result.updatedAt);},
     onCacheError:()=>{warning='cache';void render();},
@@ -52,16 +55,20 @@
     return `<details class="submission-details"><summary>${tr('عرض النسخة المحفوظة','View saved submission')}</summary><div>${esc(order.address?.area||'')} ${esc(order.address?.street||'')} ${esc(order.address?.details||'')}</div><ul>${items.map(item=>`<li>${Number(item.qty)||1} × ${esc(item.name||item.sku)}${(item.modifiers||[]).map(m=>` · ${Number(m.quantity||m.qty)||1} × ${esc(m.name||m.optionId)}`).join('')}${item.note?` — ${esc(item.note)}`:''}</li>`).join('')}</ul><p>${esc(order.generalNotes||'')}</p><p>${tr('الإجمالي عند الإرسال','Total at submission')}: ${esc(order.finalTotal)}</p><small dir="ltr">${esc(entry.id)}</small></details>`;
   }
   function renderEntry(entry){
-    const id=esc(entry.id),reopen=engine.canReopenAcceptedEdit(entry);
+    const id=esc(entry.id),reopen=engine.canReopenAcceptedEdit(entry),versionChanged=entry.kind==='edit'&&entry.errorCode==='ORDER_CONTENT_CHANGED';
+    const latestButton=`<button type="button" data-review-latest="${id}">${tr('مراجعة أحدث نسخة من الطلب','Review latest order')}</button>`;
     let action='',review='';
     if(entry.status==='confirmed'){
       action=`<button type="button" data-dismiss="${id}">${tr('إخفاء الإرسال المؤكد','Dismiss confirmed submission')}</button>`;
     }else if(reopen){
-      action=`<button type="button" data-reopen="${id}">${tr('فتح التعديل المحفوظ','Reopen saved edit')}</button>`;
+      action=`<button type="button" data-reopen="${id}">${tr('فتح التعديل المحفوظ','Reopen saved edit')}</button>${latestButton}`;
+    }else if(versionChanged){
+      action=latestButton;
     }else if(entry.status==='review'||entry.status==='paused'){
       action=`<button type="button" data-retry="${id}">${tr('تحقق / أعد إرسال النسخة نفسها','Check / retry the same submission')}</button>`;
     }
     if(reopen)review=tr('قبل الفرع الطلب أثناء الإرسال. افتح المسودة لمراجعة المواد والملاحظات وإرسالها للفرع.','The branch accepted this order while you were sending. Reopen the draft to review and send the items and notes.');
+    else if(versionChanged)review=tr('تغيّر محتوى الطلب. راجع المسودة المحفوظة وأحدث نسخة قبل إرسال تعديل جديد.','The order contents changed. Compare the saved draft with the latest order before sending a new edit.');
     else if(entry.errorCode==='BRANCH_UNAVAILABLE')review=branchUnavailableMessage(entry);
     else if(entry.status==='review')review=entry.errorCode==='AUTOMATIC_RETRY_LIMIT'
       ?tr('توقفت المحاولات التلقائية. تحقق من الإرسال نفسه أو أعد محاولته؛ لا تنشئ نسخة ثانية.','Automatic retries stopped. Check/retry this same submission; do not create another copy.')
@@ -73,12 +80,15 @@
       ${review?`<p class="submission-error">${review}</p>`:''}${savedDetails(entry)}
       <div class="submission-actions">${action}</div></article>`;
   }
-  async function reopen(id){
+  async function reopen(id,latest=false){
     if(openingSavedEdit)return;
     const owner=context();openingSavedEdit=true;
     try{
       const entry=(await box.list()).find(item=>item.id===id);
-      if(owner===context()&&engine.canReopenAcceptedEdit(entry))await loadOrderForEdit(entry.payload.orderId,entry);
+      if(owner===context()&&(engine.canReopenAcceptedEdit(entry)||(latest&&entry?.kind==='edit'&&entry.errorCode==='ORDER_CONTENT_CHANGED'))){
+        if(latest&&!canOpenSavedEdit())return alert(tr('أنهِ الطلب المفتوح أولاً. التعديل المحفوظ ما زال متاحاً.','Finish your open draft first. The saved edit remains available.'));
+        await loadOrderForEdit(entry.payload.orderId,latest?null:entry);
+      }
     }catch{warning='storage';void render();}
     finally{openingSavedEdit=false;}
   }
@@ -95,6 +105,7 @@
       host.innerHTML=`<div class="submission-heading"><strong aria-live="polite">${tr('الإرسالات المحفوظة','Saved submissions')}: ${pending.length} ${tr('غير مؤكد','unconfirmed')}</strong><button type="button" data-submission-toggle aria-expanded="${open}">${open?tr('إخفاء','Hide'):tr('عرض','Show')}${needsReview?' ⚠':''}</button></div><p class="submission-explanation">${tr('يمكنك أخذ طلب جديد. المحفوظ على هذا الجهاز لا يعني أن الفرع استلمه.','You can take a new order. Saved on this device does not mean the branch received it.')}</p>${warning?`<p role="alert" class="submission-error">${warning==='cache'?tr('تم تأكيد الإرسال، لكن تعذر تحديث العرض. حدّث الصفحة؛ لا تعِد إنشاء الطلب.','Sending was confirmed but the screen could not update. Refresh; do not recreate the order.'):tr('تعذر الوصول للتخزين المحلي. لا تغلق الصفحة أو تمسح بيانات المتصفح.','Local storage is unavailable. Do not close the page or clear browser data.')}</p>`:''}<div class="submission-list" ${open?'':'hidden'}>${entries.map(renderEntry).join('')}</div>`;
       host.querySelector('[data-submission-toggle]').onclick=()=>{open=!open;void render();};
       host.querySelectorAll('[data-reopen]').forEach(button=>button.onclick=()=>void reopen(button.dataset.reopen));
+      host.querySelectorAll('[data-review-latest]').forEach(button=>button.onclick=()=>void reopen(button.dataset.reviewLatest,true));
       host.querySelectorAll('[data-retry]').forEach(button=>button.onclick=async()=>{try{await box.retry(button.dataset.retry);}catch{warning='storage';void render();}});
       host.querySelectorAll('[data-dismiss]').forEach(button=>button.onclick=async()=>{try{await box.dismiss(button.dataset.dismiss);}catch{warning='storage';void render();}});
     }finally{rendering=false;if(renderAgain){renderAgain=false;void render();}}

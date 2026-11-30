@@ -99,6 +99,34 @@
       });
       changed();return saved;
     }
+    async function moveWaitingEditToAccepted(entry,response){
+      const payload=entry.payload,order=response.body?.currentOrder;
+      if(entry.kind!=='edit'||payload.expectedStatus!=='waiting'||payload.changeMode!=='waiting'||
+        response.status!==409||response.body?.code!=='ORDER_STATUS_CHANGED'||order?.status!=='accepted'||
+        String(order.id)!==String(payload.orderId)||!Number.isSafeInteger(Number(order.contentVersion))||
+        Number(order.contentVersion)!==Number(payload.expectedContentVersion)||owner()!==entry.scope)return false;
+      try{
+        const next=options.acceptedEdit?.(payload,order);
+        if(!next)return false;
+        const id=String(next.idempotencyKey||'');
+        if(id===entry.id||!/^[a-zA-Z0-9_:.-]{1,120}$/.test(id)||
+          next.expectedStatus!=='accepted'||!['revision','note'].includes(next.changeMode)||
+          String(next.orderId)!==String(payload.orderId)||Number(next.expectedContentVersion)!==Number(payload.expectedContentVersion))return false;
+        await store.replace(entry.id,old=>{
+          const t=now();
+          if(owner()!==entry.scope||old?.scope!==entry.scope||old.status!=='sending'||
+            old.leaseToken!==entry.leaseToken||old.leaseUntil<=t)throw new Error('SAVED_EDIT_CHANGED');
+          // Swap the definitively rejected request only after the new one is durable.
+          // The accepted request has its own identity and uses ordinary resolution on reconnect.
+          return {...old,id,payload:clone(next),status:'queued',attempts:0,dueAt:t,updatedAt:t,
+            leaseToken:null,leaseUntil:0,errorCode:'',errorDetail:''};
+        });
+        changed();return true;
+      }catch(error){
+        options.onStorageError?.(error);
+        return false;
+      }
+    }
     function errorFrom(response){
       const e=new Error(response.body?.error||'SUBMISSION_FAILED');e.status=response.status;e.code=response.body?.code||'';e.currentOrderStatus=response.body?.currentOrder?.status;return e;
     }
@@ -116,7 +144,10 @@
           }
           if(owner()!==entry.scope)return await finish(entry,{status:'paused',errorCode:'SIGN_IN_REQUIRED'});
           response=await transport(entry.kind,clone(entry.payload),entry.scope);
-          if(!response.ok)throw errorFrom(response);
+          if(!response.ok){
+            if(await moveWaitingEditToAccepted(entry,response))return;
+            throw errorFrom(response);
+          }
           result=response.body;
         }
         if(!result?.order?.id)throw new Error('INVALID_SERVER_CONFIRMATION');
@@ -131,7 +162,7 @@
         const exhausted=entry.attempts>=MAX_ATTEMPTS||now()-entry.retryWindow>=MAX_AUTOMATIC_AGE;
         const status=auth?'paused':transient&&!exhausted?'retrying':'review';
         const acceptedDuringEdit=error.status===409&&error.code==='ORDER_STATUS_CHANGED'&&error.currentOrderStatus==='accepted';
-        const reviewCode=error.code==='BRANCH_UNAVAILABLE'?'BRANCH_UNAVAILABLE':'SERVER_REVIEW';
+        const reviewCode=['BRANCH_UNAVAILABLE','ORDER_CONTENT_CHANGED'].includes(error.code)?error.code:'SERVER_REVIEW';
         try{await finish(entry,{status,errorCode:auth?'SIGN_IN_REQUIRED':transient?(exhausted?'AUTOMATIC_RETRY_LIMIT':'NETWORK_UNCERTAIN'):acceptedDuringEdit?'ORDER_ACCEPTED_DURING_EDIT':reviewCode,errorDetail:transient||auth?'':String(error.message).slice(0,500),dueAt:now()+Math.min(30000,1000*2**(entry.attempts-1))*(0.75+random()*0.5)});}
         catch(storageError){options.onStorageError?.(storageError);}
       }finally{active.delete(entry.id);}
@@ -165,7 +196,8 @@
     }
     async function retry(id){
       await store.mutate(id,current=>{
-        if(!current||current.scope!==owner()||current.status==='confirmed'||current.leaseUntil>now()||canReopenAcceptedEdit(current))return undefined;
+        if(!current||current.scope!==owner()||current.status==='confirmed'||current.leaseUntil>now()||
+          current.errorCode==='ORDER_CONTENT_CHANGED'||canReopenAcceptedEdit(current))return undefined;
         return {...current,status:'queued',retryWindow:now(),attempts:0,dueAt:now(),leaseToken:null,leaseUntil:0,errorCode:'',errorDetail:''};
       });changed();void tick();
     }
