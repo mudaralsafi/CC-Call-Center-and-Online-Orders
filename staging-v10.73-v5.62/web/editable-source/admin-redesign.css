@@ -1,0 +1,550 @@
+/* City Center Admin handoff. Existing control IDs, states and event handlers own the UI. */
+@font-face {
+  font-family: "City Center Admin Plex";
+  src: url("assets/admin-plex/IBMPlexSansArabic-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "City Center Admin Plex";
+  src: url("assets/admin-plex/IBMPlexSansArabic-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: "City Center Admin Plex";
+  src: url("assets/admin-plex/IBMPlexSansArabic-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "City Center Admin Plex";
+  src: url("assets/admin-plex/IBMPlexSansArabic-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-display: swap;
+}
+
+body:has(#adminApp.cc-admin-portal:not(.hidden)) {
+  --admin-font: "City Center Admin Plex", "Segoe UI", Tahoma, sans-serif;
+  --admin-page: #f4f6fa;
+  --admin-surface: #fff;
+  --admin-subtle: #f8f9fc;
+  --admin-ink: #142033;
+  --admin-muted: #46536a;
+  --admin-line: #d8dee8;
+  --admin-field: #77849a;
+  --admin-navy: #12213d;
+  --admin-navy-hover: #1b2f54;
+  --admin-navy-text: #d6deec;
+  --admin-blue: #21329b;
+  --admin-blue-hover: #18246f;
+  --admin-blue-soft: #eceffa;
+  --admin-green: #0b6b43;
+  --admin-green-soft: #e3f4ea;
+  --admin-red: #b4232a;
+  --admin-red-soft: #fdeeee;
+  --admin-amber: #7a4a00;
+  --admin-amber-soft: #fff1d6;
+  --admin-disabled: #e7ebf1;
+  --admin-focus: #1769e0;
+  --admin-scrim: rgb(18 33 61 / 62%);
+  --admin-shadow: 0 12px 36px rgb(18 33 61 / 20%);
+  --admin-control: 44px;
+  --admin-header: 72px;
+  --admin-sidebar: 280px;
+  background: var(--admin-page);
+}
+
+/* A full-width shell and a persistent desktop sidebar. Mobile keeps the existing drawer. */
+body:has(#adminApp.cc-admin-portal:not(.hidden)) > main {
+  inline-size: 100%;
+  max-inline-size: none;
+  padding: 0;
+}
+body:has(#adminApp.cc-admin-portal:not(.hidden)) .topbar.app-toolbar {
+  min-height: var(--admin-header);
+  margin: 0;
+  padding: 8px 20px;
+  gap: 12px;
+  border: 0;
+  border-block-end: 1px solid var(--admin-line);
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--admin-ink);
+  font: 400 16px/1.5 var(--admin-font);
+}
+body:has(#adminApp.cc-admin-portal:not(.hidden)) .topbar :is(.topbar-brand-wrap, .top-controls) {
+  height: auto;
+  gap: 12px;
+}
+body:has(#adminApp.cc-admin-portal:not(.hidden)) .topbar :is(#logoutBtn, #languageGlobeButton, #sessionChip) {
+  min-height: var(--admin-control);
+  padding: 5px 14px;
+  border: 1px solid var(--admin-field);
+  border-radius: 8px;
+  background: var(--admin-surface);
+  color: var(--admin-ink);
+  box-shadow: none;
+  font-size: 15px;
+  font-weight: 600;
+}
+body:has(#adminApp.cc-admin-portal:not(.hidden)) .topbar .user-session-avatar {
+  inline-size: 30px;
+  block-size: 30px;
+  background: var(--admin-navy);
+  border: 0;
+  box-shadow: none;
+}
+body:has(#adminApp.cc-admin-portal:not(.hidden)) .topbar .topbar-logo {
+  inline-size: 80px;
+  block-size: 48px;
+  object-fit: contain;
+}
+body:has(#adminApp.cc-admin-portal:not(.hidden)) .topbar .global-last-update { color: var(--admin-muted); font-size: 14px; }
+body:has(#adminApp.cc-admin-portal:not(.hidden)) .topbar .brand-live-chip {
+  min-block-size: var(--admin-control);
+  border: 0;
+  border-radius: 999px;
+  font-size: 15px;
+}
+body:has(#adminApp.cc-admin-portal:not(.hidden)) .topbar :is(.session-account-menu, #languageMenu) {
+  border-color: var(--admin-line);
+  border-radius: 12px;
+  box-shadow: var(--admin-shadow);
+}
+
+#adminApp.cc-admin-portal {
+  width: 100% !important;
+  margin-inline: 0 !important;
+  min-block-size: calc(100dvh - var(--admin-header));
+  color: var(--admin-ink);
+  background: var(--admin-page) !important;
+  font: 400 16px/1.6 var(--admin-font);
+}
+#adminApp.cc-admin-portal .cc-admin-shell { background: var(--admin-page) !important; }
+#adminApp.cc-admin-portal .cc-admin-workspace { padding: 24px 32px 48px !important; }
+#adminApp.cc-admin-portal .cc-admin-sidebar {
+  background: var(--admin-navy) !important;
+  color: var(--admin-navy-text);
+  padding: 16px 12px !important;
+}
+#adminApp.cc-admin-portal .cc-admin-brand {
+  justify-content: flex-start !important;
+  border-block-end: 1px solid #3a4f76 !important;
+  margin-block-end: 10px;
+  padding: 0 12px 14px !important;
+}
+#adminApp.cc-admin-portal .cc-admin-brand-copy strong { color: white; font-size: 18px !important; }
+#adminApp.cc-admin-portal .cc-admin-brand-copy span { color: var(--admin-navy-text); font-size: 14px !important; }
+#adminApp.cc-admin-portal .cc-admin-nav-group[open] { background: transparent !important; }
+#adminApp.cc-admin-portal .cc-admin-nav-group-list { padding-inline: 0; }
+#adminApp.cc-admin-portal .cc-admin-nav-group summary,
+#adminApp.cc-admin-portal .cc-admin-nav button {
+  min-block-size: var(--admin-control) !important;
+  padding: 6px 12px !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  font-size: 15px !important;
+}
+#adminApp.cc-admin-portal .cc-admin-nav-group summary { color: white !important; font-weight: 700; }
+#adminApp.cc-admin-portal .cc-admin-nav button { color: var(--admin-navy-text) !important; font-weight: 500 !important; }
+#adminApp.cc-admin-portal .cc-admin-nav :is(button, summary):hover { background: var(--admin-navy-hover) !important; }
+#adminApp.cc-admin-portal .cc-admin-nav button.active {
+  background: var(--admin-surface) !important;
+  color: var(--admin-blue) !important;
+  font-weight: 700 !important;
+}
+#adminApp.cc-admin-portal .cc-admin-nav button .cc-admin-nav-icon { color: inherit !important; }
+#adminApp.cc-admin-portal .cc-admin-sidebar-foot { color: #ffd68a !important; font-size: 14px; }
+#adminApp.cc-admin-portal .cc-env-dot { background: #ffd68a; box-shadow: none; }
+
+@media (min-width: 980px) {
+  #adminApp.cc-admin-portal .cc-admin-shell {
+    grid-template-columns: var(--admin-sidebar) minmax(0, 1fr) !important;
+    align-items: start;
+  }
+  html[dir] #adminApp.cc-admin-portal .cc-admin-sidebar {
+    position: sticky !important;
+    top: var(--admin-header) !important;
+    bottom: auto !important;
+    height: calc(100dvh - var(--admin-header)) !important;
+    z-index: 10 !important;
+  }
+  #adminApp.cc-admin-portal .cc-admin-logo-wrap { display: none !important; }
+}
+@media (min-width: 980px) and (max-width: 1279px) {
+  #adminApp.cc-admin-portal { --admin-sidebar: 240px; }
+}
+
+/* Page headings, quick access, section tabs and summaries. */
+#adminApp.cc-admin-portal .cc-admin-page-head {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 20px;
+  margin-block-end: 20px !important;
+  padding-block-end: 0 !important;
+  border: 0 !important;
+}
+#adminApp.cc-admin-portal .cc-admin-page-head:has(.admin-action-menu[open]) { position: relative; z-index: 8; }
+#adminApp.cc-admin-portal .cc-admin-page-head h1,
+#adminApp.cc-admin-portal .cc-admin-home h1 {
+  color: var(--admin-ink) !important;
+  font-size: clamp(24px, 2.5vw, 30px) !important;
+  line-height: 1.4 !important;
+  font-weight: 700 !important;
+}
+#adminApp.cc-admin-portal .cc-admin-page-head p { color: var(--admin-muted) !important; font-size: 15px !important; }
+#adminApp.cc-admin-portal .cc-admin-page-kicker { color: var(--admin-blue); font-size: 14px; font-weight: 600; }
+#adminApp.cc-admin-portal .cc-admin-home { inline-size: 100%; padding: 0; }
+#adminApp.cc-admin-portal .cc-admin-home-head { margin-block-end: 24px; }
+#adminApp.cc-admin-portal .cc-admin-ordering-status { font-size: 14px; font-weight: 600; }
+#adminApp.cc-admin-portal .cc-admin-ordering-status[data-state="open"] { background: var(--admin-green-soft); color: var(--admin-green); }
+#adminApp.cc-admin-portal .cc-admin-ordering-status[data-state="paused"] { background: var(--admin-red-soft); color: var(--admin-red); }
+#adminApp.cc-admin-portal :is(.cc-admin-shortcuts h2, .cc-channel-card h2) { color: var(--admin-ink); font-size: 20px; }
+#adminApp.cc-admin-portal .cc-admin-shortcut-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-block-start: 12px;
+}
+#adminApp.cc-admin-portal .cc-admin-shortcuts button {
+  justify-content: flex-start;
+  min-block-size: 112px;
+  padding: 20px;
+  border: 1px solid var(--admin-line);
+  border-radius: 16px;
+  background: var(--admin-surface);
+  color: var(--admin-ink);
+}
+#adminApp.cc-admin-portal .cc-admin-shortcuts button:hover { border-color: var(--admin-blue); }
+#adminApp.cc-admin-portal .cc-admin-shortcuts button strong { font-size: 20px; }
+#adminApp.cc-admin-portal .cc-admin-shortcuts button small { color: var(--admin-muted); font-size: 15px; }
+#adminApp.cc-admin-portal .cc-admin-shortcut-icon {
+  display: grid;
+  flex: 0 0 52px;
+  block-size: 52px;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--admin-blue-soft);
+  color: var(--admin-blue);
+}
+#adminApp.cc-admin-portal .cc-admin-shortcut-icon svg { inline-size: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+#adminApp.cc-admin-portal .cc-admin-shortcut-arrow { margin-inline-start: auto; color: var(--admin-ink); direction: ltr; unicode-bidi: isolate; }
+
+#adminApp.cc-admin-portal :is(.cc-segmented, .modifier-editor-tabs) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  inline-size: 100%;
+  padding: 0;
+  border: 0;
+  border-block-end: 1px solid var(--admin-line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+#adminApp.cc-admin-portal :is(.cc-segmented, .modifier-editor-tabs) button,
+body:has(#adminApp.cc-admin-portal:not(.hidden)) .cc-menu-editor-tabs button {
+  min-height: 46px !important;
+  padding: 6px 14px !important;
+  border: 0 !important;
+  border-block-end: 3px solid transparent !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--admin-muted) !important;
+  box-shadow: none !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+}
+#adminApp.cc-admin-portal :is(.cc-segmented, .modifier-editor-tabs) button:is(.active, [aria-pressed="true"]),
+body:has(#adminApp.cc-admin-portal:not(.hidden)) .cc-menu-editor-tabs button.active {
+  color: var(--admin-blue) !important;
+  border-block-end-color: var(--admin-blue) !important;
+}
+#adminApp.cc-admin-portal :is(.cc-summary-strip, .cc-channel-summary, .admin-menu-bulk-summary) {
+  gap: 0 !important;
+  margin-block-end: 16px;
+  padding: 0 !important;
+  border: 1px solid var(--admin-line) !important;
+  border-radius: 12px !important;
+  background: var(--admin-surface) !important;
+  overflow: auto;
+}
+#adminApp.cc-admin-portal .cc-channel-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#adminApp.cc-admin-portal .cc-channel-summary :is(b, span) { display: block; }
+#adminApp.cc-admin-portal .cc-context-bar .cc-summary-strip { margin: 0; }
+#adminApp.cc-admin-portal :is(.cc-summary-strip, .cc-channel-summary, .admin-menu-bulk-summary) > div {
+  min-width: 0;
+  padding: 12px 16px !important;
+  border: 0 !important;
+  border-inline-end: 1px solid var(--admin-line) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+#adminApp.cc-admin-portal :is(.cc-summary-strip, .cc-channel-summary, .admin-menu-bulk-summary) > div:last-child { border-inline-end: 0 !important; }
+#adminApp.cc-admin-portal :is(.cc-summary-strip, .cc-channel-summary, .admin-menu-bulk-summary) b { color: var(--admin-ink) !important; font-size: 24px !important; line-height: 1.35; }
+#adminApp.cc-admin-portal :is(.cc-summary-strip, .cc-channel-summary, .admin-menu-bulk-summary) span { color: var(--admin-muted) !important; font-size: 14px !important; font-weight: 400 !important; }
+#adminApp.cc-admin-portal .menu-draft-status {
+  margin: 0 0 20px;
+  padding: 12px 16px;
+  border-color: #c8d0ee;
+  border-radius: 12px;
+  background: var(--admin-blue-soft);
+  color: var(--admin-ink);
+}
+#adminApp.cc-admin-portal .menu-draft-status.has-draft { background: var(--admin-green-soft); border-color: #93c7ad; }
+#adminApp.cc-admin-portal .menu-draft-status span { color: var(--admin-muted); font-size: 14px; }
+
+/* Existing admin components and the header dialogs shared by staff roles. */
+body:has(#adminApp.cc-admin-portal:not(.hidden)) :is(
+  #adminApp, .cc-admin-modal, #menuEditorModal, #deviceOverviewModal, #branchDashboardModal,
+  #selfPasswordModal, #logoutConfirmModal, #appNoticeModal
+) {
+  --cc-blue: var(--admin-blue);
+  --cc-blue-dark: var(--admin-blue-hover);
+  --cc-navy: var(--admin-navy);
+  --cc-border: var(--admin-line);
+  --cc-red: var(--admin-blue);
+  --cc-red-dark: var(--admin-blue-hover);
+  font-family: var(--admin-font);
+  color: var(--admin-ink);
+}
+body:has(#adminApp.cc-admin-portal:not(.hidden)) :is(
+  #adminApp.cc-admin-portal, .cc-admin-modal, #menuEditorModal, #deviceOverviewModal,
+  #branchDashboardModal, #selfPasswordModal, #logoutConfirmModal
+) :is(.cc-btn, .primary, .secondary, .danger-btn, .danger-button, .admin-action-menu > summary) {
+  min-height: var(--admin-control) !important;
+  border-radius: 8px !important;
+  font-family: inherit !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  box-shadow: none !important;
+}
+#adminApp.cc-admin-portal :is(.cc-btn-quiet, .cc-btn-icon, .admin-action-menu > summary),
+body:has(#adminApp.cc-admin-portal:not(.hidden)) :is(.cc-admin-modal, #menuEditorModal, #deviceOverviewModal, #branchDashboardModal, #selfPasswordModal, #logoutConfirmModal) .secondary {
+  border-color: var(--admin-field) !important;
+  background: var(--admin-surface) !important;
+  color: var(--admin-ink) !important;
+}
+#adminApp.cc-admin-portal :is(.cc-btn-primary, .cc-btn-secondary),
+body:has(#adminApp.cc-admin-portal:not(.hidden)) :is(.cc-admin-modal, #menuEditorModal, #deviceOverviewModal, #branchDashboardModal, #selfPasswordModal) button.primary:not(.danger-btn) {
+  background: var(--admin-blue) !important;
+  border-color: var(--admin-blue) !important;
+  color: white !important;
+}
+#adminApp.cc-admin-portal :is(.cc-btn-primary, .cc-btn-secondary):hover:not(:disabled),
+body:has(#adminApp.cc-admin-portal:not(.hidden)) :is(.cc-admin-modal, #menuEditorModal, #deviceOverviewModal, #branchDashboardModal, #selfPasswordModal) button.primary:hover:not(:disabled) {
+  background: var(--admin-blue-hover) !important;
+}
+#adminApp.cc-admin-portal :is(.cc-btn-danger-quiet, .danger-button),
+body:has(#adminApp.cc-admin-portal:not(.hidden)) :is(.cc-admin-modal, #menuEditorModal) :is(.danger-button, .danger-btn, .cc-btn-danger-quiet, #deleteMenuItem) {
+  border-color: var(--admin-red) !important;
+  color: var(--admin-red) !important;
+  background: var(--admin-surface) !important;
+}
+body:has(#adminApp.cc-admin-portal:not(.hidden)) #confirmLogout { border-color: var(--admin-red) !important; background: var(--admin-red) !important; color: white !important; }
+body:has(#adminApp.cc-admin-portal:not(.hidden)) :is(#adminApp.cc-admin-portal, .cc-admin-modal, #menuEditorModal, #selfPasswordModal) button:disabled {
+  background: var(--admin-disabled) !important;
+  border-color: var(--admin-disabled) !important;
+  color: #566277 !important;
+  cursor: not-allowed;
+  opacity: 1;
+}
+body:has(#adminApp.cc-admin-portal:not(.hidden)) :is(.topbar, #adminApp.cc-admin-portal, .cc-admin-modal, #menuEditorModal, #selfPasswordModal, #deviceOverviewModal, #branchDashboardModal, #logoutConfirmModal) :focus-visible {
+  outline: 3px solid var(--admin-focus) !important;
+  outline-offset: 2px;
+}
+#adminApp.cc-admin-portal .cc-admin-sidebar :focus-visible { outline-offset: -3px; }
+
+#adminApp.cc-admin-portal .admin-action-menu-pop,
+#adminApp.cc-admin-portal .cc-row-menu > div {
+  max-inline-size: calc(100vw - 32px);
+  border: 1px solid var(--admin-line);
+  border-radius: 12px;
+  box-shadow: var(--admin-shadow);
+}
+#adminApp.cc-admin-portal :is(.admin-action-menu-pop, .cc-row-menu > div) button {
+  min-height: var(--admin-control) !important;
+  font-size: 15px !important;
+  white-space: normal;
+  text-align: start !important;
+}
+#adminApp.cc-admin-portal :is(.admin-action-menu-pop, .cc-row-menu > div) button:hover { background: var(--admin-blue-soft) !important; }
+#adminApp.cc-admin-portal :is(.cc-channel-card, .modifier-groups-pane, .modifier-group-editor-panel, .cc-settings-panel, .cc-menu-online-pricing, .admin-side-drawer-panel) {
+  border-color: var(--admin-line) !important;
+  border-radius: 16px !important;
+  background: var(--admin-surface) !important;
+  box-shadow: none !important;
+}
+#adminApp.cc-admin-portal :is(.cc-channel-card, .cc-settings-panel) { padding: 20px; }
+#adminApp.cc-admin-portal :is(.cc-channel-card-head, .modifier-editor-head) { border-color: var(--admin-line); }
+
+body:has(#adminApp.cc-admin-portal:not(.hidden)) :is(#adminApp.cc-admin-portal, .cc-admin-modal, #menuEditorModal, #selfPasswordModal) :is(input:not([type="checkbox"], [type="radio"], [type="color"], [type="hidden"]), select, textarea) {
+  min-inline-size: 0;
+  min-height: var(--admin-control) !important;
+  border-color: var(--admin-field) !important;
+  border-radius: 8px !important;
+  background-color: var(--admin-surface);
+  color: var(--admin-ink) !important;
+  font: 400 16px/1.5 var(--admin-font) !important;
+}
+body:has(#adminApp.cc-admin-portal:not(.hidden)) :is(#adminApp.cc-admin-portal, .cc-admin-modal, #menuEditorModal, #selfPasswordModal) input:is([type="checkbox"], [type="radio"]) {
+  inline-size: 22px !important;
+  block-size: 22px !important;
+  accent-color: var(--admin-blue);
+  flex: none;
+}
+#adminApp.cc-admin-portal .cc-searchbox { min-height: var(--admin-control) !important; border-color: var(--admin-field) !important; border-radius: 8px !important; }
+#adminApp.cc-admin-portal .cc-searchbox input { border: 0 !important; box-shadow: none !important; background: transparent !important; }
+#adminApp.cc-admin-portal .cc-searchbox:focus-within { outline: 2px solid var(--admin-focus); }
+#adminApp.cc-admin-portal .cc-searchbox input:focus-visible { outline: 0 !important; }
+#adminApp.cc-admin-portal .cc-admin-workspace :is(label, .helper) { color: var(--admin-muted); font-size: 14px !important; }
+#adminApp.cc-admin-portal :is(#adminAreas, #adminUsers) .cc-filterbar { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(145px, .3fr) auto !important; gap: 12px; }
+#adminApp.cc-admin-portal :is(#adminAreas, #adminUsers) .cc-filterbar :is(.cc-searchbox, select, button) { max-width: none; grid-column: auto; }
+#adminApp.cc-admin-portal :is(#adminAreas, #adminUsers) .cc-filterbar :is(.cc-result-count, .user-mgmt-message) { grid-column: 1 / -1; margin: 0; }
+#adminApp.cc-admin-portal .cc-history-filterbar { display: grid !important; grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 12px; }
+#adminApp.cc-admin-portal .cc-history-filterbar :is(select, input) { min-width: 0; }
+#adminApp.cc-admin-portal .cc-history-filterbar .cc-searchbox { grid-column: span 3; grid-row: 2; max-width: none; min-width: 0; }
+#adminApp.cc-admin-portal .cc-history-filterbar button { grid-column: 4; grid-row: 2; justify-self: end; }
+#adminApp.cc-admin-portal .cc-menu-filterbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
+#adminApp.cc-admin-portal .cc-menu-filterbar .cc-searchbox { max-width: none; grid-column: 1; }
+#adminApp.cc-admin-portal .cc-menu-filterbar .cc-result-count { grid-row: 1; grid-column: 2; margin: 0; color: var(--admin-muted); }
+#adminApp.cc-admin-portal .cc-category-chips { grid-column: 1 / -1; max-width: 100%; flex-wrap: wrap; gap: 8px; }
+#adminApp.cc-admin-portal .cc-category-chips .category-btn { width: auto; min-height: 40px !important; border-color: var(--admin-field) !important; color: var(--admin-ink) !important; font-size: 14px !important; }
+#adminApp.cc-admin-portal .cc-category-chips .category-btn.active { background: var(--admin-blue) !important; border-color: var(--admin-blue) !important; color: white !important; }
+
+#adminApp.cc-admin-portal :is(.cc-table-surface, .cc-hours-table, .cc-channel-history, .cc-channel-table) { border-color: var(--admin-line) !important; border-radius: 12px !important; }
+#adminApp.cc-admin-portal :is(.cc-table-head, .cc-channel-table-head) {
+  border-color: var(--admin-line) !important;
+  background: var(--admin-subtle) !important;
+  color: var(--admin-muted) !important;
+  font-size: 14px !important;
+}
+#adminApp.cc-admin-portal :is(.cc-table-row, .cc-channel-table-row) { border-color: var(--admin-line) !important; min-height: 60px !important; font-size: 15px !important; color: var(--admin-ink); }
+#adminApp.cc-admin-portal :is(.cc-table-row, .cc-channel-table-row):hover { background: var(--admin-subtle) !important; }
+#adminApp.cc-admin-portal .cc-cell-primary b { font-size: 15px !important; color: var(--admin-ink) !important; }
+#adminApp.cc-admin-portal .cc-ltr { font-variant-numeric: tabular-nums; }
+#adminApp.cc-admin-portal .cc-badge { font-size: 14px; font-weight: 600; }
+#adminApp.cc-admin-portal :is(.cc-badge.success, .cc-channel-status.on) { background: var(--admin-green-soft); color: var(--admin-green); }
+#adminApp.cc-admin-portal :is(.cc-badge.danger, .cc-channel-status.off) { background: var(--admin-red-soft); color: var(--admin-red); }
+#adminApp.cc-admin-portal .cc-badge.brand { background: var(--admin-blue-soft); color: var(--admin-blue); }
+#adminApp.cc-admin-portal :is(.cc-empty-state, .cc-channel-empty, .cc-channel-loading) { color: var(--admin-muted); background: var(--admin-subtle); }
+#adminApp.cc-admin-portal .cc-empty-state span { font-size: 14px; }
+
+/* Online rules and delivery use the existing channel configuration and real map. */
+#adminApp.cc-admin-portal #adminCustomerChannel .cc-channel-panel-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+#adminApp.cc-admin-portal #adminCustomerChannel .cc-channel-form.two-col > .cc-channel-check {
+  grid-column: 1 / -1;
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--admin-line);
+  border-radius: 12px;
+  background: var(--admin-subtle);
+}
+#adminApp.cc-admin-portal #adminCustomerChannel .cc-channel-form.two-col > .cc-channel-check:has(input:checked) { background: var(--admin-blue-soft); border-color: var(--admin-blue); }
+#adminApp.cc-admin-portal #adminCustomerChannel .cc-channel-card-actions { justify-content: flex-start; border-block-start: 1px solid var(--admin-line); padding-block-start: 16px; }
+#adminApp.cc-admin-portal #adminCustomerChannel .cc-channel-card-actions .cc-btn-primary { order: -1; }
+#adminApp.cc-admin-portal #adminCustomerChannel .cc-channel-explainer { background: var(--admin-blue-soft) !important; border-color: #c8d0ee !important; }
+#adminApp.cc-admin-portal :is(.cc-channel-card, .cc-channel-table-row) > * { min-width: 0; }
+#adminApp.cc-admin-portal .cc-channel-card + .cc-channel-card { margin-block-start: 16px; }
+#adminApp.cc-admin-portal .cc-channel-panel-grid .cc-channel-card + .cc-channel-card { margin-block-start: 0; }
+#adminApp.cc-admin-portal :is(.cc-channel-new-item, .delivery-new-online-area, .cc-channel-new-provider) { grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); }
+#adminApp.cc-admin-portal #deliveryChannelHost .cc-channel-inline-create { display: grid; align-items: end; gap: 10px; margin-block-end: 16px; }
+#adminApp.cc-admin-portal #deliveryChannelHost .cc-channel-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-block-end: 16px; }
+#adminApp.cc-admin-portal #ccChannelMinOrder { inline-size: min(100%, 200px); margin: 0; }
+#adminApp.cc-admin-portal #deliveryChannelHost [data-cc-save-delivery-minimum] { color: var(--admin-blue) !important; }
+#adminApp.cc-admin-portal .cc-channel-table :is(.cc-channel-table-head, .cc-channel-table-row) { display: grid; align-items: center; gap: 8px; padding: 10px; }
+#adminApp.cc-admin-portal .cc-channel-table > :not(:last-child) { border-block-end: 1px solid var(--admin-line); }
+#adminApp.cc-admin-portal .cc-channel-records { display: grid; gap: 16px; }
+#adminApp.cc-admin-portal .cc-channel-record {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--admin-line);
+  border-radius: 12px;
+  background: var(--admin-surface);
+}
+#adminApp.cc-admin-portal .cc-channel-record header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+#adminApp.cc-admin-portal .cc-channel-record h3 { margin: 0; font-size: 18px; }
+#adminApp.cc-admin-portal .cc-channel-record-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: end; }
+#adminApp.cc-admin-portal .cc-channel-record-field { display: grid; gap: 4px; margin: 0; }
+#adminApp.cc-admin-portal .cc-channel-record-field :is(input, select) { margin: 0; }
+#adminApp.cc-admin-portal .cc-channel-record-field input[readonly] { background: var(--admin-subtle); color: var(--admin-muted) !important; }
+#adminApp.cc-admin-portal .cc-channel-record-grid > .cc-channel-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--admin-control);
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--admin-line);
+  border-radius: 8px;
+  background: var(--admin-subtle);
+}
+#adminApp.cc-admin-portal .cc-channel-record-grid > .cc-channel-check:has(input:checked) { background: var(--admin-blue-soft); border-color: var(--admin-blue); }
+#adminApp.cc-admin-portal .cc-channel-record-grid fieldset { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; min-width: 0; border: 0; }
+#adminApp.cc-admin-portal .cc-channel-record-grid fieldset .cc-channel-check { display: flex; align-items: center; gap: 4px; margin: 0; }
+#adminApp.cc-admin-portal .cc-channel-record footer { border-block-start: 1px solid var(--admin-line); padding-block-start: 12px; }
+#adminApp.cc-admin-portal .delivery-boundary-dialog { border-radius: 16px; border-color: var(--admin-line); font-family: var(--admin-font); color: var(--admin-ink); }
+#adminApp.cc-admin-portal .delivery-boundary-dialog::backdrop { background: var(--admin-scrim); }
+#adminApp.cc-admin-portal #deliveryBoundaryMap { border: 1px solid var(--admin-line); border-radius: 12px; }
+#adminApp.cc-admin-portal .delivery-boundary-controls button[aria-pressed="true"] { background: var(--admin-blue-soft) !important; border-color: var(--admin-blue) !important; color: var(--admin-blue) !important; }
+
+/* Dialog surfaces keep their native buttons, input constraints and hidden states. */
+body:has(#adminApp.cc-admin-portal:not(.hidden)) :is(.cc-admin-modal, #menuEditorModal, #selfPasswordModal, #deviceOverviewModal, #branchDashboardModal, #logoutConfirmModal, #appNoticeModal) {
+  background: var(--admin-scrim) !important;
+}
+body:has(#adminApp.cc-admin-portal:not(.hidden)) :is(.cc-admin-modal, #menuEditorModal, #selfPasswordModal, #deviceOverviewModal, #branchDashboardModal, #logoutConfirmModal, #appNoticeModal) > .modal-card {
+  border: 1px solid var(--admin-line) !important;
+  border-radius: 16px !important;
+  background: var(--admin-surface) !important;
+  box-shadow: var(--admin-shadow) !important;
+  color: var(--admin-ink) !important;
+}
+body:has(#adminApp.cc-admin-portal:not(.hidden)) :is(.cc-admin-modal, #menuEditorModal, #selfPasswordModal, #deviceOverviewModal, #branchDashboardModal) :is(.section-head, .cc-menu-editor-header, .cc-menu-editor-tabs, .cc-menu-editor-actionbar, .modal-foot, .dashboard-info-actions) {
+  border-color: var(--admin-line) !important;
+  background: var(--admin-surface) !important;
+}
+body:has(#adminApp.cc-admin-portal:not(.hidden)) :is(.cc-admin-modal, #menuEditorModal, #selfPasswordModal, #deviceOverviewModal, #branchDashboardModal) h2 { color: var(--admin-ink) !important; font-size: 22px !important; }
+body:has(#adminApp.cc-admin-portal:not(.hidden)) :is(.cc-admin-modal, #menuEditorModal, #selfPasswordModal, #deviceOverviewModal, #branchDashboardModal) :is(label, .helper, .section-head p) { color: var(--admin-muted) !important; font-size: 14px !important; }
+body:has(#adminApp.cc-admin-portal:not(.hidden)) :is(.cc-admin-modal, #menuEditorModal, #deviceOverviewModal, #branchDashboardModal, #selfPasswordModal) .icon {
+  min-inline-size: var(--admin-control) !important;
+  min-block-size: var(--admin-control) !important;
+  border-radius: 8px !important;
+}
+body:has(#adminApp.cc-admin-portal:not(.hidden)) #deviceOverviewModal .device-overview-grid { grid-template-columns: minmax(0, 1fr); }
+body:has(#adminApp.cc-admin-portal:not(.hidden)) :is(#deviceOverviewModal, #branchDashboardModal) :is(.device-overview-row, .dashboard-info-section, .dashboard-info-metric) { border-color: var(--admin-line); border-radius: 12px; }
+body:has(#adminApp.cc-admin-portal:not(.hidden)) #deviceOverviewModal .device-overview-row { min-height: 64px; padding: 12px 16px; }
+body:has(#adminApp.cc-admin-portal:not(.hidden)) #deviceOverviewModal .device-overview-row small { font-size: 14px; }
+
+@media (max-width: 1279px) {
+  body:has(#adminApp.cc-admin-portal:not(.hidden)) .topbar .global-last-update { display: none; }
+  #adminApp.cc-admin-portal .cc-admin-workspace { padding-inline: 24px !important; }
+  #adminApp.cc-admin-portal .cc-channel-record-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  body:has(#adminApp.cc-admin-portal:not(.hidden)) .topbar.app-toolbar { padding-inline: 10px; gap: 6px; }
+  body:has(#adminApp.cc-admin-portal:not(.hidden)) .topbar :is(.topbar-brand-wrap, .top-controls) { gap: 6px; }
+  body:has(#adminApp.cc-admin-portal:not(.hidden)) .topbar :is(#logoutBtn, #languageGlobeButton, #sessionChip) { padding-inline: 8px; }
+  #adminApp.cc-admin-portal .cc-admin-workspace { padding: 16px 14px 32px !important; }
+  #adminApp.cc-admin-portal .cc-admin-shortcut-grid { grid-template-columns: minmax(0, 1fr); }
+  #adminApp.cc-admin-portal .cc-admin-shortcuts button { min-block-size: 88px; }
+  #adminApp.cc-admin-portal :is(.cc-channel-card, .cc-settings-panel) { padding: 14px; }
+  #adminApp.cc-admin-portal :is(#adminUsers, #adminAreas) .cc-filterbar { grid-template-columns: minmax(0, 1fr) auto !important; }
+  #adminApp.cc-admin-portal :is(#adminUsers, #adminAreas) .cc-filterbar .cc-searchbox { grid-column: 1 / -1 !important; }
+  #adminApp.cc-admin-portal .cc-history-filterbar { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  #adminApp.cc-admin-portal .cc-history-filterbar .cc-searchbox { grid-column: 1 / -1 !important; grid-row: 1; }
+  #adminApp.cc-admin-portal .cc-history-filterbar button { grid-column: 2 !important; grid-row: auto; }
+  #adminApp.cc-admin-portal .cc-channel-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #adminApp.cc-admin-portal .cc-menu-filterbar .cc-result-count { grid-column: 2 !important; }
+}
+@media (max-width: 440px) {
+  #adminApp.cc-admin-portal .cc-channel-record-grid { grid-template-columns: minmax(0, 1fr); }
+}

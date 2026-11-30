@@ -5,6 +5,7 @@
 <link href="order_submission_ui.css?v=10.83.0-staging" rel="stylesheet"/>
 <link href="assets/city-center-logo.png" rel="icon" type="image/png"/>
 <link href="styles.css?v=10.83.0-staging-admin-sidebar-modifiers" rel="stylesheet"/><link href="dashboard_v10_56.css?v=10.73.0-staging-2" rel="stylesheet"/><link href="agent_ui_v10_57.css?v=10.83.0-staging-rejected-edit-reason" rel="stylesheet"/><link rel="stylesheet" href="delivery_settings.css?v=20261130-boundary-route-preview">
+<link rel="stylesheet" href="admin-redesign.css?v=20261201">
 </head><body data-admin-ui-version="10.83.0" class="login-view">
 <div class="topbar app-toolbar"><div class="topbar-brand-wrap"><button aria-label="Dashboard" class="brand-home-link" id="brandHomeButton" type="button"><img alt="City Center" class="topbar-logo" src="assets/city-center-logo.png"/></button><button aria-label="Device connection overview" class="session-chip brand-live-chip" id="liveChip" type="button">STAGING · offline</button><span class="global-last-update" id="globalLastUpdate">آخر تحديث: الآن</span></div>
 <nav aria-hidden="true" aria-label="Call center" class="call-center-nav hidden" id="callCenterNav">
@@ -247,8 +248,10 @@
       </div>
       <div class="cc-admin-shortcuts">
         <h2>Quick access</h2>
-        <button type="button" data-admin-shortcut="areas"><span><strong>Delivery Settings</strong><small>Branches, fees and estimated delivery times</small></span><span class="cc-admin-shortcut-arrow" aria-hidden="true">›</span></button>
-        <button type="button" data-admin-shortcut="customer"><span><strong>Online Ordering</strong><small>Ordering rules and storefront design</small></span><span class="cc-admin-shortcut-arrow" aria-hidden="true">›</span></button>
+        <div class="cc-admin-shortcut-grid">
+          <button type="button" data-admin-shortcut="areas"><span class="cc-admin-shortcut-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21S5 16.5 5 9.5a7 7 0 0 1 14 0C19 16.5 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg></span><span><strong>Delivery Settings</strong><small>Branches, fees and estimated delivery times</small></span><span class="cc-admin-shortcut-arrow" aria-hidden="true">›</span></button>
+          <button type="button" data-admin-shortcut="customer"><span class="cc-admin-shortcut-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 9l1 1 2-2m-3 7 1 1 2-2m2-5h3m-3 6h3"/></svg></span><span><strong>Online Ordering</strong><small>Ordering rules and storefront design</small></span><span class="cc-admin-shortcut-arrow" aria-hidden="true">›</span></button>
+        </div>
       </div>
     </section>
 
@@ -375,7 +378,7 @@
 
     <section class="hidden cc-admin-page" id="adminPos">
       <header class="cc-admin-page-head">
-        <div><h1 id="adminMenuHeading">Menu &amp; Prices</h1><div id="menuSharedDraftStatus"><div class="menu-draft-status no-draft" id="menuDraftStatus"></div></div></div>
+        <div><span class="cc-admin-page-kicker">Menu &amp; Pricing</span><h1 id="adminMenuHeading">Menu &amp; Prices</h1></div>
         <div class="cc-page-actions admin-menu-actions" id="menuSharedActions">
           <details class="admin-action-menu"><summary>Import / Export</summary><div class="admin-action-menu-pop"><button id="menuImportBtn">Import Excel / CSV</button><button id="downloadLiveMenuBackupBtn">Download Backup</button></div></details>
           <details class="admin-action-menu"><summary>More</summary><div class="admin-action-menu-pop"><button id="bulkMenuManageBtn">Bulk Manage</button><button id="bulkModifierAssignBtn">Assign Modifier Groups</button><button id="manageMenuDraftBtn">Manage Draft</button><button id="manageCategoriesBtn">Manage Categories</button></div></details>
@@ -385,6 +388,7 @@
           <button class="cc-btn cc-btn-icon" id="menuOnlineRefresh" type="button" aria-label="Refresh online catalog" title="Refresh online catalog">↻</button>
         </div>
       </header>
+      <div id="menuSharedDraftStatus"><div class="menu-draft-status no-draft" id="menuDraftStatus"></div></div>
       <div class="cc-segmented cc-settings-tabs" role="group" aria-labelledby="adminMenuHeading">
         <button class="active" type="button" data-menu-view="shared" aria-pressed="true" aria-controls="menuSharedCatalog">Shared catalog</button>
         <button type="button" data-menu-view="online" aria-pressed="false" aria-controls="menuOnlineCatalog">Online catalog</button>
@@ -442,13 +446,13 @@
     </section>
 
     <section class="hidden cc-admin-page" id="adminAudit">
-      <header class="cc-admin-page-head"><div><h1>History</h1></div></header>
+      <header class="cc-admin-page-head"><div><span class="cc-admin-page-kicker">Change History</span><h1>Call Center history</h1></div></header>
       <div class="cc-filterbar cc-history-filterbar"><div class="cc-searchbox"><span>⌕</span><input id="auditSearch" placeholder="Search order number, action or details"/></div><select id="auditBranchFilter"><option value="">All Branches</option></select><select id="auditUserFilter"><option value="">All Users</option></select><input aria-label="From date" id="auditDateFrom" type="date"/><input aria-label="To date" id="auditDateTo" type="date"/><button class="cc-btn cc-btn-quiet" id="auditResetFilters" type="button">Reset</button></div>
       <div class="cc-table-surface"><div class="cc-table cc-audit-table"><div class="cc-table-head"><span>Date / Time</span><span>User</span><span>Action</span><span>Order</span><span>Details</span></div><div class="cc-table-body" id="auditLog"></div></div></div>
     </section>
 
     <section class="hidden cc-admin-page" id="adminSettings">
-      <header class="cc-admin-page-head"><div><h1>Settings</h1></div></header>
+      <header class="cc-admin-page-head"><div><span class="cc-admin-page-kicker">Staff &amp; Order Rules</span><h1>Order rules and reason lists</h1></div></header>
       <div class="cc-segmented cc-settings-tabs"><button class="active" data-settings-tab="complaints">Complaint Types</button><button data-settings-tab="reasons">Branch Change Reasons</button><button data-settings-tab="order-rejections">Order Rejection Reasons</button><button data-settings-tab="modification-rejections">Modification Rejection Reasons</button><button data-settings-tab="failed-deliveries">Failed Delivery Reasons</button></div>
       <div id="adminComplaints" class="cc-settings-panel">
         <div class="cc-inline-create"><input id="newComplaintType" placeholder="New complaint type"/><button class="cc-btn cc-btn-primary" id="addComplaintType">+ Add Type</button></div>
@@ -705,5 +709,5 @@
 <div aria-labelledby="deviceOverviewTitle" aria-modal="true" class="modal hidden" id="deviceOverviewModal" role="dialog"><div class="modal-card dashboard-info-modal-card device-overview-modal-card"><div class="section-head"><div><h2 id="deviceOverviewTitle">Branch Device Connections</h2><p id="deviceOverviewSubtitle">Android heartbeat status for every branch.</p></div><button class="icon" id="closeDeviceOverview" type="button">×</button></div><div class="device-overview-grid" id="deviceOverviewBody"></div><div class="dashboard-info-actions"><button class="primary" id="doneDeviceOverview" type="button">Done</button></div></div></div>
 <div class="modal hidden" id="actionModal"><div class="modal-card"><div class="section-head"><h2 id="actionTitle">Order Action</h2><button class="icon" id="closeAction">×</button></div><div id="actionBody"></div></div></div>
 <div class="print-ticket" id="printTicket"></div>
-<script src="order_reads.js?v=10.83.0-staging-closed-order-refresh"></script><script src="durable_outbox.js?v=10.83.0-staging-acceptance-race"></script><script src="app.js?v=10.83.0-staging-acceptance-race"></script><script src="customer_theme_defaults.js?v=10.79.0-staging"></script><script src="customer_channel_admin.js?v=10.83.0-staging-admin-sidebar-ordering-fixes"></script><script src="modifier_groups.js?v=10.75.0-staging-shared-modifiers"></script><script integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" src="vendor/xlsx-0.20.3.min.js"></script><script src="area_import.js?v=20261127-shared-delivery"></script><script src="menu_bulk.js?v=10.75.0-staging"></script><script src="i18n.js?v=10.83.0-staging-admin-sidebar-ordering-fixes"></script><script src="v9_features.js?v=10.83.0-staging-ordering-fixes"></script><script src="agent_ui_v10_57.js?v=10.75.0-staging"></script><script src="order_submission_ui.js?v=10.83.0-staging-acceptance-race"></script><script src="delivery_boundary_admin.js?v=20261130-boundary-route-preview"></script>
+<script src="order_reads.js?v=10.83.0-staging-closed-order-refresh"></script><script src="durable_outbox.js?v=10.83.0-staging-acceptance-race"></script><script src="app.js?v=10.83.0-staging-acceptance-race"></script><script src="customer_theme_defaults.js?v=10.79.0-staging"></script><script src="customer_channel_admin.js?v=10.83.0-staging-admin-sidebar-redesign-20261201"></script><script src="modifier_groups.js?v=10.75.0-staging-shared-modifiers"></script><script integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" src="vendor/xlsx-0.20.3.min.js"></script><script src="area_import.js?v=20261127-shared-delivery"></script><script src="menu_bulk.js?v=10.75.0-staging"></script><script src="i18n.js?v=10.83.0-staging-admin-sidebar-redesign-20261201"></script><script src="v9_features.js?v=10.83.0-staging-ordering-fixes"></script><script src="agent_ui_v10_57.js?v=10.75.0-staging"></script><script src="order_submission_ui.js?v=10.83.0-staging-acceptance-race"></script><script src="delivery_boundary_admin.js?v=20261130-boundary-route-preview"></script>
 </body></html>
