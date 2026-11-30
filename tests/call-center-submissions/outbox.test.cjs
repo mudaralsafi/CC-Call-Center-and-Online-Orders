@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {create,canReopenAcceptedEdit,MAX_AUTOMATIC_AGE}=require('../../staging-v10.73-v5.62/web/editable-source/durable_outbox.js');
 const {randomUUID}=require('node:crypto');
-function memory(){const rows=new Map();return {rows,async list(scope){return structuredClone([...rows.values()].filter(x=>x.scope===scope));},async mutate(id,fn){const old=rows.get(id),next=fn(old?structuredClone(old):null);if(next===null)rows.delete(id);else if(next!==undefined)rows.set(id,structuredClone(next));return structuredClone(rows.get(id)||null);}};}
+function memory(){const rows=new Map();return {rows,async list(scope){return structuredClone([...rows.values()].filter(x=>x.scope===scope));},async mutate(id,fn){const old=rows.get(id),next=fn(old?structuredClone(old):null);if(next===null)rows.delete(id);else if(next!==undefined)rows.set(id,structuredClone(next));return structuredClone(rows.get(id)||null);},async replace(id,fn){const next=fn(structuredClone(rows.get(id)||null));if(rows.has(next.id))throw Error('already exists');rows.set(next.id,structuredClone(next));rows.delete(id);return structuredClone(next);}};}
 const ok=body=>({ok:true,status:200,body});
 const response=(status,error)=>({ok:false,status,body:{error}});
 function setup(overrides={}){
@@ -99,6 +99,48 @@ test('waiting edits rejected after acceptance can reopen, including legacy recor
 test('old queued order is resolved but not newly sent without operator retry',async()=>{
  const s=setup();await s.box.enqueue('create',payload(),{});s.advance(MAX_AUTOMATIC_AGE+1);await send(s);
  assert.equal(s.writes.length,0);assert.equal((await s.box.list())[0].status,'review');
+});
+test('a definitively rejected waiting edit is converted once even with two tabs and a lost accepted response',async()=>{
+ const draft={idempotencyKey:'waiting-edit',orderId:'same-order',expectedStatus:'waiting',expectedContentVersion:4,changeMode:'waiting',snapshot:{items:[{qty:2}]}};
+ const accepted={id:'same-order',status:'accepted',contentVersion:4};
+ let committed,builds=0;
+ const calls=[];
+ const s=setup({acceptedEdit:p=>{builds++;return {...p,idempotencyKey:'accepted-edit',expectedStatus:'accepted',changeMode:'revision'};},
+  transport:async(action,body)=>{
+   if(action==='submission')return ok(body.requestId==='accepted-edit'&&committed?{found:true,...committed}:{found:false});
+   calls.push(body.idempotencyKey);
+   if(body.expectedStatus==='waiting')return {ok:false,status:409,body:{code:'ORDER_STATUS_CHANGED',currentOrder:accepted}};
+   committed={order:accepted,changeStatus:'pending'};
+   throw new Error('Accepted request response lost');
+  }});
+ const tab=create(s.settings);
+ await s.box.enqueue('edit',draft,{});
+ const cycle=async()=>{await Promise.all([s.box.tick(),tab.tick()]);await Promise.all([idle(s.box),idle(tab)]);};
+ await cycle();
+ const queued=(await s.box.list())[0];
+ assert.equal(queued.id,'accepted-edit');assert.equal(queued.status,'queued');assert.equal(queued.payload.snapshot.items[0].qty,2);
+ await cycle();s.advance(3000);await cycle();
+ assert.deepEqual(calls,['waiting-edit','accepted-edit']);
+ assert.equal(builds,1);assert.equal((await s.box.list())[0].status,'confirmed');
+});
+test('newer content or a failed atomic replacement keeps the original edit in review',async()=>{
+ for(const failure of ['new version','storage']){
+  const store=memory();
+  if(failure==='storage')store.replace=async()=>{throw Error('storage full');};
+  let converted=0,writes=0;
+  const s=setup({store,acceptedEdit:p=>{converted++;return {...p,idempotencyKey:'new',expectedStatus:'accepted',changeMode:'note'};},
+   transport:async action=>{
+    if(action==='submission')return ok({found:false});
+    writes++;
+    return {ok:false,status:409,body:{code:'ORDER_STATUS_CHANGED',currentOrder:{id:'order',status:'accepted',contentVersion:failure==='new version'?8:7}}};
+   }});
+  const original={idempotencyKey:'old',orderId:'order',expectedStatus:'waiting',expectedContentVersion:7,changeMode:'waiting',snapshot:{items:[{qty:1}]}};
+  await s.box.enqueue('edit',original,{});
+  await send(s);s.advance(5000);await send(s);
+  assert.equal(writes,1);assert.equal(converted,failure==='storage'?1:0);
+  const entry=(await s.box.list())[0];
+  assert.equal(entry.status,'review');assert.deepEqual(entry.payload,original);
+ }
 });
 test('an unavailable branch keeps the saved order and the same submission identity on retry',async()=>{
  const s=setup(),attempts=[];let disconnected=true;

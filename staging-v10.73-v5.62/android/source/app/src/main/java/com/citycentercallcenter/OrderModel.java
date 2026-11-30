@@ -151,6 +151,11 @@ final class OrderModel {
         return !historyHasPrefix("note acknowledged:" + id);
     }
     String noteNoticeText() { return noteNotice == null ? "" : noteNotice.optString("text", ""); }
+    String branchNoteText(boolean arabic) {
+        JSONObject previous = revisionAck && revision != null && revision.optString("materializedAt", "").isEmpty()
+            ? revision.optJSONObject("snapshot") : null;
+        return BranchNoteText.display(noteNoticeText(), (previous == null ? raw : previous).optString("generalNotes", ""), arabic);
+    }
     private boolean isRevisionBackedNoteNotice() {
         return AppState.noteNoticeRepresentsRevision(raw);
     }

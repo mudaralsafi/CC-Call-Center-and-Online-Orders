@@ -21,11 +21,12 @@ requireText(html, 'data-admin-ui-version="10.83.0"', 'release identity');
 requireText(app, 'openOrderAction(card.dataset.order,b.dataset.act)', 'string-safe list action routing');
 requireText(app, 'orders().find(o=>String(o.id)===String(id))', 'string-safe operational order lookup');
 requireText(app, 'findKnownOrder(id)', 'shared operational/history lookup');
-requireText(app, "if(orderRevisionMode(o)==='locked')", 'text-revision permission gate');
+requireText(reviseBlock, "await fetchCurrentOrderAtomic(id)", 'fresh order status before a quick note');
+requireText(reviseBlock, "if(orderRevisionMode(order)==='locked')", 'text-revision permission gate');
 requireText(features, 'openOrderAction(o.id,a)', 'string-safe details action routing');
 
 rejectText(app, 'openOrderAction(+card.dataset.order', 'numeric list action coercion');
 rejectText(features, 'openOrderAction(Number(o.id)', 'numeric details action coercion');
-rejectText(reviseBlock, "if(orderRevisionMode(o)!=='full')", 'full-only quick-note gate');
+rejectText(reviseBlock, "if(orderRevisionMode(order)!=='full')", 'full-only quick-note gate');
 
 console.log('PASS v10.71 string order-ID action routing and accepted-note checks.');
