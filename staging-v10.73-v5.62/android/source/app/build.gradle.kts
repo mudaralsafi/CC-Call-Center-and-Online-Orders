@@ -8,8 +8,8 @@ android {
         applicationId = "com.citycentercallcenter.staging"
         minSdk = 23
         targetSdk = 35
-        versionCode = 103
-        versionName = "5.68-branch-note-staging"
+        versionCode = 104
+        versionName = "5.69-incoming-order-alert-staging"
     }
 
     buildFeatures {

@@ -71,6 +71,13 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     private final ExecutorService printerWorker=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"cc-native-printer");t.setDaemon(true);return t;});
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Set<String> orderActionsInFlight=new HashSet<>();
+    private final Set<Dialog> operatorDialogs=new HashSet<>();
+    private final IncomingOrderQueue incomingOrders=new IncomingOrderQueue();
+    private IncomingOrderAlert incomingAlert;
+    private OrderModel incomingDisplayedOrder;
+    private String incomingOrderId="";
+    private TextView incomingBanner;
+    private boolean historyRefreshAfterAlert;
     private final Set<String> printJobsInFlight=Collections.newSetFromMap(new ConcurrentHashMap<String,Boolean>());
     private View homePage;
     private boolean homeDirty;
@@ -180,14 +187,17 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     }
 
     @Override protected void onDestroy(){
+        activityStarted=false;
+        closeIncomingAlert();
+        for(Dialog dialog:new ArrayList<>(operatorDialogs))dialog.dismiss();
         if(orderNoticeDialog!=null){orderNoticeDialog.setOnDismissListener(null);orderNoticeDialog.dismiss();orderNoticeDialog=null;}
         if(terminalExitDialog!=null){terminalExitDialog.dismiss();terminalExitDialog=null;}
         dismissPrintReview();
         main.removeCallbacksAndMessages(null);repo.removeListener(this);alarm.release();printer.unbind(this);printerWorker.shutdownNow();super.onDestroy();
     }
 
-    @Override protected void onStart(){super.onStart();activityStarted=true;if(repo!=null&&repo.hasSession())main.post(()->{scheduleAlarmAfterVisibleFrame();checkActionAlerts();if(repo.needsPrintReview())showPrintReview(false);});}
-    @Override protected void onStop(){activityStarted=false;if(alarm!=null){alarm.setActive(false);alarm.setAttentionActive(false);}super.onStop();}
+    @Override protected void onStart(){super.onStart();activityStarted=true;if(repo!=null&&repo.hasSession())main.post(()->{scheduleAlarmAfterVisibleFrame();refreshOrderAlerts();});}
+    @Override protected void onStop(){activityStarted=false;closeIncomingAlert();if(alarm!=null){alarm.setActive(false);alarm.setAttentionActive(false);}super.onStop();}
 
     private void requestNotificationPermissionIfNeeded(){
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
@@ -200,6 +210,11 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     private String ct(String key,String en,String ar){return Ui.label(key,lang.isArabic(),lang.t(en,ar));}
 
     private void showLogin(String message){
+        closeIncomingAlert();
+        incomingOrders.clear();
+        orderActionsInFlight.clear();
+        printJobsInFlight.clear();
+        for(Dialog dialog:new ArrayList<>(operatorDialogs))dialog.dismiss();
         dismissPrintReview();
         clearHomeRefs();
         clearTransientScreenRefs();
@@ -260,6 +275,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         content=new FrameLayout(this);content.setBackgroundColor(Ui.BG);shell.addView(content,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
         buildDrawer();
         buildFeedbackOverlay();
+        buildIncomingBanner();
     }
 
     private void buildFeedbackOverlay(){
@@ -272,6 +288,16 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         FrameLayout.LayoutParams fp=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT,Gravity.TOP|Gravity.CENTER_HORIZONTAL);
         fp.leftMargin=Ui.dp(this,16);fp.rightMargin=Ui.dp(this,16);fp.topMargin=Ui.dp(this,Ui.TOOLBAR_HEIGHT_DP+10);
         root.addView(feedbackBanner,fp);
+    }
+
+    private void buildIncomingBanner(){
+        incomingBanner=Ui.button(this,lang.t("New order waiting","طلب جديد بانتظار القبول"),Ui.ORANGE_SOFT,Ui.WARNING_TEXT,10);
+        incomingBanner.setMinHeight(Ui.dp(this,40));
+        incomingBanner.setVisibility(View.GONE);
+        FrameLayout.LayoutParams position=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT,Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+        position.topMargin=Ui.dp(this,Ui.TOOLBAR_HEIGHT_DP+7);
+        root.addView(incomingBanner,position);
+        incomingBanner.setOnClickListener(v->{incomingOrders.setDeferred(false);refreshOrderAlerts();});
     }
 
     private View buildToolbar(){
@@ -359,10 +385,12 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     }
     private void openDrawer(){
         if(drawerLayer!=null)drawerLayer.setVisibility(View.VISIBLE);
+        updateIncomingAlerts();
     }
 
     private void closeDrawer(){
         if(drawerLayer!=null)drawerLayer.setVisibility(View.GONE);
+        main.post(this::refreshOrderAlerts);
     }
 
     private void showScreen(Screen next){
@@ -373,6 +401,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         try{
             screen=next;
             renderScreen();
+            refreshOrderAlerts();
         }catch(Throwable e){
             Log.e("CityCenterNative","Screen navigation failed: "+next,e);
             screen=Screen.HOME;
@@ -435,6 +464,8 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         main.removeCallbacks(historyRefreshRunnable);
         main.removeCallbacks(managementSearchRunnable);
         historyRenderGeneration++;
+        main.removeCallbacks(liveHistoryRefreshRunnable);
+        historyRefreshAfterAlert=false;
     }
 
     private void showHome(){
@@ -592,9 +623,9 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         if(!o.isDelivered()&&!o.isCancelled()&&!o.hasPendingBranchEvent()){
             LinearLayout actions=new LinearLayout(this);actions.setGravity(Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams ax=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);ax.topMargin=Ui.dp(this,12);root.addView(actions,ax);
             String label="";if("waiting".equals(o.status))label=lang.t("Accept & Print","قبول وطباعة");else if("accepted".equals(o.status))label=lang.t("Mark Dispatched","خرج للتوصيل");else if("dispatched".equals(o.status))label=lang.t("Mark Delivered","تم التوصيل");
-            if(!label.isEmpty()&&Ui.bool("visibility.orderPrimaryAction",true)){boolean working=actionWorking;if(working)label=lang.t("Updating…","جارٍ التحديث…");int bg="waiting".equals(o.status)?Ui.GREEN:("dispatched".equals(o.status)?Ui.colorPath("components.orderActions.deliverBg",Ui.GREEN):Ui.colorPath("components.orderActions.dispatchBg",Ui.DARK));TextView primary=Ui.button(this,label,bg,Ui.colorPath("components.orderActions.text",Ui.ON_STRONG),Ui.BUTTON_RADIUS);primary.setEnabled(!working);primary.setAlpha(working ? .72f : 1f);primary.setOnClickListener(v->{if(working)return;v.setEnabled(false);primaryOrderAction(o);});actions.addView(primary,new LinearLayout.LayoutParams(0,Ui.dp(this,Ui.ORDER_ACTION_HEIGHT_DP),1));}
+            if(!label.isEmpty()&&Ui.bool("visibility.orderPrimaryAction",true)){boolean working=actionWorking;if(working)label=lang.t("Updating…","جارٍ التحديث…");int bg="waiting".equals(o.status)?Ui.GREEN:("dispatched".equals(o.status)?Ui.colorPath("components.orderActions.deliverBg",Ui.GREEN):Ui.colorPath("components.orderActions.dispatchBg",Ui.DARK));TextView primary=Ui.button(this,label,bg,Ui.colorPath("components.orderActions.text",Ui.ON_STRONG),Ui.BUTTON_RADIUS);primary.setEnabled(!working);primary.setAlpha(working ? .72f : 1f);primary.setOnClickListener(v->primaryOrderAction(o,primary));actions.addView(primary,new LinearLayout.LayoutParams(0,Ui.dp(this,Ui.ORDER_ACTION_HEIGHT_DP),1));}
             if("waiting".equals(o.status)&&Ui.bool("visibility.orderRejectAction",true)){TextView reject=Ui.dangerButton(this,lang.t("Reject","رفض"));reject.setOnClickListener(v->showRejectDialog(o));LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(Ui.dp(this,92),Ui.dp(this,Ui.ORDER_ACTION_HEIGHT_DP));rp.setMarginStart(Ui.dp(this,8));actions.addView(reject,rp);}
-            if(("accepted".equals(o.status)||"dispatched".equals(o.status))&&Ui.bool("visibility.orderPrintAction",true)){TextView print=Ui.secondaryButton(this,lang.t("Print","طباعة"));print.setOnClickListener(v->printOrder(o,ReceiptRenderer.PrintContext.MANUAL));LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(Ui.dp(this,Ui.ORDER_PRINT_WIDTH_DP),Ui.dp(this,Ui.ORDER_ACTION_HEIGHT_DP));pp.setMarginStart(Ui.dp(this,8));actions.addView(print,pp);}
+            if(("accepted".equals(o.status)||"dispatched".equals(o.status))&&Ui.bool("visibility.orderPrintAction",true)){TextView print=Ui.secondaryButton(this,lang.t("Print","طباعة"));print.setOnClickListener(v->printOrder(o,print));LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(Ui.dp(this,Ui.ORDER_PRINT_WIDTH_DP),Ui.dp(this,Ui.ORDER_ACTION_HEIGHT_DP));pp.setMarginStart(Ui.dp(this,8));actions.addView(print,pp);}
         }
         return root;
     }
@@ -926,10 +957,10 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     private String modifierDisplayText(String text){String clean=text==null?"":text.trim();if(lang.isArabic()){String low=clean.toLowerCase(Locale.US);if("new modifier group".equals(low)||"modifier group".equals(low))return "مجموعة إضافات";if("option".equals(low)||"new option".equals(low))return "إضافة";}return lang.display(clean);}
 
     private void confirmBulkReset(String target,String message,String success){
-        confirmation(lang.t("Confirm bulk action","تأكيد الإجراء الشامل"),message,lang.t("Confirm","تأكيد"),
+        showOperatorDialog(confirmation(lang.t("Confirm bulk action","تأكيد الإجراء الشامل"),message,lang.t("Confirm","تأكيد"),
             lang.t("Cancel","إلغاء"),Ui.ORANGE_DARK,Ui.DARK,()->repo.resetBranchOperations(branch(),target,(ok,error)->{
                 if(!ok)feedbackError(error);else feedbackSuccess(success);
-            })).show();
+            })),null);
     }
 
     private boolean areaIncludesBranch(JSONObject route,String target){
@@ -1280,7 +1311,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
 
     private String historyDateLabel(){return historyDateKey.isEmpty()?lang.t("Choose date","اختر التاريخ"):historyDateKey.substring(8,10)+"-"+historyDateKey.substring(5,7)+"-"+historyDateKey.substring(0,4);}
     private void updateHistoryDateControls(){if(historyDateButton!=null)historyDateButton.setText(historyDateLabel());if(historyDateClear!=null)historyDateClear.setVisibility(historyDateKey.isEmpty()?View.GONE:View.VISIBLE);}
-    private void pickHistoryDate(){Calendar c=Calendar.getInstance();if(!historyDateKey.isEmpty()){try{Date d=new SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(historyDateKey);if(d!=null)c.setTime(d);}catch(Exception ignored){}}new DatePickerDialog(this,(view,year,month,day)->{historyDateKey=String.format(Locale.US,"%04d-%02d-%02d",year,month+1,day);updateHistoryDateControls();renderHistoryItems();},c.get(Calendar.YEAR),c.get(Calendar.MONTH),c.get(Calendar.DAY_OF_MONTH)).show();}
+    private void pickHistoryDate(){Calendar c=Calendar.getInstance();if(!historyDateKey.isEmpty()){try{Date d=new SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(historyDateKey);if(d!=null)c.setTime(d);}catch(Exception ignored){}}showOperatorDialog(new DatePickerDialog(this,(view,year,month,day)->{historyDateKey=String.format(Locale.US,"%04d-%02d-%02d",year,month+1,day);updateHistoryDateControls();renderHistoryItems();},c.get(Calendar.YEAR),c.get(Calendar.MONTH),c.get(Calendar.DAY_OF_MONTH)),null);}
     private boolean matchesHistoryDate(OrderModel o){if(historyDateKey.isEmpty())return true;long ms=o.createdMs();if(ms<=0)return false;return historyDateKey.equals(new SimpleDateFormat("yyyy-MM-dd",Locale.US).format(new Date(ms)));}
     private void showHistoryKind(String kind,LinearLayout tabs,TextView button){
         if(historyKind.equals(kind))return;
@@ -1289,18 +1320,23 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         renderHistoryItems();
     }
 
-    private void renderHistoryItems(){
+    private void renderHistoryItems(){renderHistoryItems(false);}
+
+    private void renderHistoryItems(boolean fromOrderUpdate){
         if(screen!=Screen.HISTORY||historyList==null)return;
         String filter=branch()+"|"+historyKind+"|"+historyQuery+"|"+historyDateKey;
         if(!filter.equals(historyFilterKey)){historyFilterKey=filter;historyCursor=null;historyPrevious.clear();historyLoading=false;}
         if(historyLoading){historyRefreshPending=true;return;}
         historyRefreshPending=false;
         final long generation=++historyRenderGeneration;
+        boolean retainRows=fromOrderUpdate&&historyAdapter.getCount()>0;
         historyLoading=true;
-        historyMessage.setText(lang.t("Loading history…","جارٍ تحميل السجل…"));
-        historyRetry.setVisibility(View.GONE);
-        historyNavigation.setVisibility(View.GONE);
-        historyAdapter.setRows(Collections.emptyList());
+        if(!retainRows){
+            historyMessage.setText(lang.t("Loading history…","جارٍ تحميل السجل…"));
+            historyRetry.setVisibility(View.GONE);
+            historyNavigation.setVisibility(View.GONE);
+            historyAdapter.setRows(Collections.emptyList());
+        }
         repo.loadHistory(historyKind,historyQuery.trim(),historyDateKey,historyCursor,(ok,rows,next)->{
             if(generation!=historyRenderGeneration)return;
             historyLoading=false;
@@ -1308,10 +1344,12 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
             // A search edit may have occurred while its debounced request was waiting to start.
             if(!filter.equals(branch()+"|"+historyKind+"|"+historyQuery+"|"+historyDateKey))return;
             if(historyRefreshPending){
-                main.removeCallbacks(historyRefreshRunnable);
-                main.postDelayed(historyRefreshRunnable,350L);
+                historyRefreshAfterAlert=true;
+                main.removeCallbacks(liveHistoryRefreshRunnable);
+                main.postDelayed(liveHistoryRefreshRunnable,350L);
             }
             if(!ok){
+                if(retainRows)return;
                 historyMessage.setText(lang.t("Could not load history. Your active orders are unaffected.","تعذر تحميل السجل. الطلبات النشطة لم تتأثر."));
                 historyRetry.setVisibility(View.VISIBLE);
                 return;
@@ -1324,8 +1362,12 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
             historyPreviousButton.setOnClickListener(v->{historyCursor=historyPrevious.remove(historyPrevious.size()-1);renderHistoryItems();});
             historyNextButton.setOnClickListener(v->{historyPrevious.add(historyCursor);historyCursor=next;renderHistoryItems();});
             historyMessage.setText(lang.t("No orders found","لا توجد طلبات"));
+            int visible=retainRows?historyList.getFirstVisiblePosition():0;
+            View first=retainRows?historyList.getChildAt(0):null;
+            int top=first==null?0:first.getTop();
             historyAdapter.setRows(rows);
-            historyList.setSelection(0);
+            if(retainRows&&!rows.isEmpty())historyList.setSelectionFromTop(Math.min(visible,rows.size()-1),top);
+            else historyList.setSelection(0);
         });
     }
 
@@ -1409,14 +1451,67 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         }
     }
 
-    private void primaryOrderAction(OrderModel o){OrderModel latest=currentOrder(o.id);if(latest!=null)o=latest;if(o.hasPendingBranchEvent()){feedbackError(o.hasPendingRevision()?lang.t("Approve or reject the pending modification first.","اعتمد التعديل المعلق أو ارفضه أولاً."):lang.t("Acknowledge the pending order note first.","أكد الاطلاع على ملاحظة الطلب أولاً."));checkActionAlerts();return;}if("waiting".equals(o.status))performTransition(o,"accepted",true,null,null,null);else if("accepted".equals(o.status))performTransition(o,"dispatched",false,null,null,null);else if("dispatched".equals(o.status))performTransition(o,"delivered",false,null,null,null);}
-    private void performTransition(OrderModel o,String next,boolean printAfter,String reasonId,String cancelReason,String cancelDetails){
-        if(o==null)return;OrderModel current=currentOrder(o.id);final OrderModel target=current==null?o:current;
-        // Revalidate at the final mutation boundary. This also protects a reject
-        // dialog that was opened just before a revision arrived.
-        if(target.hasPendingBranchEvent()){feedbackError(target.hasPendingRevision()?lang.t("Approve or reject the pending modification first.","اعتمد التعديل المعلق أو ارفضه أولاً."):lang.t("Acknowledge the pending order note first.","أكد الاطلاع على ملاحظة الطلب أولاً."));checkActionAlerts();return;}
-        if(orderActionsInFlight.contains(target.id))return;orderActionsInFlight.add(target.id);
-        repo.transition(target,next,reasonId,cancelReason,cancelDetails,(ok,error,updated)->{orderActionsInFlight.remove(target.id);if(!ok){feedbackError(error);return;}if(printAfter&&updated!=null){OrderReceiverService.refreshIfRunning();feedback(lang.t("Order accepted — receipt queued","تم قبول الطلب — أُضيف الإيصال للطباعة"));}if("delivered".equals(next))feedbackSuccess(lang.t("Order delivered","تم توصيل الطلب"));});
+    private Runnable showActionWorking(TextView button,String label){
+        CharSequence original=button.getText();
+        button.setText(label);
+        button.setEnabled(false);
+        button.setAlpha(.64f);
+        button.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        return ()->{button.setText(original);button.setAlpha(1f);button.setEnabled(true);};
+    }
+
+    private void primaryOrderAction(OrderModel order,TextView button){
+        primaryOrderAction(order,button,null);
+    }
+
+    private void primaryOrderAction(OrderModel order,TextView button,Dialog details){
+        OrderModel latest=currentOrder(order.id);
+        if(latest==null||!latest.status.equals(order.status)||latest.contentVersion!=order.contentVersion){
+            feedbackError(lang.t("This order changed. Review its latest state.","تغيّر الطلب. راجع حالته الحالية."));
+            refreshOrderAlerts();
+            return;
+        }
+        if(orderActionsInFlight.contains(order.id))return;
+        String next="accepted";
+        String label=lang.t("Accepting order…","جارٍ قبول الطلب…");
+        if("accepted".equals(order.status)){next="dispatched";label=lang.t("Updating delivery…","جارٍ تحديث التوصيل…");}
+        else if("dispatched".equals(order.status)){next="delivered";label=lang.t("Confirming delivery…","جارٍ تأكيد التوصيل…");}
+        Runnable restore=showActionWorking(button,label);
+        performTransition(latest,next,"accepted".equals(next),null,null,null,(ok,error,updated)->{
+            restore.run();
+            if(details!=null)details.dismiss();
+            if(!ok)feedbackError(error);
+        });
+    }
+
+    private void performTransition(OrderModel order,String next,boolean printAfter,String reasonId,String reason,String details,
+        NativeRepository.OrderCallback completion){
+        OrderModel latest=currentOrder(order.id);
+        if(latest==null||!latest.status.equals(order.status)||latest.contentVersion!=order.contentVersion){
+            completion.done(false,lang.t("The order changed. Review its latest state.","تغيّر الطلب. راجع حالته الحالية."),latest);
+            refreshOrderAlerts();
+            return;
+        }
+        if(latest.hasPendingBranchEvent()){
+            completion.done(false,latest.hasPendingRevision()?lang.t("Approve or reject the pending modification first.","اعتمد التعديل المعلق أو ارفضه أولاً."):
+                lang.t("Acknowledge the pending order note first.","أكد الاطلاع على ملاحظة الطلب أولاً."),latest);
+            refreshOrderAlerts();
+            return;
+        }
+        if(!orderActionsInFlight.add(latest.id)){
+            completion.done(false,lang.t("This order is already updating.","جارٍ تحديث هذا الطلب بالفعل."),latest);
+            return;
+        }
+        repo.transition(latest,next,reasonId,reason,details,(ok,error,updated)->{
+            orderActionsInFlight.remove(latest.id);
+            completion.done(ok,error,updated);
+            if(ok&&printAfter&&updated!=null){
+                OrderReceiverService.refreshIfRunning();
+                feedbackSuccess(lang.t("Order accepted — receipt queued","تم قبول الطلب — أُضيف الإيصال للطباعة"));
+            }
+            if(ok&&"delivered".equals(next))feedbackSuccess(lang.t("Order delivered","تم توصيل الطلب"));
+            refreshOrderAlerts();
+        });
     }
 
     private void showOrderDetails(OrderModel input){
@@ -1436,11 +1531,11 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         LinearLayout actions=new LinearLayout(this);actions.setGravity(Gravity.CENTER_VERTICAL);actions.setPadding(0,Ui.dp(this,16),0,Ui.dp(this,8));body.addView(actions,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
         if(order.hasPendingRevision()){TextView ack=Ui.warningButton(this,lang.t("REVIEW CHANGES","مراجعة التغييرات"));actions.addView(ack,new LinearLayout.LayoutParams(0,Ui.dp(this,Ui.DIALOG_ACTION_HEIGHT_DP),1));ack.setOnClickListener(v->{OrderModel latest=currentOrder(order.id);d.dismiss();if(latest!=null&&latest.hasPendingRevision())showActionAlert(latest,"revision");else feedbackError(lang.t("This revision is no longer pending.","لم يعد هذا التعديل معلقاً."));});}
         else if(order.hasPendingNoteNotice()){TextView ack=Ui.warningButton(this,lang.t("READ AND ACKNOWLEDGE NOTE","قراءة الملاحظة وتأكيدها"));actions.addView(ack,new LinearLayout.LayoutParams(0,Ui.dp(this,Ui.DIALOG_ACTION_HEIGHT_DP),1));ack.setOnClickListener(v->{OrderModel latest=currentOrder(order.id);d.dismiss();if(latest!=null&&latest.hasPendingNoteNotice())showActionAlert(latest,"note");else feedbackError(lang.t("This note is no longer pending.","لم تعد هذه الملاحظة معلقة."));});}
-        else if(order.isActive()&&Ui.bool("visibility.orderPrimaryAction",true)){String label="waiting".equals(order.status)?lang.t("Accept & Print","قبول وطباعة"):"accepted".equals(order.status)?lang.t("Mark Dispatched","خرج للتوصيل"):lang.t("Mark Delivered","تم التوصيل");int actionBg="waiting".equals(order.status)?Ui.GREEN:"accepted".equals(order.status)?Ui.colorPath("components.orderActions.dispatchBg",Ui.DARK):Ui.colorPath("components.orderActions.deliverBg",Ui.GREEN);TextView action=Ui.button(this,label,actionBg,Ui.colorPath("components.orderActions.text",Ui.ON_STRONG),Ui.BUTTON_RADIUS);actions.addView(action,new LinearLayout.LayoutParams(0,Ui.dp(this,Ui.DIALOG_ACTION_HEIGHT_DP),1));action.setOnClickListener(v->{d.dismiss();primaryOrderAction(order);});}
+        else if(order.isActive()&&Ui.bool("visibility.orderPrimaryAction",true)){String label="waiting".equals(order.status)?lang.t("Accept & Print","قبول وطباعة"):"accepted".equals(order.status)?lang.t("Mark Dispatched","خرج للتوصيل"):lang.t("Mark Delivered","تم التوصيل");int actionBg="waiting".equals(order.status)?Ui.GREEN:"accepted".equals(order.status)?Ui.colorPath("components.orderActions.dispatchBg",Ui.DARK):Ui.colorPath("components.orderActions.deliverBg",Ui.GREEN);TextView action=Ui.button(this,label,actionBg,Ui.colorPath("components.orderActions.text",Ui.ON_STRONG),Ui.BUTTON_RADIUS);actions.addView(action,new LinearLayout.LayoutParams(0,Ui.dp(this,Ui.DIALOG_ACTION_HEIGHT_DP),1));action.setOnClickListener(v->primaryOrderAction(order,action,d));}
         if(!order.hasPendingBranchEvent()&&"dispatched".equals(order.status)){TextView failed=Ui.dangerButton(this,lang.t("FAILED DELIVERY","تعذر التوصيل"));LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(Ui.dp(this,138),Ui.dp(this,Ui.DIALOG_ACTION_HEIGHT_DP));fp.setMarginStart(Ui.dp(this,8));actions.addView(failed,fp);failed.setOnClickListener(v->{d.dismiss();showFailedDeliveryDialog(order);});}
-        if(!order.hasPendingBranchEvent()&&!"waiting".equals(order.status)&&Ui.bool("visibility.orderPrintAction",true)){TextView print=Ui.secondaryButton(this,lang.t("Print","طباعة"));LinearLayout.LayoutParams pr=new LinearLayout.LayoutParams(Ui.dp(this,Ui.DIALOG_PRINT_WIDTH_DP),Ui.dp(this,Ui.DIALOG_ACTION_HEIGHT_DP));pr.leftMargin=Ui.dp(this,8);actions.addView(print,pr);print.setOnClickListener(v->printOrder(order,ReceiptRenderer.PrintContext.MANUAL));}
+        if(!order.hasPendingBranchEvent()&&!"waiting".equals(order.status)&&Ui.bool("visibility.orderPrintAction",true)){TextView print=Ui.secondaryButton(this,lang.t("Print","طباعة"));LinearLayout.LayoutParams pr=new LinearLayout.LayoutParams(Ui.dp(this,Ui.DIALOG_PRINT_WIDTH_DP),Ui.dp(this,Ui.DIALOG_ACTION_HEIGHT_DP));pr.leftMargin=Ui.dp(this,8);actions.addView(print,pr);print.setOnClickListener(v->printOrder(order,print));}
         if(!order.hasPendingBranchEvent()&&"waiting".equals(order.status)&&Ui.bool("visibility.orderRejectAction",true)){TextView reject=Ui.dangerButton(this,lang.t("Reject","رفض"));LinearLayout.LayoutParams rr=new LinearLayout.LayoutParams(Ui.dp(this,Ui.DIALOG_REJECT_WIDTH_DP),Ui.dp(this,Ui.DIALOG_ACTION_HEIGHT_DP));rr.leftMargin=Ui.dp(this,8);actions.addView(reject,rr);reject.setOnClickListener(v->{d.dismiss();showRejectDialog(order);});}
-        d.show();if(w!=null)w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT);
+        showOperatorDialog(d,null);if(w!=null)w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT);
     }
 
     private void sectionTitle(LinearLayout body,String title){TextView t=Ui.text(this,title,Ui.DIALOG_SECTION_SP,Ui.MUTED,true);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);p.topMargin=Ui.dp(this,20);p.bottomMargin=Ui.dp(this,7);body.addView(t,p);}
@@ -1512,15 +1607,14 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
             if(index>=0&&index<reasons.size())submit.run(dialog,apply,reasons.get(index));
         });
         dialog.addAction(backLabel,Ui.SURFACE_ALT,Ui.TEXT).setOnClickListener(v->dialog.dismiss());
-        dialog.show();
+        showOperatorDialog(dialog,null);
     }
 
     private void showRejectDialog(OrderModel order){
         String[][] defaults={{"branch-unavailable","Branch unavailable","الفرع غير متاح"},{"item-unavailable","Item unavailable","المادة غير متوفرة"},{"wrong-address","Wrong address","العنوان غير صحيح"},{"duplicate-order","Duplicate order","طلب مكرر"}};List<OutcomeReason> reasons=configuredOutcomeReasons("orderRejectionReasons",defaults);if(reasons.isEmpty()){feedbackError(lang.t("No active order rejection reason is configured. Ask an administrator.","لا يوجد سبب رفض نشط. اطلب من مسؤول النظام إضافة سبب."));return;}
         showReasonDialog(lang.t("Reject order ","رفض الطلب ")+orderNoLabel(order),lang.t("Choose one rejection reason","اختر سبب الرفض"),
             lang.t("Reject order","رفض الطلب"),lang.t("Cancel","إلغاء"),reasons,(dialog,button,reason)->{
-                dialog.dismiss();
-                performTransition(order,"cancelled",false,reason.id,reason.label,"");
+                confirmOutcome(dialog,button,order,"cancelled",reason,lang.t("Rejecting order…","جارٍ رفض الطلب…"));
             });
     }
 
@@ -1528,16 +1622,30 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         String[][] defaults={{"customer-unreachable","Customer unreachable","تعذر الوصول إلى الزبون"},{"wrong-address","Wrong or incomplete address","العنوان غير صحيح أو غير مكتمل"},{"customer-refused","Customer refused delivery","رفض الزبون استلام الطلب"},{"driver-issue","Driver could not complete delivery","تعذر على السائق إكمال التوصيل"},{"unsafe-location","Unsafe delivery location","موقع التوصيل غير آمن"}};List<OutcomeReason> reasons=configuredOutcomeReasons("failedDeliveryReasons",defaults);if(reasons.isEmpty()){feedbackError(lang.t("No active failed-delivery reason is configured. Ask an administrator.","لا يوجد سبب نشط لتعذر التوصيل. اطلب من مسؤول النظام إضافة سبب."));return;}
         showReasonDialog(lang.t("Mark failed delivery","تسجيل تعذر التوصيل"),lang.t("Choose one failed-delivery reason","اختر سبب تعذر التوصيل"),
             lang.t("Confirm","تأكيد"),lang.t("Cancel","إلغاء"),reasons,(dialog,button,reason)->{
-                dialog.dismiss();
-                performTransition(order,"failed",false,reason.id,reason.label,"");
+                confirmOutcome(dialog,button,order,"failed",reason,lang.t("Updating delivery…","جارٍ تحديث التوصيل…"));
             });
     }
 
-    private void printOrder(OrderModel input,ReceiptRenderer.PrintContext context){
+    private void confirmOutcome(BranchDialog dialog,TextView button,OrderModel order,String status,OutcomeReason reason,String pending){
+        CharSequence label=button.getText();
+        dialog.setWorking(button,pending);
+        performTransition(order,status,false,reason.id,reason.label,"",(ok,error,updated)->{
+            dialog.finishWorking(button,label);
+            if(!ok){dialog.showError(uiMessage(error));return;}
+            dialog.dismiss();
+            if(incomingOrderId.equals(order.id))closeIncomingAlert();
+            feedbackSuccess("cancelled".equals(status)?lang.t("Order rejected","تم رفض الطلب"):
+                lang.t("Failed delivery recorded","تم تسجيل تعذر التوصيل"));
+        });
+    }
+
+    private void printOrder(OrderModel input,TextView button){
         if(input==null)return;
         if(!printJobsInFlight.add(input.id)){feedback(lang.t("Print request is already sending","طلب الطباعة قيد الإرسال"));return;}
+        Runnable restore=showActionWorking(button,lang.t("Requesting print…","جارٍ طلب الطباعة…"));
         repo.requestManualPrint(input.id,(ok,error)->{
             printJobsInFlight.remove(input.id);
+            restore.run();
             if(!ok)feedbackError(uiMessage(error));else feedbackSuccess(lang.t("Receipt queued; completion will be recorded by the printer","تمت إضافة الإيصال للطباعة؛ سيتم تسجيل النتيجة بعد اكتمال الطباعة"));
         });
     }
@@ -1708,7 +1816,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
 
     private String printerStatusLabel(){String s=printerStatus;if(s.isEmpty())return lang.t("Checking printer…","جارٍ فحص الطابعة…");if(!lang.isArabic())return s;if("Ready".equals(s))return "جاهزة";if(s.contains("initializing"))return "جارٍ تهيئة الطابعة";if(s.contains("out of paper"))return "نفد ورق الطابعة";if(s.contains("overheating"))return "حرارة الطابعة مرتفعة";if(s.contains("cover is open"))return "غطاء الطابعة مفتوح";if(s.contains("not available")||s.contains("does not exist"))return "الطابعة المدمجة غير متوفرة";if(s.contains("hardware"))return "خلل في الطابعة";if(s.contains("service error"))return "خطأ في خدمة الطابعة";return "حالة الطابعة غير معروفة";}
 
-    private boolean activityStarted, printReviewLoading;
+    private boolean activityStarted, printReviewLoading, printReviewDeferred;
     private BranchDialog printReviewDialog;
 
     private void addPrintReviewButton(LinearLayout parent){
@@ -1721,6 +1829,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
 
     private void dismissPrintReview(){
         printReviewLoading=false;
+        printReviewDeferred=false;
         if(printReviewDialog!=null)printReviewDialog.dismiss();
         printReviewDialog=null;
     }
@@ -1730,7 +1839,8 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     }
 
     private void showPrintReview(boolean showEmptyResult){
-        if(!canShowPrintReview()||printReviewLoading||printReviewDialog!=null)return;
+        if(!canShowPrintReview()||printReviewLoading||printReviewDialog!=null||incomingAlert!=null||operatorBusy())return;
+        if(showEmptyResult)printReviewDeferred=false;
         printReviewLoading=true;
         repo.reviewPrintJobs("",0,"",(ok,error,jobs)->{
             printReviewLoading=false;
@@ -1749,28 +1859,25 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         BranchDialog dialog=new BranchDialog(this,lang,lang.t("Check receipt ","تحقق من إيصال ")+"\u2066#"+job.optString("orderId")+"\u2069",Ui.ORANGE_DARK);
         dialog.addMessage(lang.t("Check the paper for a complete receipt. If you print another copy, you might get a duplicate.",
             "افحص الورق وتأكد من وجود الإيصال كاملاً. قد يؤدي طلب نسخة أخرى إلى طباعة إيصال مكرر."));
-        dialog.addAction(lang.t("Complete receipt is present","الإيصال الكامل موجود"),Ui.GREEN_DARK,Color.WHITE).setOnClickListener(v->{
-            dialog.dismiss();
-            resolvePrintReview(job,"printed");
-        });
-        dialog.addAction(lang.t("Print another copy","طباعة نسخة أخرى"),Ui.ORANGE_SOFT,Ui.WARNING_TEXT).setOnClickListener(v->{
-            dialog.dismiss();
-            resolvePrintReview(job,"retry");
-        });
-        dialog.addAction(lang.t("Later","لاحقاً"),Ui.SURFACE_ALT,Ui.TEXT).setOnClickListener(v->dialog.dismiss());
+        TextView printed=dialog.addAction(lang.t("Complete receipt is present","الإيصال الكامل موجود"),Ui.GREEN_DARK,Color.WHITE);
+        printed.setOnClickListener(v->resolvePrintReview(dialog,printed,job,"printed"));
+        TextView retry=dialog.addAction(lang.t("Print another copy","طباعة نسخة أخرى"),Ui.ORANGE_SOFT,Ui.WARNING_TEXT);
+        retry.setOnClickListener(v->resolvePrintReview(dialog,retry,job,"retry"));
+        dialog.addAction(lang.t("Later","لاحقاً"),Ui.SURFACE_ALT,Ui.TEXT).setOnClickListener(v->{printReviewDeferred=true;dialog.dismiss();});
+        dialog.setOnCancelListener(d->printReviewDeferred=true);
         printReviewDialog=dialog;
-        dialog.setOnDismissListener(d->{if(printReviewDialog==dialog)printReviewDialog=null;});
-        dialog.show();
+        showOperatorDialog(dialog,()->{if(printReviewDialog==dialog)printReviewDialog=null;});
     }
 
-    private void resolvePrintReview(JSONObject job,String decision){
+    private void resolvePrintReview(BranchDialog dialog,TextView button,JSONObject job,String decision){
+        CharSequence label=button.getText();
+        dialog.setWorking(button,lang.t("Saving review…","جارٍ حفظ المراجعة…"));
         repo.reviewPrintJobs(job.optString("jobId"),job.optInt("attempts"),decision,(ok,error,ignored)->{
-            if(!ok){if(canShowPrintReview())feedbackError(uiMessage(error));return;}
+            dialog.finishWorking(button,label);
+            if(!ok){if(dialog.isShowing())dialog.showError(uiMessage(error));return;}
+            dialog.dismiss();
             OrderReceiverService.refreshIfRunning();
-            if(canShowPrintReview()){
-                feedbackSuccess(lang.t("Review recorded","تم حفظ المراجعة"));
-                showPrintReview(false);
-            }
+            if(canShowPrintReview())feedbackSuccess(lang.t("Review recorded","تم حفظ المراجعة"));
         });
     }
     private BranchDialog confirmation(String title,String message,String accept,String cancel,int accent,int buttonColor,Runnable action){
@@ -1782,7 +1889,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     }
 
     private void confirmLogout(){
-        confirmation(lang.t("Sign out?","تسجيل الخروج؟"),
+        showOperatorDialog(confirmation(lang.t("Sign out?","تسجيل الخروج؟"),
             lang.t("Order receiving stops on this device until someone signs in again.","سيتوقف استقبال الطلبات على هذا الجهاز حتى تسجيل الدخول مرة أخرى."),
             lang.t("Sign out","خروج"),lang.t("Keep receiving","استمرار الاستقبال"),Ui.RED_DARK,Ui.RED_DARK,()->{
                 alarm.setActive(false);
@@ -1790,7 +1897,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
                 if(orderNoticeDialog!=null){orderNoticeDialog.setOnDismissListener(null);orderNoticeDialog.dismiss();orderNoticeDialog=null;}
                 app.stopOrderReceiver();
                 repo.logout((ok,error)->showLogin(null));
-            }).show();
+            }),null);
     }
 
     @Override public void onBackPressed(){
@@ -1804,8 +1911,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         dialog.addAction(lang.t("Keep open","إبقاء مفتوحاً"),Ui.DARK,Color.WHITE).setOnClickListener(v->dialog.dismiss());
         dialog.addAction(lang.t("Minimize","تصغير"),Ui.SURFACE_ALT,Ui.TEXT).setOnClickListener(v->{dialog.dismiss();moveTaskToBack(true);});
         terminalExitDialog=dialog;
-        dialog.setOnDismissListener(d->{if(terminalExitDialog==dialog)terminalExitDialog=null;});
-        dialog.show();
+        showOperatorDialog(dialog,()->{if(terminalExitDialog==dialog)terminalExitDialog=null;});
     }
 
     private OrderModel currentOrder(String id){for(OrderModel o:repo.state().ordersForBranch(branch()))if(o.id.equals(id))return o;return null;}
@@ -1831,8 +1937,11 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
             }else if(screen==Screen.AREAS){
                 if(areas)renderAreaItems();
             }else if(screen==Screen.HISTORY){
-                if(orders)main.removeCallbacks(historyRefreshRunnable);
-                if(orders)main.postDelayed(historyRefreshRunnable,180L);
+                if(orders){
+                    historyRefreshAfterAlert=true;
+                    main.removeCallbacks(liveHistoryRefreshRunnable);
+                    main.postDelayed(liveHistoryRefreshRunnable,180L);
+                }
             }
         }catch(Throwable e){Log.e("CityCenterNative","Live render failed on "+screen,e);}
     }
@@ -1844,19 +1953,155 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     };
 
     private final Runnable historyRefreshRunnable=()->{if(screen==Screen.HISTORY)renderHistoryItems();};
+    private final Runnable liveHistoryRefreshRunnable=()->{
+        if(screen==Screen.HISTORY&&historyRefreshAfterAlert&&incomingAlert==null&&!operatorBusy()){
+            historyRefreshAfterAlert=false;
+            renderHistoryItems(true);
+        }
+    };
 
     private void scheduleAlarmAfterVisibleFrame(){if(alarm!=null){alarm.setActive(false);alarm.setAttentionActive(false);}OrderReceiverService.refreshIfRunning();}
 
+    private void showOperatorDialog(Dialog dialog,Runnable dismissed){
+        operatorDialogs.add(dialog);
+        dialog.setOnDismissListener(d->{
+            operatorDialogs.remove(dialog);
+            if(dismissed!=null)dismissed.run();
+            main.post(this::refreshOrderAlerts);
+        });
+        dialog.show();
+        updateIncomingAlerts();
+    }
+
+    private boolean operatorBusy(){
+        if(!operatorDialogs.isEmpty()||orderNoticeDialog!=null||printReviewLoading||
+            drawerLayer!=null&&drawerLayer.getVisibility()==View.VISIBLE)return true;
+        android.view.WindowInsets insets=root==null?null:root.getRootWindowInsets();
+        return getCurrentFocus() instanceof EditText&&insets!=null&&insets.getSystemWindowInsetBottom()>Ui.dp(this,100);
+    }
+
+    private void refreshOrderAlerts(){
+        if(!activityStarted||!repo.hasSession())return;
+        checkActionAlerts();
+        if(incomingAlert==null&&!operatorBusy()&&repo.needsPrintReview()&&!printReviewDeferred)showPrintReview(false);
+        updateIncomingAlerts();
+        if(incomingAlert==null&&!operatorBusy()&&historyRefreshAfterAlert){
+            main.removeCallbacks(liveHistoryRefreshRunnable);
+            main.postDelayed(liveHistoryRefreshRunnable,180L);
+        }
+    }
+
+    private void closeIncomingAlert(){
+        IncomingOrderAlert old=incomingAlert;
+        incomingAlert=null;
+        incomingDisplayedOrder=null;
+        incomingOrderId="";
+        if(old!=null){
+            old.setOnDismissListener(null);
+            old.dismiss();
+        }
+    }
+
+    private void updateIncomingAlerts(){
+        if(!activityStarted||!serverSyncConfirmed||!repo.hasSession()||root==null||incomingBanner==null)return;
+        boolean outsideHome=screen!=Screen.HOME;
+        Map<String,OrderModel> waiting=new java.util.LinkedHashMap<>();
+        long now=System.currentTimeMillis();
+        for(OrderModel order:repo.state().activeOrders(branch(),false,now)){
+            if("waiting".equals(order.status)&&order.dueNow(now)||
+                outsideHome&&order.id.equals(incomingOrderId)&&orderActionsInFlight.contains(order.id))waiting.put(order.id,order);
+        }
+        incomingOrders.update(new ArrayList<>(waiting.keySet()),outsideHome);
+        List<String> pending=incomingOrders.pending();
+        OrderModel displayed=waiting.get(incomingOrderId);
+        boolean actionPending=orderActionsInFlight.contains(incomingOrderId);
+        if(incomingAlert!=null&&(!outsideHome||!actionPending&&(displayed==null||displayed.hasPendingBranchEvent()))){
+            closeIncomingAlert();
+            main.post(this::refreshOrderAlerts);
+            return;
+        }
+        int count=pending.size();
+        boolean busy=operatorBusy();
+        for(Dialog dialog:operatorDialogs)if(dialog instanceof BranchDialog)((BranchDialog)dialog).setIncomingWaiting(count>0);
+        if(orderNoticeDialog!=null)orderNoticeDialog.setIncomingWaiting(count>0);
+        boolean showBanner=outsideHome&&count>0&&(busy||incomingOrders.deferred())&&incomingAlert==null;
+        if(showBanner){
+            String label=lang.t(count==1?"New order waiting":count+" new orders waiting","طلبات جديدة بانتظار القبول: "+count);
+            if(!label.contentEquals(incomingBanner.getText()))incomingBanner.setText(label);
+        }
+        incomingBanner.setVisibility(showBanner?View.VISIBLE:View.GONE);
+        if(incomingAlert!=null){
+            if(displayed!=null&&!actionPending)bindIncomingAlert(displayed,Math.max(0,count-1));
+            else if(actionPending)incomingAlert.setAdditional(Math.max(0,count-1));
+            return;
+        }
+        if(!outsideHome||busy||incomingOrders.deferred()||count==0)return;
+        for(String id:pending){
+            OrderModel order=waiting.get(id);
+            if(order!=null&&!order.hasPendingBranchEvent()){
+                showIncomingOrder(order,count-1);
+                break;
+            }
+        }
+    }
+
+    private void bindIncomingAlert(OrderModel order,int others){
+        incomingDisplayedOrder=order;
+        incomingAlert.bind(order,others,DisplayFormat.baghdadTime(order.expectedDeliveryMs(System.currentTimeMillis())),money(order.finalTotal));
+    }
+
+    private void showIncomingOrder(OrderModel order,int others){
+        if(!Ui.bool("visibility.orderPrimaryAction",true)&&!Ui.bool("visibility.orderRejectAction",true))return;
+        IncomingOrderAlert dialog=new IncomingOrderAlert(this,lang,()->{
+            dialogAcceptIncoming(order.id);
+        },()->{
+            OrderModel reviewed=reviewedIncomingOrder(order.id);
+            if(reviewed!=null)showRejectDialog(reviewed);
+        });
+        incomingAlert=dialog;
+        incomingOrderId=order.id;
+        dialog.configureActions(Ui.bool("visibility.orderPrimaryAction",true),Ui.bool("visibility.orderRejectAction",true));
+        bindIncomingAlert(order,others);
+        dialog.setOnCancelListener(d->incomingOrders.setDeferred(true));
+        dialog.setOnDismissListener(d->{
+            if(incomingAlert==dialog){incomingAlert=null;incomingDisplayedOrder=null;incomingOrderId="";}
+            main.post(this::refreshOrderAlerts);
+        });
+        dialog.show();
+    }
+
+    private void dialogAcceptIncoming(String id){
+        IncomingOrderAlert dialog=incomingAlert;
+        if(dialog==null||!incomingOrderId.equals(id)||orderActionsInFlight.contains(id))return;
+        OrderModel latest=reviewedIncomingOrder(id);
+        if(latest==null)return;
+        dialog.setWorking(true,lang.t("Accepting order…","جارٍ قبول الطلب…"));
+        performTransition(latest,"accepted",true,null,null,null,(ok,error,updated)->{
+            if(incomingAlert!=dialog)return;
+            if(ok)closeIncomingAlert();
+            else dialog.setWorking(false,uiMessage(error));
+        });
+    }
+
+    private OrderModel reviewedIncomingOrder(String id){
+        OrderModel latest=currentOrder(id),reviewed=incomingDisplayedOrder;
+        if(latest!=null&&reviewed!=null&&id.equals(reviewed.id)&&"waiting".equals(latest.status)&&
+            !latest.hasPendingBranchEvent()&&latest.contentVersion==reviewed.contentVersion)return latest;
+        refreshOrderAlerts();
+        if(incomingAlert!=null&&id.equals(incomingOrderId)){
+            incomingAlert.setWorking(false,lang.t("The order changed. Review the updated details.","تغيّر الطلب. راجع التفاصيل المحدّثة."));
+        }
+        return null;
+    }
+
     private void checkActionAlerts(){
-        if(!serverSyncConfirmed||!repo.hasSession()||branch().isEmpty())return;
-        if(orderNoticeDialog!=null&&orderNoticeDialog.isShowing()){OrderReceiverService.refreshIfRunning();return;}
+        if(!activityStarted||!serverSyncConfirmed||!repo.hasSession()||branch().isEmpty()||incomingAlert!=null||operatorBusy())return;
         OrderModel target=null;String type="";
         List<OrderModel> rows=repo.state().ordersForBranch(branch());
         for(OrderModel o:rows)if(o.needsCancellationAck()){target=o;type="cancel";break;}
         if(target==null)for(OrderModel o:rows)if(o.hasPendingRevision()){target=o;type="revision";break;}
         if(target==null)for(OrderModel o:rows)if(o.hasPendingNoteNotice()){target=o;type="note";break;}
         if(target==null){orderNoticeKey="";orderNoticeType="";orderNoticeOrderId="";if(alarm!=null)alarm.setAttentionActive(false);return;}
-        OrderReceiverService.refreshIfRunning();
         showActionAlert(target,type);
     }
 
@@ -1873,18 +2118,20 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         String detailText="cancel".equals(type)?(order.cancelReason+(order.cancelDetails.isEmpty()?"":"\n"+order.cancelDetails)).trim():order.branchNoteText(lang.isArabic());TextView detail=Ui.text(this,detailText.isEmpty()?lang.t("No additional details","لا توجد تفاصيل إضافية"):lang.display(detailText),16,Ui.TEXT,true);detail.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);detail.setPadding(Ui.dp(this,14),Ui.dp(this,14),Ui.dp(this,14),Ui.dp(this,14));detail.setBackground(Ui.stroked("cancel".equals(type)?Ui.RED_SOFT:Ui.ORANGE_SOFT,"cancel".equals(type)?Ui.RED_LIGHT:Ui.ORANGE_LIGHT,Ui.CARD_RADIUS,1,this));LinearLayout.LayoutParams dp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);dp.topMargin=Ui.dp(this,12);d.body().addView(detail,dp);
         d.setCancelable(false);orderNoticeDialog=d;
         bindOrderNoticeDismiss(d);
-        d.addAction(lang.t("Acknowledge","تم الاطلاع"),accent,Color.WHITE).setOnClickListener(v->{
+        TextView button=d.addAction(lang.t("Acknowledge","تم الاطلاع"),accent,Color.WHITE);
+        button.setOnClickListener(v->{
                 OrderModel latest=currentOrder(order.id);
                 if(latest==null||!noticeStillPending(latest,type)||!key.equals(actionNoticeKey(latest,type))){feedbackError(lang.t("This notice changed. Showing the latest version.","تم تحديث هذا الإشعار. سيتم عرض النسخة الأحدث."));d.dismiss();return;}
-                v.setEnabled(false);
+                CharSequence label=button.getText();
+                d.setWorking(button,lang.t("Acknowledging…","جارٍ تأكيد الاطلاع…"));
                 NativeRepository.OrderCallback cb=(ok,error,updated)->{
-                    v.setEnabled(true);
+                    d.finishWorking(button,label);
                     if(!ok){d.showError(uiMessage(error));return;}
                     if(alarm!=null)alarm.setAttentionActive(false);
                     d.dismiss();
-                    renderRelevant(java.util.Collections.singleton("cc6_orders"));
                     if("note".equals(type)&&updated!=null&& !"waiting".equals(updated.status)){OrderReceiverService.refreshIfRunning();feedback(lang.t("Note acknowledged — updated receipt queued","تم تأكيد الملاحظة — أُضيف الإيصال المحدث للطباعة"));}
                     else if("note".equals(type))feedbackSuccess(lang.t("Note acknowledged. It will print when the order is accepted.","تم تأكيد الاطلاع. ستُطبع الملاحظة عند قبول الطلب."));
+                    else feedbackSuccess(lang.t("Cancellation acknowledged","تم تأكيد الاطلاع على الإلغاء"));
                 };
                 if("cancel".equals(type))repo.acknowledgeCancellation(latest,cb);else repo.acknowledgeNote(latest,cb);
         });
@@ -1905,12 +2152,16 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         }
 
         d.setCancelable(false);orderNoticeDialog=d;bindOrderNoticeDismiss(d);
-        d.addAction(lang.t("Approve changes","اعتماد التعديل"),Ui.DARK,Color.WHITE).setOnClickListener(v->{
+        TextView approve=d.addAction(lang.t("Approve changes","اعتماد التعديل"),Ui.DARK,Color.WHITE);
+        approve.setOnClickListener(v->{
                 OrderModel latest=currentOrder(order.id);String latestKey=latest==null?"":actionNoticeKey(latest,"revision");
                 if(latest==null||!latest.hasPendingRevision()||!key.equals(latestKey)){feedbackError(lang.t("This revision changed. Review the latest changes before approving.","تم تحديث التعديل. راجع التغييرات الجديدة قبل الاعتماد."));d.dismiss();return;}
-                v.setEnabled(false);repo.acknowledgeRevision(latest,(ok,error,updated)->{
-                    v.setEnabled(true);if(!ok){d.showError(uiMessage(error));reconcileOpenOrderNotice();return;}
-                    if(alarm!=null)alarm.setAttentionActive(false);d.dismiss();renderRelevant(java.util.Collections.singleton("cc6_orders"));
+                CharSequence label=approve.getText();
+                d.setWorking(approve,lang.t("Approving changes…","جارٍ اعتماد التعديل…"));
+                repo.acknowledgeRevision(latest,(ok,error,updated)->{
+                    d.finishWorking(approve,label);
+                    if(!ok){d.showError(uiMessage(error));reconcileOpenOrderNotice();return;}
+                    if(alarm!=null)alarm.setAttentionActive(false);d.dismiss();
                     if(updated!=null&&!"waiting".equals(updated.status)){OrderReceiverService.refreshIfRunning();feedback(lang.t("Modification approved — updated receipt queued","تم اعتماد التعديل — أُضيف الإيصال المحدث للطباعة"));}
                     else feedbackSuccess(lang.t("Changes approved. The order will print when accepted.","تم اعتماد التعديل. ستتم الطباعة عند قبول الطلب."));
                 });
@@ -1940,14 +2191,14 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
                     revisionDialog.dismiss();
                     return;
                 }
-                button.setEnabled(false);
+                CharSequence label=button.getText();
+                dialog.setWorking(button,lang.t("Rejecting changes…","جارٍ رفض التعديل…"));
                 repo.rejectRevision(latest,reason.id,reason.label,(ok,error,updated)->{
-                    button.setEnabled(true);
+                    dialog.finishWorking(button,label);
                     if(!ok){dialog.showError(uiMessage(error));reconcileOpenOrderNotice();return;}
                     if(alarm!=null)alarm.setAttentionActive(false);
                     dialog.dismiss();
                     revisionDialog.dismiss();
-                    renderRelevant(Collections.singleton("cc6_orders"));
                     feedbackSuccess(lang.t("Modification rejected. The accepted order was not changed.","تم رفض التعديل ولم يتغير الطلب المقبول."));
                 });
             });
@@ -1973,7 +2224,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     private boolean noticeStillPending(OrderModel order,String type){return order!=null&&("revision".equals(type)?order.hasPendingRevision():"note".equals(type)?order.hasPendingNoteNotice():order.needsCancellationAck());}
 
     private void bindOrderNoticeDismiss(BranchDialog dialog){
-        dialog.setOnDismissListener(x->{if(orderNoticeDialog==dialog){orderNoticeDialog=null;orderNoticeKey="";orderNoticeType="";orderNoticeOrderId="";}main.postDelayed(this::checkActionAlerts,120L);});
+        dialog.setOnDismissListener(x->{if(orderNoticeDialog==dialog){orderNoticeDialog=null;orderNoticeKey="";orderNoticeType="";orderNoticeOrderId="";}main.post(this::refreshOrderAlerts);});
     }
 
     private void reconcileOpenOrderNotice(){
@@ -1982,14 +2233,19 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         if(latest==null||!noticeStillPending(latest,orderNoticeType)||!orderNoticeKey.equals(latestKey)){if(alarm!=null)alarm.setAttentionActive(false);dialog.dismiss();}
     }
 
-    @Override public void onStateChanged(Set<String> keys){if(keys!=null&&keys.contains("print_review")&&repo.needsPrintReview())showPrintReview(false);renderRelevant(keys);if(keys==null||keys.contains("cc6_orders")){reconcileOpenOrderNotice();checkActionAlerts();}}
+    @Override public void onStateChanged(Set<String> keys){
+        if(keys!=null&&keys.contains("print_review")&&!repo.needsPrintReview())printReviewDeferred=false;
+        renderRelevant(keys);
+        if(keys==null||keys.contains("cc6_orders"))reconcileOpenOrderNotice();
+        if(keys==null||keys.contains("cc6_orders")||keys.contains("print_review"))refreshOrderAlerts();
+    }
     @Override public void onConnectionChanged(boolean online,String message){
         if(online)serverSyncConfirmed=true;
         boolean changed=!hasConnectionState||lastConnectionOnline!=online;
         hasConnectionState=true;lastConnectionOnline=online;
         if(connectionChip!=null){String label=online?lang.t("STAGING","تجريبي"):lang.t("OFFLINE","غير متصل")+" · "+DisplayFormat.lastSync(repo.lastSuccessfulSyncMs(),lang.isArabic());connectionChip.setText(DisplayFormat.englishDigits(label));connectionChip.setTextColor(online?Ui.GREEN:Ui.RED_DARK);connectionChip.setBackground(Ui.roundRect(online?Ui.GREEN_SOFT:Ui.RED_SOFT,999,this));}
         if(changed){if(screen==Screen.HOME)renderHomeBranchStatus();else homeDirty=true;if(screen==Screen.BRANCH_STATUS)renderBranchStatusPage();}
-        if(online)checkActionAlerts();
+        if(online)refreshOrderAlerts();
     }
     @Override public void onBranchDeviceHealthChanged(boolean online){
         if(screen==Screen.HOME)renderHomeBranchStatus();else homeDirty=true;
@@ -2005,7 +2261,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     }
     @Override public void onSessionExpired(){showLogin(lang.t("Session expired. Sign in again.","انتهت الجلسة. سجل الدخول مرة أخرى."));}
 
-    private final Runnable tickRunnable=new Runnable(){@Override public void run(){try{if(activityStarted&&screen==Screen.HOME)updateHomeTimers();else if(activityStarted&&(screen==Screen.SETTINGS||screen==Screen.PRINTER)&&android.os.SystemClock.elapsedRealtime()-lastPrinterStatusCheckMs>=5_000L)refreshPrinterStatus();}catch(Throwable e){Log.e("CityCenterNative","UI tick failed",e);}main.postDelayed(this,1000L);}};
+    private final Runnable tickRunnable=new Runnable(){@Override public void run(){try{if(activityStarted&&screen==Screen.HOME)updateHomeTimers();else if(activityStarted&&(screen==Screen.SETTINGS||screen==Screen.PRINTER)&&android.os.SystemClock.elapsedRealtime()-lastPrinterStatusCheckMs>=5_000L)refreshPrinterStatus();if(activityStarted&&screen!=Screen.HOME)refreshOrderAlerts();}catch(Throwable e){Log.e("CityCenterNative","UI tick failed",e);}main.postDelayed(this,1000L);}};
 
     private String timelineStatus(String raw){String s=raw==null?"":raw.trim().toLowerCase(Locale.US);if(s.startsWith("waiting"))return lang.t("Waiting","بانتظار القبول");if(s.startsWith("accepted"))return lang.t("Accepted","تم القبول");if(s.startsWith("dispatched"))return lang.t("Dispatched","خرج للتوصيل");if(s.startsWith("delivered"))return lang.t("Delivered","تم التوصيل");if(s.startsWith("cancel"))return lang.t("Cancelled","ملغى");if(s.startsWith("failed"))return lang.t("Failed delivery","تعذر التوصيل");if(s.contains("revision approved")||s.contains("approved revision"))return lang.t("Revision approved","تم اعتماد التعديل");if(s.contains("revision")&&s.contains("pending"))return lang.t("Revision pending","تعديل بانتظار الاعتماد");if(s.contains("note acknowledged"))return lang.t("Note acknowledged","تم تأكيد الملاحظة");if(s.contains("cancellation notification acknowledged"))return lang.t("Cancellation acknowledged","تم تأكيد الإلغاء");return lang.isArabic()?"تحديث الطلب":raw;}
     private int statusColor(String s){if("waiting".equals(s))return Ui.colorPath("components.orderStatus.waitingText",Ui.RED_DARK);if("accepted".equals(s))return Ui.colorPath("components.orderStatus.acceptedText",Ui.BLUE);if("dispatched".equals(s))return Ui.colorPath("components.orderStatus.dispatchedText",Ui.GREEN);if("delivered".equals(s))return Ui.colorPath("components.orderStatus.deliveredText",Ui.GREEN);if("failed".equals(s)||"cancelled".equals(s))return Ui.colorPath("components.orderStatus.cancelledText",Ui.RED_DARK);return Ui.MUTED;}

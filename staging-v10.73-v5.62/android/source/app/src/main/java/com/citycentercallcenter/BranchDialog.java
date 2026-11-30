@@ -9,15 +9,20 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import java.util.ArrayList;
 
 /** A touch-friendly dialog with a scrolling body and actions that stay within reach. */
 final class BranchDialog extends Dialog {
     private final LinearLayout body;
     private final LinearLayout actions;
     private final TextView error;
+    private final TextView incomingHint;
+    private final ArrayList<View> lockedActions = new ArrayList<>();
+    private boolean working;
 
     BranchDialog(Context context, Language language, String title, int accent) {
         super(context);
@@ -67,7 +72,17 @@ final class BranchDialog extends Dialog {
         error.setVisibility(View.GONE);
         actions.addView(error);
 
-        setContentView(panel);
+        FrameLayout frame = new FrameLayout(context);
+        frame.addView(panel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        incomingHint = Ui.text(context, language.t("New order waiting", "طلب جديد بانتظار القبول"), 11, Ui.WARNING_TEXT, true);
+        incomingHint.setBackground(Ui.roundRect(Ui.ORANGE_SOFT, 6, context));
+        incomingHint.setGravity(Gravity.CENTER);
+        incomingHint.setPadding(Ui.dp(context, 8), 0, Ui.dp(context, 8), 0);
+        incomingHint.setVisibility(View.GONE);
+        FrameLayout.LayoutParams hintParams = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(context, 19), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        hintParams.topMargin = Ui.dp(context, 3);
+        frame.addView(incomingHint, hintParams);
+        setContentView(frame);
         setCanceledOnTouchOutside(false);
         Window window = getWindow();
         if (window != null) {
@@ -102,6 +117,46 @@ final class BranchDialog extends Dialog {
     void showError(String message) {
         error.setText(message);
         error.setVisibility(View.VISIBLE);
+    }
+
+    void setIncomingWaiting(boolean waiting) {
+        incomingHint.setVisibility(waiting ? View.VISIBLE : View.GONE);
+    }
+
+    void setWorking(TextView pressed, String label) {
+        working = true;
+        error.setVisibility(View.GONE);
+        pressed.setText(label);
+        pressed.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        for (int i = 0; i < actions.getChildCount(); i++) {
+            View action = actions.getChildAt(i);
+            if (action != error && action.isEnabled()) {
+                lockedActions.add(action);
+                action.setEnabled(false);
+                action.setAlpha(.63f);
+            }
+        }
+        for (int i = 0; i < body.getChildCount(); i++) {
+            View field = body.getChildAt(i);
+            if (field instanceof android.widget.Spinner && field.isEnabled()) {
+                lockedActions.add(field);
+                field.setEnabled(false);
+            }
+        }
+    }
+
+    void finishWorking(TextView pressed, CharSequence label) {
+        working = false;
+        pressed.setText(label);
+        for (View action : lockedActions) {
+            action.setAlpha(1f);
+            action.setEnabled(true);
+        }
+        lockedActions.clear();
+    }
+
+    @Override public void onBackPressed() {
+        if (!working) super.onBackPressed();
     }
 
     @Override public void show() {
