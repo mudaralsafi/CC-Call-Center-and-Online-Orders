@@ -45,6 +45,28 @@ test('an accepted order with newer contents cannot replace an open or recovered 
   assert.deepEqual(h.ctx.state.cart,[{sku:'test',qty:1}]);
  }
 });
+test('item notes preserve historical line identity and prices, including saved drafts with generated IDs',()=>{
+ const original={sku:'CC-test',name:'Synthetic',qty:1,basePrice:4500,unitPrice:4500,channelItemId:'online-item',modifiers:[],note:''};
+ const elements={modalQty:{value:'1'},itemNote:{value:'saved item note'},itemModal:{classList:{add(){}}}};
+ const state={cart:[original,{...original,note:'saved item note'}],editingOrderId:'same-order',modalItem:{sku:original.sku,price:5000},modalMode:'edit',modalEditIndex:0};
+ const ctx=vm.createContext({state,$:id=>elements[id],itemMods:()=>[],chosenMods:()=>[],renderCart(){},
+  upsertCartLine:()=>assert.fail('A note must not merge existing lines'),orderWithApprovedRevisionSnapshot:order=>order});
+ for(const name of ['modifierOptionId','modifierQuantity'])vm.runInContext(app.split(/\r?\n/).find(line=>line.startsWith('function '+name+'(')),ctx);
+ for(const name of ['modifierSelectionSignature','addItem','sameOrderItemsForNote','buildNoteOnlySnapshot'])vm.runInContext(extract(name),ctx);
+ vm.runInContext('addItem()',ctx);
+ assert.deepEqual(JSON.parse(JSON.stringify(state.cart[0])),{...original,note:'saved item note'});
+ assert.equal(state.cart.length,2);
+ ctx.original=original;
+ ctx.saved={...original,id:123,note:'legacy draft note'};
+ delete ctx.saved.channelItemId;
+ assert.equal(vm.runInContext('sameOrderItemsForNote([original],[saved])',ctx),true);
+ const rebuilt=vm.runInContext("buildNoteOnlySnapshot({items:[original]}, {items:[saved],generalNotes:'saved order note'})",ctx);
+ assert.deepEqual(JSON.parse(JSON.stringify(rebuilt.items[0])),{...original,note:'legacy draft note'});
+ for(const changed of [{qty:2},{unitPrice:5000},{modifiers:[{optionId:'extra',quantity:1}]}]){
+  ctx.changed={...ctx.saved,...changed};
+  assert.equal(vm.runInContext('sameOrderItemsForNote([original],[changed])',ctx),false);
+ }
+});
 test('late single-order response cannot regress status/version or advance collection cursor',()=>{
  let cache=[];const ctx=vm.createContext({Date,Number,JSON,String,orders:()=>cache,cacheOrderProjection:v=>cache=v,liveVersions:{cc6_orders:'original'},rerenderForRemote(){}});
  for(const n of ['stableOrderStatus','orderContentVersion'])vm.runInContext(app.split(/\r?\n/).find(l=>l.startsWith('function '+n+'(')),ctx);
