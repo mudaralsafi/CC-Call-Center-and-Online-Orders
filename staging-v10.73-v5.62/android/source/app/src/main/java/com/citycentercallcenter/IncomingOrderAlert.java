@@ -99,11 +99,15 @@ final class IncomingOrderAlert extends Dialog {
         page.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
         LinearLayout contextRow = horizontal(Gravity.TOP);
+        contextRow.setBaselineAligned(false);
         customer = text("", 17, INK, true);
-        contextRow.addView(infoCard(language.t("Customer", "الزبون"), customer), weighted());
+        LinearLayout.LayoutParams customerCard = weighted();
+        customerCard.height = ViewGroup.LayoutParams.MATCH_PARENT;
+        contextRow.addView(infoCard(language.t("Customer", "الزبون"), customer), customerCard);
         delivery = text("", 17, INK, true);
         delivery.setTextDirection(View.TEXT_DIRECTION_LTR);
         LinearLayout.LayoutParams deliveryCard = weighted();
+        deliveryCard.height = ViewGroup.LayoutParams.MATCH_PARENT;
         deliveryCard.setMarginStart(dp(8));
         contextRow.addView(infoCard(language.t("Expected delivery", "وقت التوصيل المتوقع"), delivery), deliveryCard);
         body.addView(contextRow, fill());
@@ -299,7 +303,7 @@ final class IncomingOrderAlert extends Dialog {
     private TextView text(String label, int size, int color, boolean bold) {
         TextView view = Ui.text(getContext(), label, size, color, bold);
         view.setTypeface(bold ? boldFont : regularFont);
-        view.setGravity(Gravity.START);
+        view.setGravity(language.isArabic() ? Gravity.RIGHT : Gravity.LEFT);
         return view;
     }
 
