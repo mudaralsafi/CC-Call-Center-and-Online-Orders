@@ -113,7 +113,7 @@
       .finally(()=>{
         if(pendingLoad!==attempt)return;
         pendingLoad=null;state.loading=false;renderShell();renderHomeStatus();
-        if(state.tab==='menu'&&rootVisible())renderAdminPos();
+        if(state.tab==='menu')renderAdminPos();
       });
     pendingLoad=attempt;
     return attempt;
@@ -124,7 +124,6 @@
   function providerName(id){const provider=state.data?.providers?.find(x=>String(x.id)===String(id));return localizedName(provider,isArabic()?'لا توجد شركة توصيل':'No provider')}
   function branchOptions(value,blank=false){return `${blank?'<option value="">— None —</option>':''}${(state.data?.branches||[]).map(x=>`<option value="${esc(x.branch_id||x.id)}" ${selected(x.branch_id||x.id,value)}>${esc(localizedName(x,x.legacy_name))}</option>`).join('')}`}
   function providerOptions(value,blank=true){return `${blank?'<option value="">— Default / none —</option>':''}${(state.data?.providers||[]).map(x=>`<option value="${esc(x.id)}" ${selected(x.id,value)}>${esc(localizedName(x))}${x.active===false?' (disabled)':''}</option>`).join('')}`}
-  function categoryOptions(value,blank=true){return `${blank?'<option value="">— Uncategorized —</option>':''}${(state.data?.categories||[]).map(x=>`<option value="${esc(x.id)}" ${selected(x.id,value)}>${esc(localizedName(x))}${x.is_active===false?' (hidden)':''}</option>`).join('')}`}
   function summary(){const d=state.data;return `<div class="cc-channel-summary">
     <div><b>${d.items?.filter(x=>x.is_active).length||0}</b><span>Active Products</span></div>
     <div><b>${d.areas?.filter(x=>x.active).length||0}</b><span>Delivery Areas</span></div>
@@ -145,10 +144,17 @@
     <section class="cc-channel-card cc-channel-explainer"><span class="cc-channel-kicker">ISOLATION</span><h2>Call Center remains unchanged</h2><div class="cc-channel-flow"><span>Call Center Configuration</span><i>separate</i><span>Customer Web Configuration</span></div><p>Products, prices, areas, fees, ETA, providers and enabled branches on this page are stored independently. Orders still enter the shared branch order pipeline.</p></section>
   </div>`}
 
-  function categoriesBlock(){return `<section class="cc-channel-card"><div class="cc-channel-card-head"><div><span class="cc-channel-kicker">CUSTOMER CATEGORIES</span><h2>Categories</h2></div></div>
-    <div class="cc-channel-inline-create"><input id="ccNewCategoryEn" placeholder="New category name"><input id="ccNewCategoryAr" placeholder="Arabic name"><button class="cc-btn cc-btn-primary" data-cc-add-category>+ Add</button></div>
-    <div class="cc-channel-compact-list">${(state.data.categories||[]).map(category=>`<div class="cc-channel-compact-row" data-cc-category-row="${esc(category.id)}"><input data-field="nameEn" value="${esc(category.name_en)}"><input data-field="nameAr" value="${esc(category.name_ar||'')}" placeholder="Arabic"><label><input data-field="active" type="checkbox" ${checked(category.is_active)}> Visible</label><button class="cc-btn cc-btn-quiet" data-cc-save-category="${esc(category.id)}">Save</button></div>`).join('')}</div>
-  </section>`}
+  function categoriesBlock(){
+    const categories=state.data.categories||[];
+    const row=category=>`<div class="cc-channel-compact-row" data-cc-category-row="${esc(category.id)}">
+      <input data-field="nameEn" aria-label="Website English name" value="${esc(category.name_en)}">
+      <input data-field="nameAr" aria-label="Website Arabic name" value="${esc(category.name_ar||'')}">
+      <label><input data-field="active" type="checkbox" ${checked(category.is_active)}> Visible</label>
+      <button type="button" class="cc-btn cc-btn-quiet" data-cc-save-category="${esc(category.id)}">Save</button></div>`;
+    const inactive=categories.filter(category=>!category.is_active);
+    return `<div class="cc-channel-compact-list">${categories.filter(category=>category.is_active).map(row).join('')}</div>
+      ${inactive.length?`<details class="cc-category-section"><summary>Inactive categories</summary><div class="cc-channel-compact-list">${inactive.map(row).join('')}</div></details>`:''}`;
+  }
 
   function inheritedModifierSummary(group,options){
     const summary=group.min_select===group.max_select
@@ -299,7 +305,6 @@
       root().querySelector('#ccModifierGroupSelect')?.focus();
     };
     el.querySelector('[data-cc-save-settings]')?.addEventListener('click',event=>save('settings',{nameEn:document.getElementById('ccChannelNameEn').value,nameAr:document.getElementById('ccChannelNameAr').value,active:document.getElementById('ccChannelActive').checked,allowScheduledOrders:document.getElementById('ccChannelSchedule').checked,inheritPhysicalAvailability:document.getElementById('ccChannelPhysicalAvail').checked},event.currentTarget));
-    el.querySelector('[data-cc-add-category]')?.addEventListener('click',event=>save('category',{nameEn:document.getElementById('ccNewCategoryEn').value,nameAr:document.getElementById('ccNewCategoryAr').value,active:true},event.currentTarget));
     el.querySelectorAll('[data-cc-save-category]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-category-row]'),category=state.data.categories.find(x=>String(x.id)===button.dataset.ccSaveCategory);save('category',{id:category.id,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),code:category.code,legacyName:category.legacy_name,descriptionEn:category.description_en,descriptionAr:category.description_ar,imageUrl:category.image_url,sortOrder:category.sort_order,active:value(row,'active')},button)});
     el.querySelectorAll('[data-cc-save-group]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-group-row]'),group=state.data.modifierGroups.find(x=>String(x.id)===button.dataset.ccSaveGroup);save('modifier-group',{id:group.id,itemId:group.item_id,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),selectionType:value(row,'selectionType'),required:group.required,minSelect:value(row,'minSelect'),maxSelect:value(row,'maxSelect'),sortOrder:group.sort_order,active:value(row,'active')},button)});
     el.querySelectorAll('[data-cc-save-option]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-option-row]'),option=state.data.modifierOptions.find(x=>String(x.id)===button.dataset.ccSaveOption);save('modifier-option',{id:option.id,groupId:option.group_id,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),priceDelta:value(row,'priceDelta'),sortOrder:option.sort_order,active:value(row,'active')},button)});
@@ -318,7 +323,16 @@
     render(){if(typeof currentRole==='function'&&currentRole()!=='Admin')return;load(!lastLoadedAt).then(()=>renderShell())},
     catalog(){
       return {items:state.data?.items||[],categories:state.data?.categories||[],modifierGroups:state.data?.modifierGroups||[],
+        coreCategories:state.data?.coreCategories||[],categoryManagement:state.data?.categoryManagement===true,
         ready:Boolean(state.data)&&!state.error,canWriteWebsite:state.data?.unifiedMenuWrites===true,error:state.error};
+    },
+    async saveCatalogCategory(action,body){
+      const token=liveToken;
+      const result=await request(action,'POST',body);
+      await pendingLoad;
+      if(token!==liveToken)return null;
+      await load(true);
+      return token===liveToken?result:null;
     },
     async saveCatalogItem(body){
       const token=liveToken;

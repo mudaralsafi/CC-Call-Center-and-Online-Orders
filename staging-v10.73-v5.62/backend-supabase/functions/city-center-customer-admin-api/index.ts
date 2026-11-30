@@ -275,7 +275,7 @@ async function audit(session: any, action: string, type: string, id: unknown, be
 
 async function adminBootstrap() {
   const [settings, providers, categories, items, groups, options, channelBranches,
-    coreBranches, hours, areas, backups, sharedDeliveryRoutes, availability, homeCards, theme, promotions, auditRows] = await Promise.all([
+    coreBranches, hours, areas, backups, sharedDeliveryRoutes, availability, homeCards, theme, promotions, auditRows, coreCategories] = await Promise.all([
     readRows(`cc_sales_channels?select=*&code=eq.${CHANNEL}&limit=1`),
     readRows(`cc_channel_delivery_providers?select=*&channel_code=eq.${CHANNEL}&order=name_en.asc`),
     readRows(`cc_channel_menu_categories?select=*&channel_code=eq.${CHANNEL}&order=sort_order.asc,name_en.asc`),
@@ -293,6 +293,7 @@ async function adminBootstrap() {
     readRows(`cc_customer_web_theme?select=*&channel_code=eq.${CHANNEL}&limit=1`),
     readRows("cc_customer_promotions?select=id,code,title_en,title_ar,active&order=sort_order.asc,title_en.asc"),
     readRows(`cc_channel_admin_audit?select=id,actor_label,action,resource_type,resource_id,created_at&channel_code=eq.${CHANNEL}&order=created_at.desc&limit=100`),
+    readRows("cc_menu_categories_core?select=id,legacy_name&legacy_present=is.true"),
   ]);
   const branchById = new Map(coreBranches.map((branch: any) => [String(branch.id), branch]));
   const branches = channelBranches.map((row: any) => {
@@ -308,9 +309,11 @@ async function adminBootstrap() {
   return {
     channel: CHANNEL,
     unifiedMenuWrites: true,
+    categoryManagement: true,
     settings: settings[0] || null,
     providers,
     categories,
+    coreCategories,
     items,
     modifierGroups: groups,
     modifierOptions: options,
@@ -671,6 +674,50 @@ Deno.serve(async (req) => {
       return json(req, { provider: saved });
     }
 
+    if (action === "category-create" && req.method === "POST") {
+      const id = text(body.id, 80);
+      const name = text(body.name, 160);
+      const channels = body.channels;
+      const nameAr = text(body.nameAr, 160) || name;
+      const nameEn = text(body.nameEn, 160) || name;
+      if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) || !name ||
+          !["call", "website", "both"].includes(channels)) {
+        return json(req, { error: "Enter a valid category name." }, 400);
+      }
+      if (channels !== "call" && !hasArabicText(nameAr)) {
+        return json(req, { error: "Enter an Arabic category name for the website." }, 400);
+      }
+      const response = await rest("rpc/cc_admin_create_menu_category_v1", {
+        method: "POST",
+        body: JSON.stringify({ p_id: id, p_name: name, p_channels: channels, p_name_ar: nameAr, p_name_en: nameEn, p_actor: session.user.id }),
+      });
+      const saved = await response.json();
+      if (!response.ok) {
+        if (saved.code === "23505") return json(req, { error: saved.message }, 409);
+        if (saved.code === "22023") return json(req, { error: saved.message }, 400);
+        if (saved.code === "42501") return json(req, { error: "Admin permission required" }, 403);
+        return json(req, { error: "Could not save the category. Please try again." }, 503);
+      }
+      if (saved.category && !saved.replayed) await audit(session, "create", "category", saved.category.id, null, saved.category);
+      return json(req, saved);
+    }
+
+    if (action === "category-rename-call-center" && req.method === "POST") {
+      const previous = text(body.previous, 160);
+      const name = text(body.name, 160);
+      if (!previous || !name) return json(req, { error: "Enter a valid category name." }, 400);
+      const response = await rest("rpc/cc_admin_rename_call_category_v1", {
+        method: "POST",
+        body: JSON.stringify({ p_previous: previous, p_name: name, p_actor: session.user.id }),
+      });
+      const saved = await response.json();
+      if (response.ok) return json(req, saved);
+      if (saved.code === "23505" || saved.code === "40001") return json(req, { error: saved.message }, 409);
+      if (saved.code === "22023") return json(req, { error: saved.message }, 400);
+      if (saved.code === "42501") return json(req, { error: "Admin permission required" }, 403);
+      return json(req, { error: "Could not save the category. Please try again." }, 503);
+    }
+
     if (action === "category") {
       const id = optionalUuid(body.id) || crypto.randomUUID();
       const before = (await readRows(`cc_channel_menu_categories?select=*&channel_code=eq.${CHANNEL}&id=eq.${id}&limit=1`))[0] || null;
@@ -701,7 +748,7 @@ Deno.serve(async (req) => {
       if (!id || !updatedAt) return json(req, { error: "Open the item again before changing online pricing." }, 400);
       const nameAr = text(body.nameAr, 200);
       const nameEn = text(body.nameEn, 200);
-      if (!nameEn || !hasArabicText(nameAr) || typeof body.active !== "boolean") {
+      if (!nameEn || typeof body.active !== "boolean") {
         return json(req, { error: "Enter valid English and Arabic product names and online visibility." }, 400);
       }
       const override = body.priceOverride;
@@ -711,9 +758,15 @@ Deno.serve(async (req) => {
       const filter = `channel_code=eq.${CHANNEL}&id=eq.${encodeURIComponent(id)}`;
       const before = (await readRows(`cc_effective_channel_menu_items?select=*&${filter}&limit=1`))[0];
       if (!before?.base_sku || !before.source_item_id) return json(req, { error: "Linked online item not found." }, 404);
+      const inheritsArabic = before.use_main_name_ar === true && nameAr === before.name_ar;
+      if (!inheritsArabic && !hasArabicText(nameAr)) {
+        return json(req, { error: "Enter valid English and Arabic product names and online visibility." }, 400);
+      }
       const rows = await patchRows("cc_channel_menu_items", `${filter}&updated_at=eq.${encodeURIComponent(updatedAt)}&source_item_id=eq.${encodeURIComponent(before.source_item_id)}`, {
         name_en: nameEn,
         name_ar: nameAr,
+        use_main_name_en: before.use_main_name_en === true && nameEn === before.name_en,
+        use_main_name_ar: inheritsArabic,
         is_active: body.active,
         price_override: override,
       });
@@ -737,7 +790,6 @@ Deno.serve(async (req) => {
       const sku = unified && before ? before.sku : text(body.sku || before?.sku, 80).toUpperCase();
       const nameEn = text(body.nameEn ?? before?.name_en, 200);
       const nameAr = text(body.nameAr ?? before?.name_ar, 200);
-      if (!sku || !nameEn || !hasArabicText(nameAr)) return json(req, { error: "SKU plus English and a valid Arabic product name are required" }, 400);
       // A new online listing for an existing SKU adopts the shared price by default.
       const sharedSku = unified ? text(body.sharedSku, 80) : before ? "" : sku;
       const shared = !sharedSku ? null : (await readRows(
@@ -745,6 +797,12 @@ Deno.serve(async (req) => {
       ))[0];
       if (unified && ((priceMode !== "standalone" && !shared) || (priceMode === "standalone" && (sharedSku || before?.base_sku)))) {
         return json(req, { error: "Call Center listing changed. Reload the catalog before saving." }, 409);
+      }
+      const activeLink = Boolean(shared || before?.base_sku);
+      const useMainNameEn = activeLink && (body.useMainNameEn ?? (before?.use_main_name_en === true && nameEn === before.name_en)) === true;
+      const useMainNameAr = activeLink && (body.useMainNameAr ?? (before?.use_main_name_ar === true && nameAr === before.name_ar)) === true;
+      if (!sku || !nameEn || (!useMainNameAr && !hasArabicText(nameAr))) {
+        return json(req, { error: "SKU plus English and a valid Arabic product name are required" }, 400);
       }
       if (!unified && !before && !shared && (body.price === "" || body.price == null ||
         !Number.isFinite(Number(body.price)) || Number(body.price) < 0)) {
@@ -758,6 +816,8 @@ Deno.serve(async (req) => {
         category_id: body.categoryId === undefined ? before?.category_id || null : optionalUuid(body.categoryId),
         name_en: nameEn,
         name_ar: nameAr,
+        use_main_name_en: useMainNameEn,
+        use_main_name_ar: useMainNameAr,
         description_en: text(body.descriptionEn ?? before?.description_en, 1000) || null,
         description_ar: text(body.descriptionAr ?? before?.description_ar, 1000) || null,
         image_url: text(body.imageUrl ?? before?.image_url, 1000) || null,
@@ -770,7 +830,9 @@ Deno.serve(async (req) => {
         record.price_override = priceMode === "fixed" || (priceMode === "standalone" && record.source_item_id) ? body.price : null;
         if (before && before.updated_at !== expected) {
           const sameListing = before.sku === sku && before.source_item_id === record.source_item_id &&
-            before.name_en === nameEn && before.name_ar === nameAr && before.category_id === record.category_id &&
+            before.use_main_name_en === useMainNameEn && (useMainNameEn || before.name_en === nameEn) &&
+            before.use_main_name_ar === useMainNameAr && (useMainNameAr || before.name_ar === nameAr) &&
+            before.category_id === record.category_id &&
             before.is_active === record.is_active && before.price_override === record.price_override &&
             (priceMode === "inherit" || Number(before.price) === body.price);
           if (sameListing) return json(req, { item: before });
