@@ -11,9 +11,6 @@ const SECRET_KEYS = (() => {
 })();
 const SERVICE_KEY =
   SECRET_KEYS.default || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const OFFLINE_AFTER_SECONDS = 20;
-const HEALTH_REQUEST_TIMEOUT_MS = 4_000;
-const HEALTH_RETRY_DELAY_MS = 200;
 const RETRYABLE_STATUSES = new Set([408, 425, 429, 502, 503, 504]);
 
 const cors = {
@@ -91,53 +88,6 @@ async function rpc(name: string, args: Record<string, unknown>) {
   }
   return { response, body };
 }
-async function reliableHealthRead(path: string) {
-  let lastResponse: Response | null = null;
-  let lastError: unknown = new Error("Device health request did not run");
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const controller = new AbortController();
-    const timeout = setTimeout(
-      () => controller.abort(),
-      HEALTH_REQUEST_TIMEOUT_MS,
-    );
-    try {
-      const response = await rest(path, { signal: controller.signal });
-      lastResponse = response;
-      if (!RETRYABLE_STATUSES.has(response.status) || attempt === 1)
-        return response;
-      lastError = new Error(
-        `Transient device health response (${response.status})`,
-      );
-    } catch (error) {
-      lastError = error;
-      if (attempt === 1) throw error;
-    } finally {
-      clearTimeout(timeout);
-    }
-    await new Promise((resolve) => setTimeout(resolve, HEALTH_RETRY_DELAY_MS));
-  }
-  if (lastResponse) return lastResponse;
-  throw lastError;
-}
-async function branchDeviceOnline(branch: string) {
-  try {
-    const heartbeat = await reliableHealthRead(
-      `cc_branch_device_heartbeats?select=last_seen_at&branch=eq.${encodeURIComponent(branch)}&limit=1`,
-    );
-    if (!heartbeat.ok) return null;
-    const rows = await heartbeat.json();
-    if (!Array.isArray(rows) || !rows.length) return false;
-    const seenAt = Date.parse(rows[0]?.last_seen_at || "");
-    return (
-      Number.isFinite(seenAt) &&
-      seenAt >= Date.now() - OFFLINE_AFTER_SECONDS * 1000
-    );
-  } catch (error) {
-    console.error("Could not verify branch device health", error);
-    return null;
-  }
-}
-
 async function currentOrderState(orderId: string) {
   const projection = await rpc("cc_order_projection_one_v1", {
     p_order_id: orderId,
@@ -369,22 +319,6 @@ Deno.serve(async (req) => {
       if (!Array.isArray(existingRows)) throw new TemporarilyUnavailable("Could not verify the submission.");
       if (existingRows.length && !await submissionRecord("create", requestId, user.id))
         return json({ error: "Submission identity is not available for this account" }, 409);
-      const branch = String(incoming.branch || "").trim();
-      if (!existingRows.length && incoming.deviceHealthAware === true && branch) {
-        const deviceOnline = await branchDeviceOnline(branch);
-        if (deviceOnline === null)
-          return json(
-            { error: "Unable to verify branch device health. Please retry." },
-            503,
-          );
-        if (!deviceOnline)
-          return json(
-            {
-              error: `${branch} Branch Device is OFFLINE. Choose another available branch.`,
-            },
-            409,
-          );
-      }
       const source = user.role === "Admin" ? "admin" : "call_center";
       const order = { ...incoming, source };
       const operation = await rpc("cc_create_order_v1", {
@@ -395,6 +329,8 @@ Deno.serve(async (req) => {
         p_actor_role: user.role,
       });
       if (isTransientOperation(operation)) throw new TemporarilyUnavailable("Order confirmation is temporarily unavailable. Retry the same submission.");
+      if (operation.body?.code === "CCB01")
+        return json({ code: "BRANCH_UNAVAILABLE", error: "The selected branch is temporarily unavailable." }, 409);
       if (!operation.response.ok)
         return json(
           {

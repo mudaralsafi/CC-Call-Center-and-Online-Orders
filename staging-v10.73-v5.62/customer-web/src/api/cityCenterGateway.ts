@@ -77,13 +77,20 @@ export interface TrustedQuote {
   provider: string;
 }
 
+export type OrderDeliveryAddress = { street: string; area: string; phone: string };
+export type CustomerHistoryCursor = { at: string; source: number; id: string };
+
 export interface CustomerOrder {
   orderNo: string | number;
   status: string;
   serviceType?: string;
   branch?: string;
   branchId?: string;
-  eta?: number;
+  eta?: number | null;
+  expectedAt?: string | null;
+  deliveryDelayed?: boolean;
+  stateUpdatedAt?: string | null;
+  address?: OrderDeliveryAddress;
   finalTotal?: number;
   total?: number;
   createdAt?: string;
@@ -91,7 +98,9 @@ export interface CustomerOrder {
   dispatchedAt?: string | null;
   deliveredAt?: string | null;
   cancelledAt?: string | null;
+  historyPosition?: CustomerHistoryCursor;
   items?: JsonObject[];
+  confirmedItems?: JsonObject[];
 }
 
 const SESSION_KEY = 'cc.customer.session.v1';

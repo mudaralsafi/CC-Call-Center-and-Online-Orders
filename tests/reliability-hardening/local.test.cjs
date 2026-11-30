@@ -21,6 +21,30 @@ test('core genuine missing session still rejects access',async()=>{
  const h=edge('city-center-live-api',async()=>Response.json([]));
  const r=await h.handler(new Request('https://synthetic.invalid/bootstrap',{headers:{Authorization:'Bearer synthetic'}}));assert.equal(r.status,401);
 });
+test('device health uses the database policy and only accepts a heartbeat for the signed-in branch',async()=>{
+ const snapshot={branches:{Naseem:{online:true}},offlineAfterSeconds:30,serverTime:'2026-11-27T12:00:00Z'};
+ let role='Call Center Agent',seen=[];
+ const h=edge('city-center-device-health-api',async(raw,options={})=>{
+  const table=new URL(raw).pathname.split('/').at(-1);
+  if(table==='cc_sessions')return Response.json([{user_id:'synthetic-user'}]);
+  if(table==='cc_users')return Response.json([{id:'synthetic-user',role,branch:'Naseem',active:true,username:'qa',full_name:'Synthetic'}]);
+  if(table==='cc_branch_device_health_snapshot_v1')return Response.json(snapshot);
+  assert.equal(table,'cc_record_branch_device_heartbeat_v1');
+  const body=JSON.parse(options.body);seen.push(body);
+  if(body.p_device_id==='offline-api')return Response.json({message:'Unavailable'},{status:503});
+  return Response.json({ok:true,online:true,offlineAfterSeconds:30});
+ });
+ const headers={Authorization:'Bearer synthetic'};
+ const send=(branch,deviceId)=>h.handler(new Request('https://synthetic.invalid/',{method:'POST',headers,body:JSON.stringify({branch,deviceId})}));
+ const response=await h.handler(new Request('https://synthetic.invalid/',{headers}));
+ assert.deepEqual(await response.json(),snapshot);
+ assert.equal((await send('Naseem','device-1')).status,403);
+ role='Branch Manager';
+ assert.equal((await send('Harithiya','device-1')).status,403);
+ assert.equal((await send('Naseem','device-1')).status,200);
+ assert.deepEqual(seen,[{p_branch:'Naseem',p_device_id:'device-1',p_app_version:null,p_user_id:'synthetic-user',p_offline:false}]);
+ assert.equal((await send('Naseem','offline-api')).status,503);
+});
 test('the shared item editor accepts inherited and zero online prices only for admins and rejects stale changes',async()=>{
  const id='7d68e5fb-e157-49db-84fa-6a59d732ca5a',sourceId='61df1d20-67c7-4302-b663-9f4fd2da93f6';
  let role='Call Center Agent',priceOverride=null,version='2026-11-27T14:00:00Z',patches=0;
@@ -178,6 +202,237 @@ test('the customer address API checks coordinates and saves only the server-reso
   assert.equal(stored.area, 'Covered area');
   assert.equal((await response.json()).address.hasMapPin, true);
 });
+test('the timeout API requires an Admin, validates settings, and detects stale saves', async () => {
+  let role = 'Call Center Agent';
+  let settings = { enabled: true, waitMinutes: 2, revision: 1 };
+  const calls = [];
+  const h = edge('city-center-customer-admin-api', async (url, options = {}) => {
+    const endpoint = new URL(url).pathname.split('/').at(-1);
+    if (endpoint === 'cc_sessions') return Response.json([{ user_id: 'qa-admin', token_hash: 'synthetic', expires_at: '2099-01-01' }]);
+    if (endpoint === 'cc_users') return Response.json([{ id: 'qa-admin', role, active: true, full_name: 'QA', username: 'qa' }]);
+    assert.equal(endpoint, 'cc_branch_response_timeout_settings_v1');
+    const args = JSON.parse(options.body);
+    calls.push(args);
+    if (options.method === 'POST' && args.p_enabled !== undefined) {
+      if (args.p_expected_revision !== settings.revision) return Response.json({ code: '40001' }, { status: 400 });
+      settings = { enabled: args.p_enabled, waitMinutes: args.p_wait_minutes, revision: settings.revision + 1 };
+    }
+    return Response.json(settings);
+  });
+  const send = body => h.handler(new Request('https://synthetic.invalid/branch-response-timeout', {
+    method: body === undefined ? 'GET' : 'POST', headers: { Authorization: 'Bearer synthetic' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }));
+  const change = { enabled: false, waitMinutes: 4, revision: 1, actor: 'untrusted' };
+  assert.equal((await send()).status, 403);
+  assert.equal((await send(change)).status, 403);
+  assert.equal(calls.length, 0);
+  role = 'Admin';
+  assert.deepEqual(await (await send()).json(), { enabled: true, waitMinutes: 2, revision: 1 });
+  assert.equal((await send({ ...change, waitMinutes: 61 })).status, 400);
+  assert.deepEqual(await (await send(change)).json(), { enabled: false, waitMinutes: 4, revision: 2 });
+  assert.equal((await send({ ...change, waitMinutes: 5 })).status, 409);
+  assert.deepEqual(calls, [
+    {},
+    { p_enabled: false, p_wait_minutes: 4, p_expected_revision: 1, p_actor: 'qa-admin' },
+    { p_enabled: false, p_wait_minutes: 5, p_expected_revision: 1, p_actor: 'qa-admin' },
+  ]);
+});
+
+test('customer tracking and history hide delayed estimates and share the revised estimate after recovery', async () => {
+  const customerId = 'synthetic-customer';
+  const order = { order_no: '90001', order_id: 'synthetic-order', status: 'waiting',
+    created_at: '2026-11-27T12:00:00Z', updated_at: '2026-11-27T12:03:00Z',
+    snapshot: { eta: 55, branchUnavailabilityReason: 'offline' } };
+  const h = edge('city-center-customer-api', async (raw, init) => {
+    const url = new URL(raw), table = url.pathname.split('/').at(-1);
+    if (table === 'cc_customer_order_history_page_v1') {
+      assert.equal(JSON.parse(init.body).p_customer_id, customerId);
+      return Response.json([{ page_at: order.created_at, page_source: 1, page_id: order.order_id, data: order }]);
+    }
+    if (table === 'cc_orders') {
+      assert.equal(url.searchParams.get('customer_id'), 'eq.' + customerId);
+      assert.equal(url.searchParams.get('source_code'), 'eq.customer_web');
+      return Response.json([order]);
+    }
+    assert.equal(table, 'cc_order_events');
+    assert.equal(url.searchParams.get('order_id'), 'eq.' + order.order_id);
+    return Response.json([]);
+  });
+  const checkReports = async (isDelayed, eta, expectedAt) => {
+    const reports = await vm.runInContext(`Promise.all([trackedOrder('${customerId}','90001'), orderHistory('${customerId}')])`, h);
+    assert.equal(reports[1].orders.length, 1);
+    assert.equal(reports[1].nextCursor, null);
+    for (const reply of [reports[0], reports[1].orders[0]]) {
+      assert.equal(reply.deliveryDelayed, isDelayed);
+      assert.equal(reply.eta, eta);
+      assert.equal(reply.expectedAt, expectedAt);
+      assert.equal(reply.stateUpdatedAt, order.updated_at);
+      assert.equal(Object.hasOwn(reply,'branchUnavailabilityReason'), false);
+      assert.equal(Object.hasOwn(reply,'branchResponseTimedOutAt'), false);
+    }
+  };
+  await checkReports(true, null, null);
+  order.snapshot = { eta: 55, branchResponseTimedOutAt: order.updated_at };
+  await checkReports(true, null, null);
+  order.updated_at = '2026-11-27T12:15:00Z';
+  order.snapshot = { eta: 40, branchReceivedAt: order.updated_at };
+  await checkReports(false, 40, '2026-11-27T12:55:00.000Z');
+  order.updated_at = '2026-11-27T12:25:00Z';
+  order.snapshot.deliveryEstimateStartedAt = order.updated_at;
+  await checkReports(false, 40, '2026-11-27T13:05:00.000Z');
+  order.status = 'accepted';
+  order.snapshot.branchUnavailabilityReason = 'offline';
+  await checkReports(false, 40, '2026-11-27T13:05:00.000Z');
+  order.snapshot.deliveryWhen = 'later';
+  order.snapshot.scheduledAt = '2026-11-27T17:00:00+03:00';
+  await checkReports(false, 40, '2026-11-27T14:00:00.000Z');
+  order.snapshot.scheduledAt = '2026-11-27T17:00';
+  await checkReports(false, 40, '2026-11-27T14:00:00.000Z');
+});
+
+test('customer history validates cursors and binds page and status refresh reads to the owner', async () => {
+  const calls = [];
+  const h = edge('city-center-customer-api', async (raw, init) => {
+    const url = new URL(raw);
+    if (url.pathname.endsWith('/cc_customers_core')) {
+      assert.equal(url.searchParams.get('auth_user_id'), 'eq.signed-in');
+      return Response.json([{ id: 'the-owner' }]);
+    }
+    assert.equal(url.pathname, '/rest/v1/rpc/cc_customer_order_history_page_v1');
+    const args = JSON.parse(init.body);
+    calls.push(args);
+    assert.equal(args.p_customer_id, 'the-owner');
+    const count = args.p_order_nos ? 1 : args.p_before_id ? 2 : 51;
+    return Response.json(Array.from({ length: count }, (_, i) => ({
+      page_at: '2026-11-28T12:00:00.123456+00:00', page_source: 1, page_id: 'row-' + i,
+      data: { order_no: String(10000 + i), status: 'accepted', snapshot: {} },
+    })));
+  });
+  h.claims = () => ({ uid: 'signed-in' });
+  const list = body => h.handler(new Request('https://synthetic.invalid/orders', {
+    method: 'POST', body: JSON.stringify(body),
+  }));
+  for (const cursor of [{ at: 'bad', source: 1, id: 'x' }, { at: '2026-11-28', source: 3, id: 'x' }, ['unexpected']]) {
+    assert.equal((await list({ cursor })).status, 400);
+  }
+  assert.equal(calls.length, 0);
+  const first = await (await list({ customerId: 'other-account', refreshOrderNos: ['10099', '10099', ['bad']] })).json();
+  assert.equal(first.orders.length, 50);
+  assert.equal(first.updates.length, 1);
+  assert.deepEqual(calls[1].p_order_nos, ['10099']);
+  assert.deepEqual(first.nextCursor, { at: '2026-11-28T12:00:00.123456+00:00', source: 1, id: 'row-49' });
+  const finish = await (await list({ cursor: first.nextCursor, refreshOrderNos: ['10099'] })).json();
+  assert.equal(finish.orders.length, 2);
+  assert.equal(finish.nextCursor, null);
+  assert.deepEqual(finish.updates, []);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].p_before_at, first.nextCursor.at);
+  assert.equal(calls[2].p_before_id, 'row-49');
+});
+
+test('customer confirmation returns the saved address and item details on creation and replay', async () => {
+  const calls = [];
+  const h = edge('city-center-customer-api', async (raw, init) => {
+    assert.equal(new URL(raw).pathname, '/rest/v1/rpc/cc_create_customer_channel_order_with_quote_v1');
+    calls.push(JSON.parse(init.body));
+    return Response.json({
+      changed: calls.length === 1,
+      order: {
+        orderNo: 90001, status: 'waiting', phone: '07701234567',
+        address: { street: 'Original street', area: 'Original area', latitude: 33.3, internalNote: 'Staff only' },
+        items: [{ sku: 'CC-2030', name: 'مقبلات وسط', qty: 1, note: 'بدون ملح', internalNote: 'Staff only',
+          modifiers: [{ optionId: 'salad', name: 'سلطة لهانة', quantity: 3, price: 250 },
+            { optionId: 'hummus', name: 'حمص', quantity: 1 }] }],
+      },
+    });
+  });
+  h.body = { addressId: 'saved-address', clientRequestId: 'same-request', expectedSubtotal: 5000, expectedTotal: 6000 };
+  const submit = async () => JSON.parse(JSON.stringify(await vm.runInContext("createOrder({}, body, 'customer-auth-id')", h)));
+  const original = await submit();
+  h.body = { ...h.body, addressId: 'different-saved-address' };
+  const replay = await submit();
+  assert.equal(original.created, true);
+  assert.equal(replay.created, false);
+  assert.deepEqual(original.order.address, { street: 'Original street', area: 'Original area', phone: '07701234567' });
+  assert.deepEqual(replay.order.address, original.order.address);
+  assert.deepEqual(original.order.items, [{ sku: 'CC-2030', name: 'مقبلات وسط', qty: 1, note: 'بدون ملح',
+    modifiers: [{ optionId: 'salad', name: 'سلطة لهانة', quantity: 3 },
+      { optionId: 'hummus', name: 'حمص', quantity: 1 }] }]);
+  assert.deepEqual(replay.order.items, original.order.items);
+  assert.ok(calls.every(call => call.p_auth_user_id === 'customer-auth-id' && call.p_client_request_id === 'same-request'));
+});
+
+test('historical confirmation prefers the latest committed item details when a current snapshot exists', async () => {
+  let snapshot = { items: [{ name: 'Updated platter', qty: 2, note: 'Fresh note',
+    modifiers: [{ name: 'سلطة لهانة', quantity: 3 }] }] };
+  const historicalItems = [{ name_snapshot: 'Imported platter', quantity: 1,
+    item_note: 'Original note', modifiers_snapshot: [{ optionId: 'legacy', name: 'حمص', quantity: 1 }] }];
+  const h = edge('city-center-customer-api', async raw => {
+    const url = new URL(raw), table = url.pathname.split('/').at(-1);
+    if (table === 'cc_orders' && url.searchParams.has('customer_id')) return Response.json([]);
+    if (table === 'cc_orders_core') {
+      assert.equal(url.searchParams.get('customer_id'), 'eq.owner');
+      return Response.json([{ id: 51, order_no: 90001, status: 'accepted' }]);
+    }
+    assert.equal(url.searchParams.get('order_id'), 'eq.51');
+    if (table === 'cc_orders') return Response.json([{ snapshot }]);
+    return Response.json(table === 'cc_order_items_core' ? historicalItems : []);
+  });
+  const readOrder = async () => JSON.parse(JSON.stringify(await vm.runInContext("trackedOrder('owner', '90001')", h)));
+  const current = await readOrder();
+  assert.deepEqual(current.confirmedItems, snapshot.items);
+  assert.deepEqual(current.items, historicalItems);
+  snapshot = {};
+  const imported = await readOrder();
+  assert.equal(imported.confirmedItems, undefined);
+  assert.deepEqual(imported.items, historicalItems);
+});
+
+test('customer tracking returns details only for the owning account and uses the same 404 for missing orders', async () => {
+  assert.match(read('backend-supabase/config.toml'), /\[functions\.city-center-customer-api\]\s+verify_jwt = true/);
+  const order = { order_id: 'synthetic-order', order_no: '90001', status: 'accepted',
+    snapshot: { address: { street: 'Saved street', area: 'Saved area' }, items: [{ name: 'Meal', qty: 2 }] } };
+  const reads = [];
+  const h = edge('city-center-customer-api', async raw => {
+    const url = new URL(raw), table = url.pathname.split('/').at(-1);
+    reads.push([table, url.searchParams.get('customer_id'), url.searchParams.get('order_no')]);
+    if (table === 'cc_customers_core') {
+      const account = url.searchParams.get('auth_user_id');
+      return Response.json([{ id: account === 'eq.owner-auth' ? 'owner-customer' : 'other-customer' }]);
+    }
+    if (table === 'cc_order_events') {
+      assert.equal(url.searchParams.get('order_id'), 'eq.synthetic-order');
+      return Response.json([]);
+    }
+    assert.ok(table === 'cc_orders' || table === 'cc_orders_core');
+    return Response.json(table === 'cc_orders' && url.searchParams.get('customer_id') === 'eq.owner-customer' &&
+      url.searchParams.get('order_no') === 'eq.90001' ? [order] : []);
+  });
+  // Identities represent tokens already verified by the Supabase gateway.
+  h.claims = request => {
+    const identity = request.headers.get('Authorization');
+    return identity ? { uid: identity } : null;
+  };
+  h.ComplaintError = class extends Error {};
+  const track = (identity, orderNo = '90001') => h.handler(new Request('https://synthetic.invalid/track', {
+    method: 'POST', headers: identity ? { Authorization: identity } : {}, body: JSON.stringify({ orderNo }),
+  }));
+  assert.equal((await track(null)).status, 401);
+  assert.equal(reads.length, 0);
+  const owner = await track('owner-auth');
+  assert.equal(owner.status, 200);
+  const details = (await owner.json()).order;
+  assert.equal(details.address.street, 'Saved street');
+  assert.deepEqual(details.items, [{ name: 'Meal', qty: 2 }]);
+  const denied = await track('other-auth');
+  const missing = await track('owner-auth', 'no-such-order');
+  assert.equal(denied.status, 404);
+  assert.equal(missing.status, 404);
+  assert.deepEqual(await denied.json(), await missing.json());
+  assert.equal(reads.filter(([table]) => table === 'cc_order_events').length, 1);
+});
+
 test('visible late commit is returned even with timestamp before cursor',async()=>{
  let fingerprint='before',snapshots=0;
  const h=edge('city-center-live-api',async url=>{
@@ -198,6 +453,22 @@ function extract(src,name){
  return src.slice(m.index).match(/^[^]*?^}/m)[0];
 }
 const web=read('web/editable-source/app.js');
+test('the Call Center countdown uses the latest assignment or recovery and keeps the scheduled time', () => {
+ const h=vm.createContext({});
+ vm.runInContext(extract(web,'bookedDeliveryTime')+'\n'+extract(web,'orderPromiseDueAt'),h);
+ const order={createdAt:'2026-11-27T12:00:00Z',eta:40};
+ assert.equal(h.orderPromiseDueAt(order),Date.parse('2026-11-27T12:40:00Z'));
+ order.branchReceivedAt='2026-11-27T12:15:00Z';
+ assert.equal(h.orderPromiseDueAt(order),Date.parse('2026-11-27T12:55:00Z'));
+ order.deliveryEstimateStartedAt='2026-11-27T12:25:00Z';
+ assert.equal(h.orderPromiseDueAt(order),Date.parse('2026-11-27T13:05:00Z'));
+ order.branchReceivedAt='2026-11-27T12:30:00Z';
+ assert.equal(h.orderPromiseDueAt(order),Date.parse('2026-11-27T13:10:00Z'));
+ order.deliveryWhen='later';order.scheduledAt='2026-11-27T17:00:00+03:00';
+ assert.equal(h.orderPromiseDueAt(order),Date.parse('2026-11-27T14:00:00Z'));
+ order.scheduledAt='2026-11-27T17:00';
+ assert.equal(h.orderPromiseDueAt(order),Date.parse('2026-11-27T14:00:00Z'));
+});
 test('sync serializes bootstrap and polling; a queued old-account read never runs',async()=>{
  let release,calls=[];
  const h=vm.createContext({Promise,liveToken:'a',task:async token=>{calls.push(token);await new Promise(r=>release=r);return true}});

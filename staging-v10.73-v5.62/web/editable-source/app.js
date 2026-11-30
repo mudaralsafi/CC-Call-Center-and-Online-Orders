@@ -12,7 +12,7 @@ const $=id=>document.getElementById(id), uiLocale=()=>window.CCI18N?.language===
 const phoneFormatMessage=()=>dashboardText('أدخل رقم هاتف مكوّناً من 11 رقماً: 07XXXXXXXXX','Enter exactly 11 digits in the format 07XXXXXXXXX.');
 const phoneStartMessage=()=>dashboardText('أدخل رقم هاتف الزبون للبدء.','Enter the customer phone number to begin.');
 const phoneRemainingMessage=count=>dashboardIsArabic()?`متبقي ${count} رقم`:`${count} digit${count===1?'':'s'} remaining.`;
-let state={page:'dashboard',customer:null,address:null,cart:[],category:CATEGORIES[0],availabilityCategory:CATEGORIES[0],availabilitySearch:'',availabilityFilter:'all',modalItem:null,modalMode:'add',modalEditIndex:null,customMode:false,customSku:null,branchTab:'active',adminTab:'branch',editingAddressId:null,editingAreaRouteId:null,editingOrderId:null,editingOrderBaseStatus:null,editingOrderContentVersion:null,reopenedSubmissionId:null,reviewAutoBranch:null,reviewSelectedBranch:null,reviewBranchManual:false,soundEnabled:false,lastAlertAt:0,sessionRole:null,sessionBranch:null,loginTarget:null,complaintCustomerPhone:null,complaintOrderId:null,complaintMode:null,sessionUser:null,editingUserId:null,customerMode:'none',customerProfileSaved:false,customerProfileBaseline:null,addressBeforeDraft:null,repeatLastPendingAddressConfirm:false,phoneSuggestionIndex:-1,dashboardBranchFilter:'',deviceHealth:{},deviceHealthOfflineAfterSeconds:20,deviceHealthFetchedAt:0,deviceHealthStatus:'checking',deviceHealthLastAttemptAt:0};
+let state={page:'dashboard',customer:null,address:null,cart:[],category:CATEGORIES[0],availabilityCategory:CATEGORIES[0],availabilitySearch:'',availabilityFilter:'all',modalItem:null,modalMode:'add',modalEditIndex:null,customMode:false,customSku:null,branchTab:'active',adminTab:'branch',editingAddressId:null,editingAreaRouteId:null,editingOrderId:null,editingOrderBaseStatus:null,editingOrderContentVersion:null,reopenedSubmissionId:null,reviewAutoBranch:null,reviewSelectedBranch:null,reviewBranchManual:false,soundEnabled:false,lastAlertAt:0,sessionRole:null,sessionBranch:null,loginTarget:null,complaintCustomerPhone:null,complaintOrderId:null,complaintMode:null,sessionUser:null,editingUserId:null,customerMode:'none',customerProfileSaved:false,customerProfileBaseline:null,addressBeforeDraft:null,repeatLastPendingAddressConfirm:false,phoneSuggestionIndex:-1,dashboardBranchFilter:'',deviceHealth:{},deviceHealthOfflineAfterSeconds:30,deviceHealthServerTime:0,deviceHealthFetchedAt:0,deviceHealthStatus:'checking',deviceHealthLastAttemptAt:0};
 const LIVE_API="https://crtaidddnnybksaupidx.supabase.co/functions/v1/city-center-live-api-v3";
 const CORE_API="https://crtaidddnnybksaupidx.supabase.co/functions/v1/city-center-live-api";
 const ORDER_API="https://crtaidddnnybksaupidx.supabase.co/functions/v1/city-center-order-api";
@@ -199,7 +199,7 @@ async function loadOnlineComplaints(){
 }
 const ORDER_ACTION_COMMANDS_KEY='cc_pending_order_actions_v1';
 function orderActionFingerprint(order,action,extra={}){
- const strict=['accept','reject','dispatch','deliver','fail'].includes(action);
+ const strict=['accept','reject','dispatch','deliver','fail','retry_backup'].includes(action);
  return JSON.stringify([
   String(state.sessionUser?.id||state.sessionUser?.userId||''),String(currentRole()||''),
   String(order?.id||''),String(action||''),
@@ -230,6 +230,7 @@ function orderActionErrorMessage(body,fallback='Order action was not accepted.')
  return String(body?.message||body?.error||fallback);
 }
 async function performOrderAction(order,action,extra={}){
+ const token=liveToken;
  const fingerprint=orderActionFingerprint(order,action,extra),commandId=orderActionCommandId(fingerprint);
  const payload={
   orderId:String(order.id),action,commandId,
@@ -239,6 +240,7 @@ async function performOrderAction(order,action,extra={}){
  let response;
  try{response=await orderFetch('action',{method:'POST',body:JSON.stringify(payload)})}
  catch(error){error.actionCommandId=commandId;throw error}
+ if(token!==liveToken)throw new Error('Order action session changed');
  const{r,body}=response,canonical=body?.order||body?.currentOrder;
  if(canonical)applyAtomicOrder(canonical,body?.updatedAt);
  if(r.ok&&body?.ok===true){clearOrderActionCommand(fingerprint,commandId);return body}
@@ -263,7 +265,10 @@ async function pollDeviceHealth(){
  try{
   const{r,body}=await deviceHealthFetch();if(!r.ok)throw new Error(body?.error||'Could not read branch device status.');
   state.deviceHealth=body?.branches&&typeof body.branches==='object'?body.branches:{};
-  state.deviceHealthOfflineAfterSeconds=Math.max(10,Number(body?.offlineAfterSeconds||20));state.deviceHealthFetchedAt=Date.now();state.deviceHealthStatus='ready';
+  const receivedAt=Date.now(),serverTime=Date.parse(body?.serverTime||'');
+  state.deviceHealthServerTime=Number.isFinite(serverTime)?serverTime:receivedAt;
+  state.deviceHealthOfflineAfterSeconds=Math.max(10,Number(body?.offlineAfterSeconds)||30);
+  state.deviceHealthFetchedAt=receivedAt;state.deviceHealthStatus='ready';
   refreshReviewBranchSelector();renderCallCenterBranchStatus();if(state.page==='review')renderReview();
   if(currentRole()!=='Branch Manager')autoRerouteWaitingOrders();
  }catch(e){
@@ -718,7 +723,7 @@ function setSettingsTab(tab){
 function activateAdminTab(tab,customerChannelTab=''){
  const allowed=adminTabsForRole();
  if(!allowed.length)return;
- const deliveryView=['delivery','branches','providers'].includes(customerChannelTab)?customerChannelTab:'shared';
+ const deliveryView=['delivery','branches','providers','response-timeout'].includes(customerChannelTab)?customerChannelTab:'shared';
  const onlineTab=tab==='customer'?customerChannelTab:'';
  if(onlineTab==='menu')tab='pos';
  if(onlineTab==='modifiers')tab='modifiers';
@@ -782,17 +787,21 @@ function setModifierSettingsView(view){
  }else window.CCModifierGroups?.renderAdmin();
 }
 function setDeliverySettingsView(view){
- const shared=view==='shared';
+ const shared=view==='shared',responseTimeout=view==='response-timeout';
+ const timeoutPanel=$('branchResponseTimeoutPanel');
+ const loadTimeout=responseTimeout&&timeoutPanel?.classList.contains('hidden');
  $('deliverySharedPanel')?.classList.toggle('hidden',!shared);
  $('deliverySharedActions')?.classList.toggle('hidden',!shared);
- $('deliveryChannelHost')?.classList.toggle('hidden',shared);
+ $('deliveryChannelHost')?.classList.toggle('hidden',shared||responseTimeout);
+ timeoutPanel?.classList.toggle('hidden',!responseTimeout);
  document.querySelectorAll('[data-delivery-view]').forEach(button=>{
   const selected=button.dataset.deliveryView===view;
   button.classList.toggle('active',selected);
   button.setAttribute('aria-pressed',String(selected));
  });
- if(!shared){
-  closeAreaDrawer();
+ if(!shared)closeAreaDrawer();
+ if(responseTimeout){if(loadTimeout)window.CCCustomerChannelAdmin?.loadBranchResponseTimeout()}
+ else if(!shared){
   window.CCCustomerChannelAdmin?.setTab(view);
   window.CCCustomerChannelAdmin?.render();
  }
@@ -817,13 +826,13 @@ function setAdminSidebarCollapsed(collapsed){
  toggle.setAttribute('aria-label',closeLabel);toggle.title=closeLabel;
  document.body.classList.toggle('cc-admin-menu-open',isOpen&&!persistent);
 }
-function configureAdminTabs(){
+function configureAdminTabs(deliveryView=''){
  const role=currentRole(),allowed=adminTabsForRole();
  document.querySelectorAll('.admin-tabs button').forEach(b=>b.classList.toggle('hidden',!allowed.includes(b.dataset.atab)));
  const navGroups=[...document.querySelectorAll('.cc-admin-nav-group')];navGroups.forEach(group=>group.classList.toggle('hidden',![...group.querySelectorAll('button')].some(button=>!button.classList.contains('hidden'))));
  document.querySelector('.admin-tabs')?.classList.toggle('single-group',navGroups.filter(group=>!group.classList.contains('hidden')).length===1);
  if($('manageBranchesBtn'))$('manageBranchesBtn').classList.toggle('hidden',role!=='Admin');
- activateAdminTab(state.adminTab);
+ activateAdminTab(state.adminTab,deliveryView);
 }
 function showSurface(which){
  document.body.classList.remove('login-view');
@@ -922,7 +931,78 @@ function showPage(p){
 function dashboardIsArabic(){return window.CCI18N?.language==='ar'||document.documentElement.lang==='ar'||document.documentElement.dir==='rtl'}
 function dashboardText(ar,en){return dashboardIsArabic()?ar:en}
 function dashboardBranchMatch(o){return !state.dashboardBranchFilter||String(o?.branch||'')===String(state.dashboardBranchFilter)}
-function activePendingOrders(){return orders().filter(o=>o.status==='waiting'&&dashboardBranchMatch(o)).sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt))}
+function needsBranchResponseReview(o){return o.status==='waiting'&&Boolean(o.branchUnavailabilityReason||o.branchResponseTimedOutAt)}
+const backupRetryRequests=new Map();
+function canRetryBackupRouting(o){return needsBranchResponseReview(o)&&['Call Center Agent','Admin'].includes(currentRole())}
+function backupRetryLabel(pending){
+ return pending?dashboardText('جارٍ التحقق من الفروع البديلة…','Checking backups…')
+  :dashboardText('إعادة البحث عن فرع بديل','Try Backup Again');
+}
+function branchResponseAlertHtml(o){
+ if(!needsBranchResponseReview(o))return'';
+ const reason=o.branchUnavailabilityReason;
+ const branchIssue={
+  'offline':dashboardText('جهاز الفرع غير متصل.','The branch device is offline.'),
+  'closed':dashboardText('الفرع مغلق.','The branch is closed.'),
+  'marked-busy':dashboardText('تم وضع الفرع في حالة الانشغال.','The branch is marked busy.'),
+  'not-accepting':dashboardText('الفرع لا يقبل الطلبات أونلاين.','The branch is not accepting online orders.'),
+  'area-closed':dashboardText('أغلق الفرع منطقة التوصيل.','The branch closed the delivery area.'),
+ }[reason]||dashboardText('لم يستجب الفرع.','Branch did not respond.');
+ const review=dashboardText('لا يوجد بديل مناسب. يحتاج الطلب إلى متابعة.','No suitable backup. Review this order.');
+ const pending=backupRetryRequests.get(String(o.id))===liveToken;
+ const retry=canRetryBackupRouting(o)
+  ?` <button class="cc-btn cc-btn-quiet" type="button" data-retry-backup-order="${escapeHtml(o.id)}"${pending?' disabled':''}>${backupRetryLabel(pending)}</button>`:'';
+ return `<div class="order-warning" data-branch-response-alert>${branchIssue} ${review}${retry}</div>`;
+}
+function updateBackupRetryButtons(orderId,pending){
+ document.querySelectorAll('[data-retry-backup-order]').forEach(button=>{
+  if(button.dataset.retryBackupOrder!==orderId)return;
+  button.disabled=pending;
+  button.textContent=backupRetryLabel(pending);
+ });
+}
+async function retryBackupRouting(orderId){
+ const order=findKnownOrder(orderId),token=liveToken;
+ if(!order||!token||!canRetryBackupRouting(order)||backupRetryRequests.get(orderId)===token)return;
+
+ backupRetryRequests.set(orderId,token);
+ updateBackupRetryButtons(orderId,true);
+ try{
+  const result=await performOrderAction(order,'retry_backup');
+  if(token!==liveToken)return;
+  if(result.code==='ORDER_REROUTED'){
+   const branch=result.rerouteOrder?.branch||result.order?.branch||'';
+   alert(dashboardText(`تم إرسال الطلب إلى الفرع البديل: ${branch}`,`Order sent to backup branch ${branch}.`));
+   return;
+  }
+  const reasons={
+   'BACKUP_CART_UNAVAILABLE':dashboardText('لا يستطيع أي فرع بديل تجهيز كل مواد الطلب وإضافاته.','The backup branches could not fulfill all items and options.'),
+   'BACKUP_PRICE_CHANGED':dashboardText('الأسعار الحالية تختلف عن السعر المؤكد للطلب.','Current prices differ from the confirmed price.'),
+   'BACKUP_MINIMUM_CHANGED':dashboardText('قيمة الطلب أقل من الحد الأدنى الحالي.','The order is below the current minimum.'),
+  };
+  alert(reasons[result.code]||dashboardText('لا يوجد فرع بديل مؤهل الآن.','No eligible backup can take the order right now.'));
+ }catch(error){
+  if(token!==liveToken)return;
+  if(error.currentOrder&&error.currentOrder.status!=='waiting'){
+   const status=displayOrderStatus(error.currentOrder);
+   alert(dashboardText(`تم تحديث حالة الطلب: ${status}`,`Order status updated: ${status}.`));
+  }else if(error.code==='BACKUP_REVIEW_CLEARED'){
+   alert(dashboardText('الطلب لا يحتاج إلى البحث عن فرع بديل الآن.','The order is no longer flagged for backup routing.'));
+  }else if(['ORDER_CONTENT_CHANGED','PENDING_BRANCH_EVENT'].includes(error.code)){
+   alert(error.message);
+  }else{
+   alert(dashboardText('تعذر التحقق من الفروع البديلة. حاول مرة أخرى.','Could not check backup branches. Please try again.'));
+  }
+ }finally{
+  if(backupRetryRequests.get(orderId)===token)backupRetryRequests.delete(orderId);
+  if(token===liveToken)updateBackupRetryButtons(orderId,false);
+ }
+}
+document.addEventListener('click',event=>{
+ const button=event.target.closest('[data-retry-backup-order]');
+ if(button&&!button.disabled)void retryBackupRouting(button.dataset.retryBackupOrder);
+});
+function activePendingOrders(){return orders().filter(o=>o.status==='waiting'&&dashboardBranchMatch(o)).sort((a,b)=>Number(needsBranchResponseReview(b))-Number(needsBranchResponseReview(a))||new Date(b.createdAt)-new Date(a.createdAt))}
 function displayOrderStatus(o){
  if(o.status==='waiting')return dashboardText('بانتظار القبول','NEW ORDER');
  if(o.status==='accepted')return dashboardText('مقبول','ACCEPTED');
@@ -960,7 +1040,23 @@ function orderHistoryTime(o,prefix){const h=(o?.statusHistory||[]).slice().rever
 function orderDeliveredTime(o){return o?.deliveredAt||orderHistoryTime(o,'delivered')}
 function orderFailedTime(o){return o?.failedAt||orderHistoryTime(o,'failed')}
 function orderCancelledTime(o){return o?.cancelledAt||orderHistoryTime(o,'cancelled')}
-function orderPromiseDueAt(o){if(o?.deliveryWhen==='later'&&o?.scheduledAt){const t=new Date(o.scheduledAt).getTime();if(Number.isFinite(t))return t}const start=new Date(o?.createdAt).getTime(),eta=Math.max(0,Number(o?.eta||45))*60000;return Number.isFinite(start)?start+eta:Date.now()}
+function bookedDeliveryTime(value){
+ const booking=String(value??'').trim();
+ // Older order forms saved datetime-local values in Baghdad time.
+ const local=/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(booking);
+ return Date.parse(local?booking.replace(' ','T')+'+03:00':booking);
+}
+function orderPromiseDueAt(o){
+ const scheduled=o?.deliveryWhen==='later';
+ const booked=scheduled?bookedDeliveryTime(o.scheduledAt):NaN;
+ if(Number.isFinite(booked))return booked;
+ const anchors=[o?.createdAt];
+ if(!scheduled)anchors.push(o?.branchReceivedAt,o?.deliveryEstimateStartedAt);
+ const start=Math.max(...anchors.map(value=>Date.parse(value)).filter(Number.isFinite));
+ if(!Number.isFinite(start))return Date.now();
+ const eta=Number(o?.eta??45);
+ return start+Math.max(0,Number.isFinite(eta)?Math.trunc(eta):45)*60000;
+}
 function formatCompactDuration(ms){let s=Math.max(0,Math.round(ms/1000)),h=Math.floor(s/3600);s%=3600;const m=Math.floor(s/60);if(dashboardIsArabic())return h?`${h} س ${m} د`:`${m} دقيقة`;if(h)return `${h}h ${m}m`;return `${m} min`}
 function formatClockDuration(ms){let s=Math.max(0,Math.floor(ms/1000)),h=Math.floor(s/3600);s%=3600;const m=Math.floor(s/60),sec=s%60;return h?`${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`:`${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`}
 function orderTimingInfo(o,now=Date.now()){const status=String(o?.status||'waiting').toLowerCase(),created=new Date(o?.createdAt).getTime(),ar=dashboardIsArabic();if(status==='delivered'){const end=new Date(orderDeliveredTime(o)).getTime();return{kind:'delivered',text:Number.isFinite(created)&&Number.isFinite(end)?`${ar?'تم خلال':'Delivered in'} ${formatCompactDuration(end-created)}`:(ar?'تم التوصيل':'Delivered')}}if(status==='failed'){const end=new Date(orderFailedTime(o)).getTime();return{kind:'failed',text:Number.isFinite(created)&&Number.isFinite(end)?`${ar?'تعذر بعد':'Failed after'} ${formatCompactDuration(end-created)}`:(ar?'تعذر التوصيل':'Failed delivery')}}if(status==='cancelled'){const end=new Date(orderCancelledTime(o)).getTime();return{kind:'cancelled',text:Number.isFinite(created)&&Number.isFinite(end)?`${ar?'ألغي بعد':'Cancelled after'} ${formatCompactDuration(end-created)}`:(ar?'ملغى':'Cancelled')}}const diff=orderPromiseDueAt(o)-now;return diff>=0?{kind:'remaining',text:ar?`متبقي ${formatClockDuration(diff)}`:`${formatClockDuration(diff)} remaining`}:{kind:'overdue',text:ar?`متأخر ${formatClockDuration(-diff)}`:`Overdue ${formatClockDuration(-diff)}`}}
@@ -1705,7 +1801,18 @@ function formatReceivedTime(start){
 function updateOrderTimers(){if(document.hidden)return;const byId=new Map(orders().map(o=>[String(o.id),o]));document.querySelectorAll('[data-order-timer]').forEach(el=>{const start=el.dataset.start;el.textContent=formatElapsedDuration(start)});document.querySelectorAll('[data-order-clock]').forEach(el=>{const o=byId.get(String(el.dataset.orderClock));if(!o)return;const info=orderTimingInfo(o);el.textContent=info.text;el.classList.remove('remaining','overdue','delivered','cancelled');el.classList.add(info.kind)})}
 function activeOrderCount(branch){return orders().filter(o=>o.branch===branch&&['waiting','accepted','dispatched'].includes(o.status)&&orderDueNow(o)).length}
 function branchBusyInfo(branch){const s=branchLoadSettings()[branch],count=activeOrderCount(branch),auto=!!s.autoBusy&&count>=Math.max(1,Number(s.maxActive||8));return{busy:!!s.manualBusy||auto,manual:!!s.manualBusy,auto,count,max:Math.max(1,Number(s.maxActive||8)),delayMinutes:Math.max(0,Number(s.delayMinutes||0))}}
-function branchDeviceInfo(branch){const hasSnapshot=state.deviceHealthFetchedAt>0,status=state.deviceHealthStatus==='unavailable'&&!hasSnapshot?'unavailable':state.deviceHealthStatus==='checking'&&!hasSnapshot?'checking':'ready',known=status==='ready',rec=state.deviceHealth?.[branch]||null,lastSeenAt=rec?.lastSeenAt||null,lastMs=lastSeenAt?new Date(lastSeenAt).getTime():NaN,cutoff=Math.max(10,Number(state.deviceHealthOfflineAfterSeconds||20))*1000,online=known&&Number.isFinite(lastMs)&&(Date.now()-lastMs)<=cutoff;return{status,known,online,offline:known&&!online,lastSeenAt,lastMs,ageMs:Number.isFinite(lastMs)?Math.max(0,Date.now()-lastMs):null}}
+function branchDeviceInfo(branch){
+ const hasSnapshot=state.deviceHealthFetchedAt>0,status=hasSnapshot?'ready':state.deviceHealthStatus;
+ const known=status==='ready',lastSeenAt=state.deviceHealth?.[branch]?.lastSeenAt||null;
+ const lastMs=lastSeenAt?Date.parse(lastSeenAt):NaN;
+ const browserNow=Date.now();
+ const now=state.deviceHealthServerTime>0&&hasSnapshot
+   ?state.deviceHealthServerTime+Math.max(0,browserNow-state.deviceHealthFetchedAt):browserNow;
+ const ageMs=Number.isFinite(lastMs)?Math.max(0,now-lastMs):null;
+ const cutoff=(Number(state.deviceHealthOfflineAfterSeconds)||30)*1000;
+ const online=known&&Number.isFinite(lastMs)&&lastMs>0&&ageMs<=cutoff;
+ return{status,known,online,offline:known&&!online,lastSeenAt,lastMs,ageMs};
+}
 function branchDeviceAgeText(info){if(!info?.lastSeenAt)return dashboardText('لا يوجد اتصال حديث','No recent Android connection');const sec=Math.max(0,Math.floor((info.ageMs||0)/1000));if(sec<60)return dashboardIsArabic()?`منذ ${sec} ثانية`:`${sec}s ago`;const min=Math.floor(sec/60);if(min<60)return dashboardIsArabic()?`منذ ${min} دقيقة`:`${min}m ago`;const hours=Math.floor(min/60);return dashboardIsArabic()?`منذ ${hours} ساعة`:`${hours}h ago`}
 function branchDeviceConnectionText(info){if(info?.status==='checking')return dashboardText('جارٍ فحص اتصال الجهاز…','Checking device connection…');if(info?.status==='unavailable')return dashboardText('تعذر جلب حالة الجهاز','Device status unavailable');if(!info?.lastSeenAt)return dashboardText('لم يتصل جهاز Android بعد','Android device has not connected yet');if(info.online)return dashboardIsArabic()?`متصل الآن • آخر تحديث ${branchDeviceAgeText(info)}`:`Connected now • updated ${branchDeviceAgeText(info)}`;const at=new Date(info.lastSeenAt).toLocaleTimeString(uiLocale(),{hour:'2-digit',minute:'2-digit'});return dashboardIsArabic()?`آخر اتصال: ${at} • ${branchDeviceAgeText(info)}`:`Last connected: ${at} • ${branchDeviceAgeText(info)}`}
 function branchDashboardSummary(branch){const assigned=typeof branchAreaAssignments==='function'?branchAreaAssignments(branch):zones().filter(z=>z.branch===branch),closed=assigned.filter(a=>{const z=zones().find(x=>areaRouteKey(x)===a.key||String(x.id)===String(a.id));return z&&branchAreaOverride(z,branch).closed}),extra=assigned.filter(a=>{const z=zones().find(x=>areaRouteKey(x)===a.key||String(x.id)===String(a.id));return z&&branchAreaOverride(z,branch).extraMinutes>0}),unavailableItems=MENU.filter(i=>availability()[branch]?.[i.sku]===false),unavailableModifiers=Object.values(modifierAvailability()[branch]||{}).filter(v=>v===false).length;return{assigned,closed,extra,unavailableItems,unavailableModifiers}}
@@ -1738,12 +1845,12 @@ function backupCandidatesForAddress(address,primary,mode='auto'){
  if(mode==='manual')return candidates.sort((a,b)=>a.rank-b.rank||a.loadRatio-b.loadRatio||a.count-b.count||a.branch.localeCompare(b.branch));
  return candidates.sort((a,b)=>a.loadRatio-b.loadRatio||a.count-b.count||a.rank-b.rank||a.branch.localeCompare(b.branch));
 }
-function routeForZone(z,when='now',scheduledAt=null,now=Date.now(),address=state.address){
+function routeForZone(z,when='now',scheduledAt=null,now=Date.now(),address=state.address,excludedBranches=[]){
  if(!z)return{branch:null,primary:null,rerouted:false,reason:'No area routing rule',attempts:[]};
  const dt=when==='later'&&scheduledAt?new Date(scheduledAt):new Date(now),minsAway=(dt.getTime()-now)/60000;
  const checkBusy=when!=='later'||minsAway<=Math.max(15,Number(z.eta||45));
  const attempts=[];
- const primaryCheck=branchUsableForRouting(z.branch,dt,checkBusy,z);
+ const primaryCheck=excludedBranches.includes(z.branch)?{ok:false,reason:'declined this order'}:branchUsableForRouting(z.branch,dt,checkBusy,z);
  attempts.push({branch:z.branch,...primaryCheck,coverage:'primary'});
  if(primaryCheck.ok){
   const eta=etaInfoForBranch(z,z.branch,when,scheduledAt,now);
@@ -1751,6 +1858,7 @@ function routeForZone(z,when='now',scheduledAt=null,now=Date.now(),address=state
  }
  const backupMode=z.backupMode||'auto',backups=backupCandidatesForAddress(address,z.branch,backupMode);
  for(const candidate of backups){
+  if(excludedBranches.includes(candidate.branch))continue;
   const r=branchUsableForRouting(candidate.branch,dt,checkBusy,z);
   attempts.push({branch:candidate.branch,...r,coverage:'backup',rank:candidate.rank,loadRatio:candidate.loadRatio});
   if(r.ok){
@@ -1813,12 +1921,15 @@ async function autoRerouteWaitingOrders(){
  if(currentRole()==='Branch Manager'||autoRerouteInFlight||!liveToken)return false;
  const candidates=[];
  for(const source of orders()){
-  if(source.status!=='waiting'||!source.zoneId)continue;
+  if(source.status!=='waiting'||!source.zoneId||needsBranchResponseReview(source))continue;
+  if(source.source==='customer_web'&&source.serviceType==='delivery'&&source.deliveryWhen==='now')continue;
   if(source.deliveryWhen==='later'&&!orderDueNow(source))continue;
   const dt=source.deliveryWhen==='later'&&source.scheduledAt?new Date(source.scheduledAt):new Date(),currentSettings=branchLoadSettings()[source.branch],currentClosed=!isBranchOpenAt(source.branch,dt),currentManualBusy=!!currentSettings.manualBusy,currentOffline=branchDeviceInfo(source.branch).offline;
   if(!currentClosed&&!currentManualBusy&&!currentOffline)continue;
   const z=zones().find(x=>x.id===source.zoneId);if(!z)continue;
-  const route=routeForZone(z,source.deliveryWhen,source.scheduledAt,Date.now(),source.address);if(!route.branch||route.branch===source.branch)continue;
+  const excludedBranches=Array.isArray(source.rerouteHistory)
+    ?source.rerouteHistory.filter(attempt=>['branch-rejection','branch-response-timeout','branch-unavailable'].includes(attempt?.kind)).map(attempt=>attempt.from):[];
+  const route=routeForZone(z,source.deliveryWhen,source.scheduledAt,Date.now(),source.address,excludedBranches);if(!route.branch||route.branch===source.branch)continue;
   const before=JSON.parse(JSON.stringify(source)),next=JSON.parse(JSON.stringify(source)),old=source.branch,why=currentOffline?'Branch Device Offline':currentClosed?'closed':'marked busy',at=new Date().toISOString();
   next.branch=route.branch;next.autoBranch=route.branch;next.branchReceivedAt=at;next.etaBase=Math.max(0,Number(z.eta||45));next.branchDelayMinutes=Math.max(0,Number(route.delayMinutes||0));next.eta=Math.max(0,Number(route.eta||z.eta||45));next.rerouteReason=`${old} ${why} → shifted to ${route.branch}`;next.rerouteHistory=Array.isArray(next.rerouteHistory)?next.rerouteHistory:[];next.rerouteHistory.push({from:old,to:route.branch,at,reason:next.rerouteReason});next.statusHistory=Array.isArray(next.statusHistory)?next.statusHistory:[];next.statusHistory.push({status:`automatically rerouted ${old} → ${route.branch}: ${why}`,at,by:'System'});
   const revision=buildRevisionRecord('automatic-reroute',before,next,at),idempotencyKey=revision.eventId||revision.id;
@@ -2221,7 +2332,7 @@ async function reviseOrder(id){
  audit(o.status==='waiting'?'Waiting-order note updated':'Accepted-order note sent',note,updated.orderNo);
  $('actionModal').classList.add('hidden');renderLiveOrders();renderDashboard();renderBranch();
 }
-function orderDueNow(o,now=Date.now()){return o.deliveryWhen!=='later'||new Date(o.scheduledAt).getTime()-now<=Math.max(15,Number(o.eta||45))*60000;}
+function orderDueNow(o,now=Date.now()){return o.deliveryWhen!=='later'||bookedDeliveryTime(o.scheduledAt)-now<=Math.max(15,Number(o.eta||45))*60000;}
 function orderHistoryHasPrefix(o,prefix){return(o?.statusHistory||[]).some(h=>String(h?.status||'').toLowerCase().startsWith(String(prefix||'').toLowerCase()))}
 function pendingOrderNote(o){const id=String(o?.noteNotice?.id||o?.noteNotice?.at||'').trim();return id&&!orderHistoryHasPrefix(o,'note acknowledged:'+id)}
 function pendingCancellationNotice(o){return o?.status==='cancelled'&&o?.cancelNoticeAt&&!orderHistoryHasPrefix(o,'cancellation notification acknowledged')}
@@ -2982,7 +3093,11 @@ function rerenderForLanguageChange(){
  renderSessionChip();renderLiveChip();
  if(!$('callApp')?.classList.contains('hidden'))showPage(state.page||'dashboard');
  if(!$('branchApp')?.classList.contains('hidden'))renderBranch();
- if(!$('adminApp')?.classList.contains('hidden')){configureAdminTabs();setAdminSidebarCollapsed($('adminApp').classList.contains('cc-admin-nav-collapsed'))}
+ if(!$('adminApp')?.classList.contains('hidden')){
+  const deliveryView=document.querySelector('[data-delivery-view][aria-pressed="true"]')?.dataset.deliveryView;
+  configureAdminTabs(state.adminTab==='areas'?deliveryView:undefined);
+  setAdminSidebarCollapsed($('adminApp').classList.contains('cc-admin-nav-collapsed'));
+ }
  if(!$('deviceOverviewModal')?.classList.contains('hidden'))openDeviceOverview();
  if(!$('branchDashboardModal')?.classList.contains('hidden')){const branch=$('showBranchDashboardOrders')?.dataset.branch;if(branch)openBranchDashboardDetails(branch)}
 }

@@ -293,6 +293,7 @@
         <button type="button" data-delivery-view="delivery">Online Delivery Areas</button>
         <button type="button" data-delivery-view="branches">Online Branch Hours</button>
         <button type="button" data-delivery-view="providers">Delivery Providers</button>
+        <button type="button" data-delivery-view="response-timeout">Branch Response Timeout</button>
       </nav>
       <div id="deliverySharedPanel">
       <div class="cc-filterbar">
@@ -328,6 +329,20 @@
       </div>
       </div>
       <div class="customer-channel-admin hidden" id="deliveryChannelHost"></div>
+      <section class="card hidden" id="branchResponseTimeoutPanel" aria-labelledby="branchResponseTimeoutTitle">
+        <h2 id="branchResponseTimeoutTitle">Branch Response Timeout</h2>
+        <p class="helper">Move unanswered immediate online delivery orders to an eligible backup after the wait time. If no backup qualifies, flag the order for the Call Center.</p>
+        <form id="branchResponseTimeoutForm">
+          <fieldset class="cc-form-grid" style="border:0;padding:0;margin:0" disabled>
+            <label><input id="branchResponseTimeoutEnabled" type="checkbox"> <span>Automatically reassign unanswered orders</span></label>
+            <label class="cc-field"><span>Wait time (minutes)</span><input id="branchResponseTimeoutMinutes" type="number" min="1" max="60" step="1" required></label>
+            <p class="helper">Changing the wait time applies to new branch assignments. Turning it off stops active timers immediately.</p>
+            <div><button class="cc-btn cc-btn-primary" type="submit">Save Settings</button></div>
+          </fieldset>
+        </form>
+        <button class="cc-btn cc-btn-quiet" id="reloadBranchResponseTimeout" type="button" hidden>Reload Settings</button>
+        <p id="branchResponseTimeoutStatus" class="helper" role="status"></p>
+      </section>
       <dialog class="delivery-boundary-dialog" id="deliveryBoundaryDialog" aria-labelledby="deliveryBoundaryTitle">
         <header><h2 id="deliveryBoundaryTitle"></h2><button class="icon" type="button" id="closeDeliveryBoundary" aria-label="Close">×</button></header>
         <p id="deliveryBoundaryHint"></p>
@@ -690,5 +705,5 @@
 <div aria-labelledby="deviceOverviewTitle" aria-modal="true" class="modal hidden" id="deviceOverviewModal" role="dialog"><div class="modal-card dashboard-info-modal-card device-overview-modal-card"><div class="section-head"><div><h2 id="deviceOverviewTitle">Branch Device Connections</h2><p id="deviceOverviewSubtitle">Android heartbeat status for every branch.</p></div><button class="icon" id="closeDeviceOverview" type="button">×</button></div><div class="device-overview-grid" id="deviceOverviewBody"></div><div class="dashboard-info-actions"><button class="primary" id="doneDeviceOverview" type="button">Done</button></div></div></div>
 <div class="modal hidden" id="actionModal"><div class="modal-card"><div class="section-head"><h2 id="actionTitle">Order Action</h2><button class="icon" id="closeAction">×</button></div><div id="actionBody"></div></div></div>
 <div class="print-ticket" id="printTicket"></div>
-<script src="order_reads.js?v=10.83.0-staging-closed-order-refresh"></script><script src="durable_outbox.js?v=10.83.0-staging-recover-accepted-edit"></script><script src="app.js?v=10.83.0-staging-preserve-recovered-item-notes"></script><script src="customer_theme_defaults.js?v=10.79.0-staging"></script><script src="customer_channel_admin.js?v=10.83.0-staging-admin-sidebar-boundary-route-preview"></script><script src="modifier_groups.js?v=10.75.0-staging-shared-modifiers"></script><script integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" src="vendor/xlsx-0.20.3.min.js"></script><script src="area_import.js?v=20261127-shared-delivery"></script><script src="menu_bulk.js?v=10.75.0-staging"></script><script src="i18n.js?v=10.83.0-staging-admin-sidebar-boundary-route-preview"></script><script src="v9_features.js?v=10.83.0-staging-rejected-edit-reason"></script><script src="agent_ui_v10_57.js?v=10.75.0-staging"></script><script src="order_submission_ui.js?v=10.83.0-staging-recover-accepted-edit"></script><script src="delivery_boundary_admin.js?v=20261130-boundary-route-preview"></script>
+<script src="order_reads.js?v=10.83.0-staging-closed-order-refresh"></script><script src="durable_outbox.js?v=10.83.0-staging-ordering-fixes"></script><script src="app.js?v=10.83.0-staging-ordering-fixes"></script><script src="customer_theme_defaults.js?v=10.79.0-staging"></script><script src="customer_channel_admin.js?v=10.83.0-staging-ordering-fixes"></script><script src="modifier_groups.js?v=10.75.0-staging-shared-modifiers"></script><script integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" src="vendor/xlsx-0.20.3.min.js"></script><script src="area_import.js?v=20261127-shared-delivery"></script><script src="menu_bulk.js?v=10.75.0-staging"></script><script src="i18n.js?v=10.83.0-staging-ordering-fixes"></script><script src="v9_features.js?v=10.83.0-staging-ordering-fixes"></script><script src="agent_ui_v10_57.js?v=10.75.0-staging"></script><script src="order_submission_ui.js?v=10.83.0-staging-ordering-fixes"></script><script src="delivery_boundary_admin.js?v=20261130-boundary-route-preview"></script>
 </body></html>

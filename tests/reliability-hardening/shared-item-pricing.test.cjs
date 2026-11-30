@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
-const { q, lit } = require('./postgres.cjs');
+const { q, lit, call } = require('./postgres.cjs');
 
 const sku = 'CC-1001';
 const orderItems = [{ sku, qty: 1, optionIds: [] }];
@@ -116,4 +116,91 @@ test('online-only prices stay usable and the pricing projection is private', asy
       'customer', has_table_privilege('authenticated','public.cc_effective_channel_menu_items','select'));
   `);
   assert.deepEqual(result, { online_only: 4500, retired_base: { price: 5250, base_sku: null }, anonymous: false, customer: false });
+});
+
+test('first-order checkout waits for the customer’s current order and verifies eligibility before saving', async () => {
+  const auth = randomUUID(), customer = randomUUID(), address = randomUUID(), promo = randomUUID();
+  const code = 'QA-' + promo.slice(0, 8).toUpperCase();
+  const firstKey = randomUUID(), nextKey = randomUUID();
+  const firstSession = 'first-order-saving-' + promo.slice(0, 8);
+  const nextSession = 'first-order-waiting-' + promo.slice(0, 8);
+  const waitForActivity = async (session, event) => {
+    const deadline = Date.now() + 4000;
+    while (Date.now() < deadline) {
+      if (await q(`select to_jsonb(exists(select 1 from pg_stat_activity
+        where application_name=${lit(session)} and wait_event=${lit(event)}));`)) return true;
+      await new Promise(resolve => setTimeout(resolve, 40));
+    }
+    return false;
+  };
+
+  await q(`
+    begin;
+    insert into auth.users(id) values(${lit(auth)});
+    insert into cc_customers_core(id,auth_user_id,phone,normalized_phone,first_name,last_name)
+      values(${lit(customer)},${lit(auth)},'07000000000',${lit('qa-' + customer)},'Synthetic','Promo');
+    insert into cc_customer_addresses_core(id,customer_id,area,street)
+      values(${lit(address)},${lit(customer)},'Mansour','Synthetic street');
+    insert into cc_customer_promotions(id,code,title_en,discount_type,discount_value,first_order_only)
+      values(${lit(promo)},${lit(code)},'Synthetic first order','fixed',500,true);
+    commit;
+  `);
+  const submissions = [];
+  try {
+    const amounts = await q(`
+      select jsonb_build_object('subtotal', (quote->>'subtotal')::numeric,
+        'total', round(((quote->>'subtotal')::numeric + (quote->>'deliveryFee')::numeric - 500) / 250) * 250)
+      from (select public.cc_quote_customer_channel_order_secure(
+        'customer_web',${lit(customer)},${lit(address)},${lit(orderItems)},'now',null
+      ) as quote) priced;
+    `);
+    const checkout = key => call('cc_create_customer_channel_order_with_quote_v1', {
+      p_auth_user_id: auth, p_channel_code: 'customer_web', p_client_request_id: key, p_service_type: 'delivery',
+      p_address_id: address, p_branch_id: null, p_items: orderItems, p_promo_code: code, p_delivery_when: 'now',
+      p_scheduled_at: null, p_general_notes: 'Synthetic checkout', p_payment: 'Cash',
+      p_expected_subtotal: amounts.subtotal, p_expected_total: amounts.total,
+    });
+    const first = q(`set application_name=${lit(firstSession)};
+      begin;
+      create temp table saved_order as ${checkout(firstKey)}
+      select pg_sleep(5);
+      commit;
+      select to_jsonb from saved_order;
+    `);
+    submissions.push(first);
+    // Observe the saved transaction before starting the second request.
+    void first.catch(() => {});
+    assert.equal(await waitForActivity(firstSession, 'PgSleep'), true);
+    const second = assert.rejects(
+      q(`set application_name=${lit(nextSession)};` + checkout(nextKey)),
+      /this promo is for the first order only/,
+    );
+    submissions.push(second);
+    void second.catch(() => {});
+    assert.equal(await waitForActivity(nextSession, 'advisory'), true);
+
+    const [placed] = await Promise.all(submissions);
+    assert.equal(placed.changed, true);
+    const replay = await q(checkout(firstKey));
+    assert.equal(replay.changed, false);
+    assert.equal(replay.order.id, placed.order.id);
+    assert.deepEqual(await q(`select jsonb_build_object(
+      'orders', (select count(*) from cc_orders where customer_id=${lit(customer)}),
+      'redemptions', (select count(*) from cc_customer_promo_redemptions where promotion_id=${lit(promo)}),
+      'discount', (select discount_amount from cc_customer_promo_redemptions where promotion_id=${lit(promo)})
+    );`), { orders: 1, redemptions: 1, discount: 500 });
+  } finally {
+    await Promise.allSettled(submissions);
+    await q(`
+      begin;
+      delete from cc_customer_promo_redemptions where customer_id=${lit(customer)};
+      delete from cc_order_events where order_id in (select order_id from cc_orders where customer_id=${lit(customer)});
+      delete from cc_orders where customer_id=${lit(customer)};
+      delete from cc_customer_promotions where id=${lit(promo)};
+      delete from cc_customer_addresses_core where id=${lit(address)};
+      delete from cc_customers_core where id=${lit(customer)};
+      delete from auth.users where id=${lit(auth)};
+      commit;
+    `);
+  }
 });

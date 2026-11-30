@@ -324,7 +324,9 @@ async function createOrder(customer: any, body: any, uid: string) {
       source: order.source || "customer_web",
       serviceType,
       branch: order.branch || "",
-      eta: Number(order.eta || 0),
+      address: orderAddress(order.address, order.phone),
+      items: confirmationItems(order.items),
+      ...deliveryTracking(order.status || "waiting", order, order.stateUpdatedAt ?? order.createdAt),
       finalTotal: num(order.finalTotal),
       createdAt: order.createdAt || new Date().toISOString(),
       scheduledAt,
@@ -335,15 +337,96 @@ async function createOrder(customer: any, body: any, uid: string) {
   };
 }
 
-async function orderHistory(customerId: string) {
-  const [channelRows, legacyRows] = await Promise.all([
-    readRows(`cc_orders?select=order_id,order_no,status,snapshot,created_at,updated_at&customer_id=eq.${encodeURIComponent(customerId)}&source_code=eq.customer_web&order=created_at.desc&limit=50`),
-    readRows(`cc_orders_core?select=id,order_no,status,source_code,created_at,accepted_at,dispatched_at,delivered_at,cancelled_at,final_total,delivery_fee,discount,eta_minutes,legacy_payload&customer_id=eq.${encodeURIComponent(customerId)}&order=created_at.desc&limit=50`),
-  ]);
-  const normalized = channelRows.map((row: any) => {
+function orderAddress(address: any, phone: unknown) {
+  return {
+    area: cleanText(address?.area),
+    street: cleanText(address?.street),
+    phone: cleanText(phone, 40),
+  };
+}
+
+function confirmationItems(items: unknown) {
+  if (!Array.isArray(items)) return undefined;
+  return items.filter(item => item && typeof item === "object").map(item => {
+    const modifiers = item.modifiers ?? item.modifiers_snapshot;
+    return {
+      sku: item.sku ?? item.itemSku,
+      name: item.name ?? item.name_snapshot,
+      qty: item.qty ?? item.quantity,
+      note: item.note ?? item.itemNote ?? item.item_note,
+      modifiers: Array.isArray(modifiers) ? modifiers
+        .filter(option => option && (typeof option === "object" || typeof option === "string"))
+        .map(option => typeof option === "string" ? option : {
+          optionId: option.optionId ?? option.option_id,
+          name: option.name ?? option.name_snapshot,
+          quantity: option.quantity ?? option.qty,
+        }) : [],
+    };
+  });
+}
+
+function expectedDeliveryAt(snapshot: Record<string, unknown>, eta: number | null, fallbackCreatedAt: unknown) {
+  const parseTime = (value: unknown) => typeof value === "string" ? Date.parse(value) : NaN;
+  const scheduled = snapshot.deliveryWhen === "later";
+  const booking = typeof snapshot.scheduledAt === "string" ? snapshot.scheduledAt.trim() : "";
+  const localBooking = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(booking);
+  const booked = scheduled ? parseTime(localBooking ? booking.replace(" ", "T") + "+03:00" : booking) : NaN;
+  if (Number.isFinite(booked)) return new Date(booked).toISOString();
+  if (eta === null) return null;
+
+  const created = parseTime(snapshot.createdAt);
+  const anchors = [Number.isFinite(created) ? created : parseTime(fallbackCreatedAt)];
+  if (!scheduled) anchors.push(parseTime(snapshot.branchReceivedAt), parseTime(snapshot.deliveryEstimateStartedAt));
+  const start = Math.max(...anchors.filter(Number.isFinite));
+  const expected = new Date(start + eta * 60_000);
+  return Number.isFinite(expected.getTime()) ? expected.toISOString() : null;
+}
+
+function deliveryTracking(status: unknown, snapshot: Record<string, unknown>, updatedAt: unknown, createdAt?: unknown) {
+  const deliveryDelayed = status === "waiting" &&
+    Boolean(snapshot.branchUnavailabilityReason || snapshot.branchResponseTimedOutAt);
+  const rawEta = snapshot.eta == null ? NaN : Number(snapshot.eta);
+  const eta = Number.isFinite(rawEta) ? Math.max(0, Math.trunc(rawEta)) : null;
+  return {
+    deliveryDelayed,
+    eta: deliveryDelayed ? null : eta,
+    expectedAt: deliveryDelayed ? null : expectedDeliveryAt(snapshot, eta, createdAt),
+    stateUpdatedAt: typeof updatedAt === "string" ? updatedAt : null,
+  };
+}
+
+function legacyDeliveryTracking(row: any, snapshot: Record<string, unknown> = row.legacy_payload || {}, status = row.status, updatedAt = row.updated_at) {
+  return deliveryTracking(status, {
+    ...snapshot,
+    eta: snapshot.eta ?? row.eta_minutes,
+    deliveryWhen: snapshot.deliveryWhen ?? row.delivery_when,
+    scheduledAt: snapshot.scheduledAt ?? row.scheduled_at,
+    branchReceivedAt: snapshot.branchReceivedAt ?? row.branch_received_at,
+  }, updatedAt, row.created_at);
+}
+
+const HISTORY_PAGE_SIZE = 50;
+type HistoryPosition = { at: string; source: number; id: string };
+
+function readHistoryCursor(value: any): HistoryPosition | null {
+  if (typeof value?.at !== "string" || value.at.length > 40 || !Number.isFinite(Date.parse(value.at)) ||
+    (value.source !== 0 && value.source !== 1) ||
+    typeof value.id !== "string" || !value.id.length || value.id.length > 128) return null;
+  return { at: value.at, source: value.source, id: value.id };
+}
+
+function historyPosition(row: any): HistoryPosition {
+  return { at: row.page_at, source: row.page_source, id: row.page_id };
+}
+
+function historyEntry(entry: any) {
+  const row = entry.data;
+  const position = historyPosition(entry);
+  if (entry.page_source === 1) {
     const snapshot = row.snapshot || {};
     return {
       orderNo: row.order_no || row.order_id,
+      historyPosition: position,
       status: snapshot.status || row.status,
       serviceType: snapshot.serviceType || "delivery",
       branch: snapshot.branch || "",
@@ -355,13 +438,13 @@ async function orderHistory(customerId: string) {
       total: num(snapshot.finalTotal),
       deliveryFee: num(snapshot.deliveryFee),
       discount: num(snapshot.discount),
-      eta: snapshot.eta == null ? null : Number(snapshot.eta),
+      ...deliveryTracking(row.status, snapshot, row.updated_at, row.created_at),
       promoCode: snapshot.promoCode || "",
     };
-  });
-  const seen = new Set(normalized.map((order: any) => String(order.orderNo)));
-  const legacy = legacyRows.filter((row: any) => !seen.has(String(row.order_no || row.id))).map((row: any) => ({
+  }
+  return {
     orderNo: row.order_no || row.id,
+    historyPosition: position,
     status: row.status,
     serviceType: row.legacy_payload?.serviceType || "delivery",
     branch: row.legacy_payload?.branch || "",
@@ -373,12 +456,40 @@ async function orderHistory(customerId: string) {
     total: num(row.final_total),
     deliveryFee: num(row.delivery_fee),
     discount: num(row.discount),
-    eta: row.eta_minutes == null ? null : Number(row.eta_minutes),
+    ...legacyDeliveryTracking(row),
     promoCode: row.legacy_payload?.promoCode || "",
-  }));
-  return [...normalized, ...legacy]
-    .sort((a: any, b: any) => Date.parse(String(b.createdAt || "")) - Date.parse(String(a.createdAt || "")))
-    .slice(0, 50);
+  };
+}
+
+async function historyRows(customerId: string, cursor: HistoryPosition | null, orderNos: string[] | null = null) {
+  const result = await rpc("cc_customer_order_history_page_v1", {
+    p_customer_id: customerId,
+    p_before_at: cursor?.at ?? null,
+    p_before_source: cursor?.source ?? null,
+    p_before_id: cursor?.id ?? null,
+    p_order_nos: orderNos,
+  });
+  if (!result.response.ok || !Array.isArray(result.body)) throw new Error("Could not load order history");
+  return result.body;
+}
+
+async function orderHistory(customerId: string, cursor: HistoryPosition | null = null, refresh: unknown = null) {
+  const active = !cursor && Array.isArray(refresh) ? [...new Set(refresh.slice(0, HISTORY_PAGE_SIZE)
+    .filter(no => typeof no === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(no)))] : [];
+  const [rows, updates] = await Promise.all([
+    historyRows(customerId, cursor),
+    active.length ? historyRows(customerId, null, active) : [],
+  ]);
+  const page = rows.slice(0, HISTORY_PAGE_SIZE);
+  return {
+    orders: page.map(historyEntry),
+    nextCursor: rows.length > HISTORY_PAGE_SIZE ? historyPosition(page[page.length - 1]) : null,
+    updates: updates.map(historyEntry),
+  };
+}
+
+class CustomerOrderNotFound extends Error {
+  constructor() { super("Order not found"); }
 }
 
 async function trackedOrder(customerId: string, orderNoRaw: unknown) {
@@ -403,19 +514,19 @@ async function trackedOrder(customerId: string, orderNoRaw: unknown) {
       dispatchedAt: snapshot.dispatchedAt || null,
       deliveredAt: snapshot.deliveredAt || null,
       cancelledAt: snapshot.cancelledAt || null,
-      eta: snapshot.eta == null ? null : Number(snapshot.eta),
+      ...deliveryTracking(current.status, snapshot, current.updated_at, current.created_at),
       subtotal: num(snapshot.subtotal),
       deliveryFee: num(snapshot.deliveryFee),
       discount: num(snapshot.discount),
       finalTotal: num(snapshot.finalTotal),
       promoCode: snapshot.promoCode || "",
-      address: snapshot.address || {},
+      address: { ...snapshot.address, ...orderAddress(snapshot.address, snapshot.phone) },
       items: Array.isArray(snapshot.items) ? snapshot.items : [],
       events,
     };
   }
   const orders = await readRows(`cc_orders_core?select=*&customer_id=eq.${encodeURIComponent(customerId)}&order_no=eq.${encodeURIComponent(orderNo)}&limit=1`);
-  if (!orders.length) throw new Error("Order not found");
+  if (!orders.length) throw new CustomerOrderNotFound();
   const o = orders[0];
   const [items, legacyEvents, currentRows] = await Promise.all([
     readRows(`cc_order_items_core?select=line_no,sku,name_snapshot,category_snapshot,quantity,base_price,unit_price,line_total,item_note,modifiers_snapshot&order_id=eq.${encodeURIComponent(o.id)}&order=line_no.asc`),
@@ -443,14 +554,19 @@ async function trackedOrder(customerId: string, orderNoRaw: unknown) {
     dispatchedAt: snapshot.dispatchedAt || o.dispatched_at,
     deliveredAt: snapshot.deliveredAt || o.delivered_at,
     cancelledAt: snapshot.cancelledAt || o.cancelled_at,
-    eta: snapshot.eta == null ? (o.eta_minutes == null ? null : Number(o.eta_minutes)) : Number(snapshot.eta),
+    ...legacyDeliveryTracking(o, snapshot, current.status ?? o.status, current.updated_at ?? o.updated_at),
     subtotal: num(snapshot.subtotal ?? o.subtotal),
     deliveryFee: num(snapshot.deliveryFee ?? o.delivery_fee),
     discount: num(snapshot.discount ?? o.discount),
     finalTotal: num(snapshot.finalTotal ?? o.final_total),
     promoCode: snapshot.promoCode || o.legacy_payload?.promoCode || "",
-    address: snapshot.address || o.address_snapshot || {},
+    address: {
+      ...(snapshot.address || o.address_snapshot),
+      ...orderAddress(snapshot.address || o.address_snapshot, snapshot.phone || o.legacy_payload?.phone),
+    },
     items,
+    // The current snapshot can contain approved edits to the imported item rows.
+    confirmedItems: confirmationItems(snapshot.items),
     events,
   };
 }
@@ -566,7 +682,11 @@ Deno.serve(async (req) => {
       return json(result);
     }
 
-    if (action === "orders") return json({ orders: await orderHistory(customer.id) });
+    if (action === "orders") {
+      const cursor = readHistoryCursor(body.cursor);
+      if (body.cursor != null && !cursor) return json({ error: "Invalid order history cursor" }, 400);
+      return json(await orderHistory(customer.id, cursor, body.refreshOrderNos));
+    }
     if (action === "track") return json({ order: await trackedOrder(customer.id, body.orderNo) });
     if (action === "complaint-submit")
       return json(await submitComplaint(rest, customer, body, (orderNo) => trackedOrder(customer.id, orderNo)));
@@ -575,6 +695,7 @@ Deno.serve(async (req) => {
   } catch (error) {
     if (error instanceof ComplaintError) return json({ error: error.message }, error.status);
     if (error instanceof CustomerCreateError) return json({ error: error.message }, error.status);
+    if (error instanceof CustomerOrderNotFound) return json({ error: error.message }, 404);
     console.error(error);
     const message = error instanceof Error ? error.message : String(error);
     return json({ error: message || "Server error" }, 409);
