@@ -14,11 +14,13 @@ import java.util.TimeZone;
 final class OrderModel {
     // The branch sorts and displays the same timestamp format on every order update.
     // SimpleDateFormat is mutable, so each thread keeps its own formatter.
-    private static final ThreadLocal<SimpleDateFormat> UTC_TIMESTAMP_FORMAT = ThreadLocal.withInitial(() -> {
-        SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US);
-        format.setTimeZone(TimeZone.getTimeZone("UTC"));
-        return format;
-    });
+    private static final ThreadLocal<SimpleDateFormat> UTC_TIMESTAMP_FORMAT = new ThreadLocal<SimpleDateFormat>() {
+        @Override protected SimpleDateFormat initialValue() {
+            SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US);
+            format.setTimeZone(TimeZone.getTimeZone("UTC"));
+            return format;
+        }
+    };
 
     final JSONObject raw;
     final int contentVersion;
