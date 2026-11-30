@@ -175,11 +175,12 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     @Override protected void onDestroy(){
         if(orderNoticeDialog!=null){orderNoticeDialog.setOnDismissListener(null);orderNoticeDialog.dismiss();orderNoticeDialog=null;}
         if(terminalExitDialog!=null){terminalExitDialog.dismiss();terminalExitDialog=null;}
+        dismissPrintReview();
         main.removeCallbacksAndMessages(null);repo.removeListener(this);alarm.release();printer.unbind(this);printerWorker.shutdownNow();super.onDestroy();
     }
 
-    @Override protected void onStart(){super.onStart();if(repo!=null&&repo.hasSession())main.post(()->{scheduleAlarmAfterVisibleFrame();checkActionAlerts();if(repo.needsPrintReview())showPrintReview();});}
-    @Override protected void onStop(){if(alarm!=null){alarm.setActive(false);alarm.setAttentionActive(false);}super.onStop();}
+    @Override protected void onStart(){super.onStart();activityStarted=true;if(repo!=null&&repo.hasSession())main.post(()->{scheduleAlarmAfterVisibleFrame();checkActionAlerts();if(repo.needsPrintReview())showPrintReview(false);});}
+    @Override protected void onStop(){activityStarted=false;if(alarm!=null){alarm.setActive(false);alarm.setAttentionActive(false);}super.onStop();}
 
     private void requestNotificationPermissionIfNeeded(){
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
@@ -192,6 +193,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     private String ct(String key,String en,String ar){return Ui.label(key,lang.isArabic(),lang.t(en,ar));}
 
     private void showLogin(String message){
+        dismissPrintReview();
         if(feedbackHideRunnable!=null){main.removeCallbacks(feedbackHideRunnable);feedbackHideRunnable=null;}feedbackBanner=null;
         optimisticManualBusy=null;optimisticBranchDelay=null;areaBusy.clear();optimisticAreaOverrides.clear();
         serverSyncConfirmed=false;hasConnectionState=false;alarm.setActive(false);alarm.setAttentionActive(false);
@@ -1222,6 +1224,9 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
             TextView test=settingsActionButton("components.settings.printerTestButtonStyle",ct("settings.testPrinter","TEST PRINTER","اختبار الطابعة"));LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.PRINTER_TEST_BUTTON_HEIGHT_DP));tp.topMargin=Ui.dp(this,14);printerCard.addView(test,tp);
             printerTestResult=Ui.text(this,lastPrinterTestMessage,14,lastPrinterTestMessage.isEmpty()?Ui.MUTED:lastPrinterTestOk?Ui.GREEN:Ui.RED_DARK,true);printerTestResult.setGravity(Gravity.CENTER);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);rp.topMargin=Ui.dp(this,lastPrinterTestMessage.isEmpty()?2:8);printerCard.addView(printerTestResult,rp);
             test.setOnClickListener(v->runPrinterTest());
+            addPrintReviewButton(printerCard);
+        }else{
+            addPrintReviewButton(page);
         }
 
         if(Ui.bool("visibility.settingsSound",true)){
@@ -1300,32 +1305,63 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         TextView test=Ui.primaryButton(this,lang.t("TEST PRINTER","اختبار الطابعة"));LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.PRINTER_TEST_BUTTON_HEIGHT_DP));tp.topMargin=Ui.dp(this,18);page.addView(test,tp);
         printerTestResult=Ui.text(this,"",14,Ui.MUTED,true);printerTestResult.setGravity(Gravity.CENTER);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);rp.topMargin=Ui.dp(this,12);page.addView(printerTestResult,rp);
         test.setOnClickListener(v->runPrinterTest());
-        TextView review=Ui.secondaryButton(this,lang.t("Review unconfirmed receipts","مراجعة الإيصالات غير المؤكدة"));
-        page.addView(review,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,56)));
-        review.setOnClickListener(v->showPrintReview());
+        addPrintReviewButton(page);
     }
 
     private String printerStatusLabel(){String s=printer.statusMessage();if(!lang.isArabic())return s;if("Ready".equals(s))return "جاهزة";if(s.contains("initializing"))return "جارٍ تهيئة الطابعة";if(s.contains("out of paper"))return "نفد ورق الطابعة";if(s.contains("overheating"))return "حرارة الطابعة مرتفعة";if(s.contains("cover is open"))return "غطاء الطابعة مفتوح";if(s.contains("not available")||s.contains("does not exist"))return "الطابعة المدمجة غير متوفرة";if(s.contains("hardware"))return "خلل في الطابعة";if(s.contains("service error"))return "خطأ في خدمة الطابعة";return "حالة الطابعة غير معروفة";}
 
-    private boolean printReviewOpen;
-    private void showPrintReview(){
-        if(printReviewOpen||isFinishing())return;printReviewOpen=true;
+    private boolean activityStarted, printReviewLoading;
+    private AlertDialog printReviewDialog;
+
+    private void addPrintReviewButton(LinearLayout parent){
+        TextView review=Ui.secondaryButton(this,lang.t("Review unconfirmed receipts","مراجعة الإيصالات غير المؤكدة"));
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,56));
+        params.topMargin=Ui.dp(this,8);
+        parent.addView(review,params);
+        review.setOnClickListener(v->showPrintReview(true));
+    }
+
+    private void dismissPrintReview(){
+        printReviewLoading=false;
+        if(printReviewDialog!=null)printReviewDialog.dismiss();
+        printReviewDialog=null;
+    }
+
+    private boolean canShowPrintReview(){
+        return activityStarted&&!isFinishing()&&!isDestroyed()&&repo.hasSession();
+    }
+
+    private void showPrintReview(boolean showEmptyResult){
+        if(!canShowPrintReview()||printReviewLoading||printReviewDialog!=null)return;
+        printReviewLoading=true;
         repo.reviewPrintJobs("",0,"",(ok,error,jobs)->{
-            if(isFinishing()){printReviewOpen=false;return;}
-            if(!ok){printReviewOpen=false;feedbackError(uiMessage(error));return;}
-            if(jobs.length()==0){printReviewOpen=false;feedbackSuccess(lang.t("No receipts need review","لا توجد إيصالات تحتاج مراجعة"));return;}
-            JSONObject job=jobs.optJSONObject(0);if(job==null){printReviewOpen=false;return;}
-            new AlertDialog.Builder(this).setTitle(lang.t("Check receipt #","تحقق من إيصال #")+job.optString("orderId"))
+            printReviewLoading=false;
+            if(!canShowPrintReview())return;
+            if(!ok){feedbackError(uiMessage(error));return;}
+            JSONObject job=jobs.optJSONObject(0);
+            if(job==null){
+                if(showEmptyResult)feedbackSuccess(lang.t("No receipts need review","لا توجد إيصالات تحتاج مراجعة"));
+                return;
+            }
+            AlertDialog dialog=new AlertDialog.Builder(this).setTitle(lang.t("Check receipt #","تحقق من إيصال #")+job.optString("orderId"))
                 .setMessage(lang.t("Printing could not be confirmed. Inspect the actual paper. Choose printed only if the COMPLETE receipt is present. Otherwise request one new copy; duplicates are possible.","لم يتم تأكيد الطباعة. افحص الورق فعلياً. اختر تمت الطباعة فقط إذا كان الإيصال كاملاً. وإلا اطلب نسخة جديدة؛ قد توجد نسخة مكررة."))
                 .setNegativeButton(lang.t("Later","لاحقاً"),null)
                 .setNeutralButton(lang.t("Print another copy","طباعة نسخة أخرى"),(d,w)->resolvePrintReview(job,"retry"))
-                .setPositiveButton(lang.t("Complete receipt is present","الإيصال الكامل موجود"),(d,w)->resolvePrintReview(job,"printed"))
-                .setOnDismissListener(d->printReviewOpen=false).show();
+                .setPositiveButton(lang.t("Complete receipt is present","الإيصال الكامل موجود"),(d,w)->resolvePrintReview(job,"printed")).create();
+            printReviewDialog=dialog;
+            dialog.setOnDismissListener(d->{if(printReviewDialog==dialog)printReviewDialog=null;});
+            dialog.show();
         });
     }
+
     private void resolvePrintReview(JSONObject job,String decision){
         repo.reviewPrintJobs(job.optString("jobId"),job.optInt("attempts"),decision,(ok,error,ignored)->{
-            if(!ok)feedbackError(uiMessage(error));else{feedbackSuccess(lang.t("Review recorded","تم حفظ المراجعة"));showPrintReview();}
+            if(!ok){if(canShowPrintReview())feedbackError(uiMessage(error));return;}
+            OrderReceiverService.refreshIfRunning();
+            if(canShowPrintReview()){
+                feedbackSuccess(lang.t("Review recorded","تم حفظ المراجعة"));
+                showPrintReview(false);
+            }
         });
     }
     private void confirmLogout(){new AlertDialog.Builder(this).setTitle(lang.t("Sign out?","تسجيل الخروج؟")).setMessage(lang.t("This stops order receiving on this branch terminal until someone signs in again.","سيؤدي ذلك إلى إيقاف استقبال الطلبات على جهاز الفرع حتى يتم تسجيل الدخول مرة أخرى.")).setNegativeButton(lang.t("Keep Receiving","استمرار الاستقبال"),null).setPositiveButton(lang.t("Sign Out","خروج"),(d,w)->{alarm.setActive(false);alarm.setAttentionActive(false);if(orderNoticeDialog!=null){orderNoticeDialog.setOnDismissListener(null);orderNoticeDialog.dismiss();orderNoticeDialog=null;}app.stopOrderReceiver();repo.logout((ok,error)->showLogin(null));}).show();}
@@ -1508,7 +1544,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         if(latest==null||!noticeStillPending(latest,orderNoticeType)||!orderNoticeKey.equals(latestKey)){if(alarm!=null)alarm.setAttentionActive(false);dialog.dismiss();}
     }
 
-    @Override public void onStateChanged(Set<String> keys){if(keys!=null&&keys.contains("print_review")&&repo.needsPrintReview())showPrintReview();markDirtyScreens(keys);renderRelevant(keys);dirtyScreens.remove(screen);if(keys==null||keys.contains("cc6_orders")){reconcileOpenOrderNotice();checkActionAlerts();}}
+    @Override public void onStateChanged(Set<String> keys){if(keys!=null&&keys.contains("print_review")&&repo.needsPrintReview())showPrintReview(false);markDirtyScreens(keys);renderRelevant(keys);dirtyScreens.remove(screen);if(keys==null||keys.contains("cc6_orders")){reconcileOpenOrderNotice();checkActionAlerts();}}
     @Override public void onConnectionChanged(boolean online,String message){
         if(online)serverSyncConfirmed=true;
         boolean changed=!hasConnectionState||lastConnectionOnline!=online;
