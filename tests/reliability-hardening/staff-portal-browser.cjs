@@ -426,11 +426,11 @@ async function main() {
     await createCategory('مشاوي مشتركة', 'both');
     const pair = siteCategories.find(category => category.name_ar === 'مشاوي مشتركة');
     assert.equal(pair.source_category_id, coreCategories.find(category => category.legacy_name === 'مشاوي مشتركة').id);
-    const staffCategoryRow = categories.locator('.category-manager-row').filter({ hasText: 'مشاوي مشتركة' });
+    const staffCategoryRow = categories.locator('[data-category="' + encodeURIComponent('مشاوي مشتركة') + '"]');
     await staffCategoryRow.getByRole('button', { name: 'Edit', exact: true }).click();
     await staffCategoryRow.locator('[data-role="category-edit-name"]').fill('مشاوي الموظفين');
     await staffCategoryRow.getByRole('button', { name: 'Save', exact: true }).click();
-    await categories.locator('.category-manager-name').getByText('مشاوي الموظفين', { exact: true }).waitFor();
+    await categories.getByText('مشاوي الموظفين', { exact: true }).waitFor();
     assert.equal(pair.source_category_id, coreCategories.find(category => category.legacy_name === 'مشاوي الموظفين').id);
     assert.equal(pair.name_ar, 'مشاوي مشتركة');
     await categories.getByText('Website categories', { exact: true }).click();
