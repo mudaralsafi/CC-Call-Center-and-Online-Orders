@@ -6,7 +6,9 @@ import android.os.Looper;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -31,22 +33,29 @@ final class NativeRepository {
     interface OrderCallback { void done(boolean ok, String error, OrderModel order); }
     interface SimpleCallback { void done(boolean ok, String error); }
     interface PrintJobsCallback { void done(boolean ok, String error, JSONArray jobs); }
-    interface HistoryCallback { void done(boolean ok, JSONArray rows, JSONObject nextCursor); }
+    interface HistoryCallback { void done(boolean ok, List<OrderModel> rows, JSONObject nextCursor); }
     private final AtomicLong historyRequestGeneration = new AtomicLong(0);
-    private final ExecutorService historyWorker = Executors.newSingleThreadExecutor(r -> {
+    private final ExecutorService historyWorker = Executors.newFixedThreadPool(2, r -> {
         Thread t=new Thread(r,"cc-native-history");t.setDaemon(true);return t;
     });
 
     void loadHistory(String kind,String query,String date,JSONObject cursor,HistoryCallback callback) {
         final SessionContext context=sessionContext();
         final long generation=historyRequestGeneration.incrementAndGet();
-        if(context==null){callback.done(false,new JSONArray(),null);return;}
+        if(context==null){callback.done(false,Collections.emptyList(),null);return;}
         historyWorker.execute(()->{
             if(generation!=historyRequestGeneration.get())return;
             try{
                 ApiClient.Result result=api.orderHistory(context.session.token,kind,query,date,cursor);
-                postIfCurrent(context,()->{if(generation==historyRequestGeneration.get())callback.done(result.ok(),result.body.optJSONArray("rows"),result.body.optJSONObject("nextCursor"));});
-            }catch(Exception e){postIfCurrent(context,()->{if(generation==historyRequestGeneration.get())callback.done(false,new JSONArray(),null);});}
+                if(generation!=historyRequestGeneration.get())return;
+                JSONArray data=result.body.optJSONArray("rows");
+                List<OrderModel> rows=new ArrayList<>();
+                if(data!=null)for(int i=0;i<data.length();i++){
+                    JSONObject row=data.optJSONObject(i);
+                    if(row!=null)rows.add(new OrderModel(row));
+                }
+                postIfCurrent(context,()->{if(generation==historyRequestGeneration.get())callback.done(result.ok()&&data!=null,rows,result.body.optJSONObject("nextCursor"));});
+            }catch(Exception e){postIfCurrent(context,()->{if(generation==historyRequestGeneration.get())callback.done(false,Collections.emptyList(),null);});}
         });
     }
 

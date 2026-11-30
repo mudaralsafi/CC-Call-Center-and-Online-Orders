@@ -2,10 +2,8 @@ package com.citycentercallcenter;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.app.Dialog;
-import android.app.ProgressDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -27,16 +25,16 @@ import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.BaseAdapter;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -49,7 +47,6 @@ import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
 import java.util.Date;
-import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -75,9 +72,11 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Set<String> orderActionsInFlight=new HashSet<>();
     private final Set<String> printJobsInFlight=Collections.newSetFromMap(new ConcurrentHashMap<String,Boolean>());
-    private final Map<Screen,View> screenViews=new java.util.EnumMap<>(Screen.class);
+    private View homePage;
+    private boolean homeDirty;
+    private Screen renderedScreen;
+    private Bitmap brandLogo;
     private final Map<Screen,TextView> drawerPageViews=new java.util.EnumMap<>(Screen.class);
-    private final Set<Screen> dirtyScreens=EnumSet.noneOf(Screen.class);
 
     private FrameLayout root;
     private LinearLayout shell;
@@ -112,7 +111,9 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     private LinearLayout categoryRow;
     private LinearLayout availabilityList;
     private TextView availabilityResetButton,modifierResetButton,areaResetButton;
-    private LinearLayout areaList;
+    private ListView areaList;
+    private AreaAdapter areaAdapter;
+    private TextView areaSummary, areaEmpty, areaRetry;
     private String availabilityCategory="";
     private String availabilityFilter="all";
     private String availabilityQuery="";
@@ -126,7 +127,10 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     private final Map<String,JSONObject> optimisticAreaOverrides=new HashMap<>();
 
     private EditText historySearch;
-    private LinearLayout historyList;
+    private ListView historyList;
+    private HistoryAdapter historyAdapter;
+    private LinearLayout historyNavigation;
+    private TextView historyPreviousButton, historyNextButton, historyMessage, historyRetry;
     private String historyKind="delivered";
     private String historyQuery="";
     private TextView historyDelivered,historyCancelled,historyFailed,historyDateButton,historyDateClear;
@@ -134,11 +138,14 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     private TextView printerStatusText,printerTestResult,diagnosticsText,soundTestButton,soundTestResult;
     private String lastPrinterTestMessage="",lastSoundTestMessage="";
     private boolean lastPrinterTestOk,lastSoundTestOk;
-    private AlertDialog orderNoticeDialog;
+    private String printerStatus="";
+    private boolean printerStatusLoading;
+    private long lastPrinterStatusCheckMs;
+    private BranchDialog orderNoticeDialog;
     private String orderNoticeKey="";
     private String orderNoticeType="";
     private String orderNoticeOrderId="";
-    private AlertDialog terminalExitDialog;
+    private BranchDialog terminalExitDialog;
 
     private boolean serverSyncConfirmed;
     private boolean hasConnectionState;
@@ -146,11 +153,11 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     private long lastUiConfigKickMs;
     private long alarmRenderGeneration;
     private long historyRenderGeneration;
+    private boolean historyRefreshPending;
     private JSONObject historyCursor;
     private final ArrayList<JSONObject> historyPrevious=new ArrayList<>();
     private String historyFilterKey="";
     private boolean historyLoading;
-    private long lastDiagnosticsRenderMs;
     private final Map<String,View> availabilityRowViews=new HashMap<>();
     private final Map<String,FrameLayout> availabilityToggleViews=new HashMap<>();
 
@@ -194,6 +201,10 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
 
     private void showLogin(String message){
         dismissPrintReview();
+        clearHomeRefs();
+        clearTransientScreenRefs();
+        content=null;drawerLayer=null;connectionChip=null;
+        screen=Screen.HOME;
         if(feedbackHideRunnable!=null){main.removeCallbacks(feedbackHideRunnable);feedbackHideRunnable=null;}feedbackBanner=null;
         optimisticManualBusy=null;optimisticBranchDelay=null;areaBusy.clear();optimisticAreaOverrides.clear();
         serverSyncConfirmed=false;hasConnectionState=false;alarm.setActive(false);alarm.setAttentionActive(false);
@@ -201,7 +212,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         if(!repo.hasSession())app.stopOrderReceiver();
         LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setGravity(Gravity.CENTER_HORIZONTAL);page.setPadding(Ui.dp(this,Ui.SCREEN_PAD_H_DP*2),Ui.dp(this,Ui.SCREEN_PAD_TOP_DP*2),Ui.dp(this,Ui.SCREEN_PAD_H_DP*2),Ui.dp(this,Ui.SCREEN_PAD_BOTTOM_DP));page.setBackgroundColor(Ui.screenBg("login"));page.setLayoutDirection(lang.direction());
         ScrollView sc=new ScrollView(this);sc.setFillViewport(true);sc.addView(page,new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));setContentView(sc);
-        ImageView logo=new ImageView(this);logo.setScaleType(ImageView.ScaleType.CENTER_INSIDE);try(InputStream in=getAssets().open("city_center_logo_color.png")){logo.setImageBitmap(BitmapFactory.decodeStream(in));}catch(Exception ignored){}
+        ImageView logo=brandLogoView();
         LinearLayout.LayoutParams lpLogo=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.numi("components.login.logoHeightDp",145,80,240)));lpLogo.topMargin=Ui.dp(this,Ui.numi("components.login.logoTopMarginDp",36,0,80));page.addView(logo,lpLogo);
         TextView title=Ui.text(this,ct("login.title","Branch Operations","إدارة الفرع"),Ui.numf("components.login.titleSizeSp",26f,16f,36f),Ui.TEXT,true);title.setGravity(Gravity.CENTER);LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);tp.topMargin=Ui.dp(this,14);page.addView(title,tp);
         TextView subtitle=Ui.text(this,ct("login.subtitle","Fast, native branch control","إدارة سريعة ومباشرة للفرع"),Ui.numf("components.login.subtitleSizeSp",14f,10f,24f),Ui.MUTED,false);subtitle.setGravity(Gravity.CENTER);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);sp.topMargin=Ui.dp(this,6);page.addView(subtitle,sp);
@@ -239,10 +250,10 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
 
     private void buildShell(){
         if(feedbackHideRunnable!=null){main.removeCallbacks(feedbackHideRunnable);feedbackHideRunnable=null;}feedbackBanner=null;
-        screenViews.clear();
         drawerPageViews.clear();
-        dirtyScreens.clear();
+        clearHomeRefs();
         clearTransientScreenRefs();
+        renderedScreen=null;
         root=new FrameLayout(this);root.setBackgroundColor(Ui.BG);root.setLayoutDirection(lang.direction());setContentView(root);
         shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);root.addView(shell,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
         shell.addView(buildToolbar(),new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.TOOLBAR_HEIGHT_DP)));
@@ -265,11 +276,25 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
 
     private View buildToolbar(){
         LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(Ui.dp(this,Ui.TOOLBAR_PAD_H_DP),0,Ui.dp(this,Ui.TOOLBAR_PAD_H_DP),0);bar.setBackgroundColor(Ui.colorPath("components.toolbar.bg",Ui.SURFACE));bar.setElevation(Ui.dp(this,Ui.TOOLBAR_ELEVATION_DP));
-        TextView menu=Ui.text(this,"☰",Ui.numf("components.toolbar.menuTextSizeSp",28f,18f,38f),Ui.colorPath("components.toolbar.menuText",Ui.TEXT),false);menu.setGravity(Gravity.CENTER);menu.setMinWidth(Ui.dp(this,Ui.TOOLBAR_MENU_SIZE_DP));menu.setMinHeight(Ui.dp(this,Ui.TOOLBAR_MENU_SIZE_DP));menu.setBackground(Ui.ripple(this,Ui.colorPath("components.toolbar.menuBg",Ui.SURFACE),Ui.BUTTON_RADIUS));menu.setClickable(true);menu.setFocusable(true);Ui.attachPressScale(menu);bar.addView(menu,new LinearLayout.LayoutParams(Ui.dp(this,Ui.TOOLBAR_MENU_SIZE_DP),Ui.dp(this,Ui.TOOLBAR_MENU_SIZE_DP)));menu.setOnClickListener(v->openDrawer());
+        TextView menu=Ui.text(this,"☰",Ui.numf("components.toolbar.menuTextSizeSp",28f,18f,38f),Ui.colorPath("components.toolbar.menuText",Ui.TEXT),false);menu.setContentDescription(lang.t("Open menu","فتح القائمة"));menu.setGravity(Gravity.CENTER);menu.setMinWidth(Ui.dp(this,Ui.TOOLBAR_MENU_SIZE_DP));menu.setMinHeight(Ui.dp(this,Ui.TOOLBAR_MENU_SIZE_DP));menu.setBackground(Ui.ripple(this,Ui.colorPath("components.toolbar.menuBg",Ui.SURFACE),Ui.BUTTON_RADIUS));menu.setClickable(true);menu.setFocusable(true);Ui.attachPressScale(menu);bar.addView(menu,new LinearLayout.LayoutParams(Ui.dp(this,Ui.TOOLBAR_MENU_SIZE_DP),Ui.dp(this,Ui.TOOLBAR_MENU_SIZE_DP)));menu.setOnClickListener(v->openDrawer());
         toolbarTitle=Ui.text(this,ct("toolbar.title","City Center","سيتي سنتر"),Ui.TOOLBAR_TITLE_SIZE_SP,Ui.colorPath("components.toolbar.titleText",Ui.TEXT),true);toolbarTitle.setSingleLine(true);toolbarTitle.setGravity(lang.isArabic()?Gravity.RIGHT|Gravity.CENTER_VERTICAL:Gravity.LEFT|Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams tlp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1);tlp.leftMargin=Ui.dp(this,8);tlp.rightMargin=Ui.dp(this,8);bar.addView(toolbarTitle,tlp);
         connectionChip=Ui.text(this,ct("toolbar.connecting","CONNECTING","جاري الاتصال"),Ui.CONNECTION_TEXT_SIZE_SP,Ui.GREEN,true);connectionChip.setGravity(Gravity.CENTER);connectionChip.setPadding(Ui.dp(this,9),Ui.dp(this,5),Ui.dp(this,9),Ui.dp(this,5));connectionChip.setBackground(Ui.roundRect(Ui.GREEN_SOFT,999,this));bar.addView(connectionChip);
         toolbarHome=Ui.text(this,"⌂",26,Ui.TEXT,true);toolbarHome.setContentDescription(lang.t("Home","الرئيسية"));toolbarHome.setGravity(Gravity.CENTER);toolbarHome.setMinWidth(Ui.dp(this,48));toolbarHome.setMinHeight(Ui.dp(this,48));toolbarHome.setBackground(Ui.ripple(this,Ui.SURFACE,999));toolbarHome.setOnClickListener(v->showScreen(Screen.HOME));LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(Ui.dp(this,48),Ui.dp(this,48));hp.setMarginStart(Ui.dp(this,6));bar.addView(toolbarHome,hp);
         return bar;
+    }
+
+    private ImageView brandLogoView(){
+        ImageView logo=new ImageView(this);
+        logo.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        if(brandLogo==null){
+            try(InputStream stream=getAssets().open("city_center_logo_color.png")){
+                BitmapFactory.Options options=new BitmapFactory.Options();
+                options.inSampleSize=2;
+                brandLogo=BitmapFactory.decodeStream(stream,null,options);
+            }catch(Exception e){Log.w("CityCenterNative","Could not load branch logo",e);}
+        }
+        logo.setImageBitmap(brandLogo);
+        return logo;
     }
 
     private void buildDrawer(){
@@ -285,8 +310,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         drawerPanel.removeAllViews();
         drawerPageViews.clear();
         TextView close=Ui.text(this,"×",28,Ui.TEXT,true);close.setGravity(Gravity.CENTER);close.setContentDescription(lang.t("Close menu","إغلاق القائمة"));close.setBackground(Ui.ripple(this,Ui.SURFACE_ALT,999));close.setOnClickListener(v->closeDrawer());LinearLayout.LayoutParams closeP=new LinearLayout.LayoutParams(Ui.dp(this,44),Ui.dp(this,44));closeP.gravity=lang.isArabic()?Gravity.LEFT:Gravity.RIGHT;drawerPanel.addView(close,closeP);
-        ImageView logo=new ImageView(this);logo.setScaleType(ImageView.ScaleType.CENTER_INSIDE);try(InputStream in=getAssets().open("city_center_logo_color.png")){logo.setImageBitmap(BitmapFactory.decodeStream(in));}catch(Exception ignored){}
-        LinearLayout.LayoutParams logoP=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.DRAWER_LOGO_HEIGHT_DP));logoP.bottomMargin=Ui.dp(this,4);if(Ui.SHOW_DRAWER_LOGO)drawerPanel.addView(logo,logoP);
+        LinearLayout.LayoutParams logoP=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.DRAWER_LOGO_HEIGHT_DP));logoP.bottomMargin=Ui.dp(this,4);if(Ui.SHOW_DRAWER_LOGO)drawerPanel.addView(brandLogoView(),logoP);
         TextView info=Ui.text(this,lang.display(branch())+"\nSTAGING v"+BuildConfig.VERSION_NAME.replaceFirst("-.*$",""),17,Ui.TEXT,true);info.setGravity(Gravity.CENTER);LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);ip.bottomMargin=Ui.dp(this,16);drawerPanel.addView(info,ip);
         boolean settingsAdded=false,areasAdded=false;
         for(String nav:Ui.drawerOrder()){
@@ -309,7 +333,8 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         x.setBackground(Ui.roundRect(selected?Ui.colorPath("components.drawer.selectedBg",Ui.DARK):Ui.colorPath("components.drawer.bg",Ui.SURFACE),Ui.BUTTON_RADIUS,this));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.DRAWER_ITEM_HEIGHT_DP));p.bottomMargin=Ui.dp(this,3);drawerPanel.addView(x,p);
         drawerPageViews.put(target,x);
-        x.setOnClickListener(v->{closeDrawer();main.post(()->showScreen(target));});
+        x.setSelected(selected);
+        x.setOnClickListener(v->showScreen(target));
         return x;
     }
 
@@ -324,59 +349,64 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     }
     private void updateDrawerSelection(){
         for(Map.Entry<Screen,TextView> e:drawerPageViews.entrySet()){
-            TextView x=e.getValue();if(x==null)continue;boolean selected=e.getKey()==screen;
+            TextView x=e.getValue();boolean selected=e.getKey()==screen;
+            if(x.isSelected()==selected)continue;
+            x.setSelected(selected);
             x.setTextColor(selected?Ui.colorPath("components.drawer.selectedText",Ui.ON_STRONG):Ui.colorPath("components.drawer.itemText",Ui.TEXT));
             x.setTypeface(Typeface.create(selected?"sans-serif-medium":"sans-serif",Typeface.NORMAL));
             x.setBackground(Ui.roundRect(selected?Ui.colorPath("components.drawer.selectedBg",Ui.DARK):Ui.colorPath("components.drawer.bg",Ui.SURFACE),Ui.BUTTON_RADIUS,this));
         }
     }
     private void openDrawer(){
-        if(drawerLayer==null||drawerPanel==null)return;drawerLayer.animate().cancel();drawerPanel.animate().cancel();
-        drawerLayer.setAlpha(1f);drawerPanel.setTranslationX(0f);drawerLayer.setVisibility(View.VISIBLE);
+        if(drawerLayer!=null)drawerLayer.setVisibility(View.VISIBLE);
     }
+
     private void closeDrawer(){
-        if(drawerLayer==null||drawerLayer.getVisibility()!=View.VISIBLE)return;drawerLayer.animate().cancel();if(drawerPanel!=null)drawerPanel.animate().cancel();
-        drawerLayer.setVisibility(View.GONE);drawerLayer.setAlpha(1f);if(drawerPanel!=null)drawerPanel.setTranslationX(0f);
+        if(drawerLayer!=null)drawerLayer.setVisibility(View.GONE);
     }
 
     private void showScreen(Screen next){
         if(content==null)return;
         closeDrawer();
+        if(screen==next&&renderedScreen==next)return;
+        if(getCurrentFocus() instanceof EditText)hideKeyboard();
         try{
             screen=next;
             renderScreen();
         }catch(Throwable e){
             Log.e("CityCenterNative","Screen navigation failed: "+next,e);
             screen=Screen.HOME;
-            try{
-                content.removeAllViews();screenViews.clear();dirtyScreens.clear();clearTransientScreenRefs();
-                renderScreen();
-            }catch(Throwable ignored){}
+            renderedScreen=null;
+            clearHomeRefs();
+            try{renderScreen();}catch(Throwable ignored){}
             feedbackError(lang.t("Could not open that screen. Please try again.","تعذر فتح هذه الصفحة. حاول مرة أخرى."));
         }
     }
+
     private void renderScreen(){
-        if(content==null)return;
-        View target=screenViews.get(screen);
-        boolean created=false;
-        if(target==null){
-            // This terminal has limited RAM. Keep only the visible page attached; retaining every
-            // previously visited page caused hundreds of hidden views and long UI/GC pauses.
-            content.removeAllViews();
-            screenViews.clear();
-            clearTransientScreenRefs();
-            int before=content.getChildCount();
-            if(screen==Screen.HOME)showHome();else if(screen==Screen.BRANCH_STATUS)showBranchStatus();else if(screen==Screen.AVAILABILITY)showAvailability();else if(screen==Screen.MODIFIER_AVAILABILITY)showModifierAvailability();else if(screen==Screen.AREAS)showAreas();else if(screen==Screen.HISTORY)showHistory();else if(screen==Screen.SETTINGS)showSettingsPage();else showPrinterSettingsPage();
-            if(content.getChildCount()>before){target=content.getChildAt(content.getChildCount()-1);screenViews.put(screen,target);created=true;}
-        }
+        if(content==null||renderedScreen==screen)return;
+        content.removeAllViews();
+        clearTransientScreenRefs();
+        if(screen==Screen.HOME){
+            // Retain Home only. Management screens can have large view trees.
+            if(homePage==null)showHome();
+            else{
+                content.addView(homePage);
+                if(homeDirty){renderHomeOrders();renderHomeBranchStatus();}
+                updateHomeTimers();
+            }
+            homeDirty=false;
+        }else if(screen==Screen.BRANCH_STATUS)showBranchStatus();
+        else if(screen==Screen.AVAILABILITY)showAvailability();
+        else if(screen==Screen.MODIFIER_AVAILABILITY)showModifierAvailability();
+        else if(screen==Screen.AREAS)showAreas();
+        else if(screen==Screen.HISTORY)showHistory();
+        else if(screen==Screen.SETTINGS)showSettingsPage();
+        else showPrinterSettingsPage();
+        renderedScreen=screen;
         setToolbarTitleForScreen();
         if(toolbarHome!=null)toolbarHome.setVisibility(screen==Screen.HOME?View.GONE:View.VISIBLE);
         updateDrawerSelection();
-        // showX() already performs its initial render. Cached pages only refresh when a relevant state key made them dirty.
-        if(created)dirtyScreens.remove(screen);
-        else if(dirtyScreens.remove(screen))renderRelevant(null);
-        if(target!=null){target.animate().cancel();target.setAlpha(1f);target.setTranslationX(0f);}
-        scheduleAlarmAfterVisibleFrame();
     }
 
     private void setToolbarTitleForScreen(){
@@ -391,20 +421,27 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         else toolbarTitle.setText(ct("nav.printer","Printer Settings","إعدادات الطابعة"));
     }
 
-    private void clearTransientScreenRefs(){
+    private void clearHomeRefs(){
+        homePage=null;homeDirty=false;
         homeScroll=null; homeList=null; homeTimerViews.clear(); homeRenderedOrders.clear(); homeCardViews.clear(); homeEmpty=null; homeEmptyTitle=null; homeEmptySubtitle=null; tabActive=null; tabUpcoming=null;
         branchStatusPanel=null; branchStatusValue=null; branchActiveValue=null; branchDelayValue=null; branchStatusIndicator=null; branchUnavailableAlert=null; branchUnavailableAlertText=null; branchUnavailableAlertCount=null; branchAreaAlertRow=null; branchClosedAreasAlert=null; branchExtraAreasAlert=null;
+    }
+
+    private void clearTransientScreenRefs(){
         branchPageStatusValue=null; branchPageDelayValue=null; busyButton=null; resetDelayButton=null; branchDelay15Button=null; branchDelay30Button=null;
-        availabilitySearch=null; categoryRow=null; availabilityList=null; areaList=null; modifierSearch=null; modifierList=null; areaSearch=null; filterAll=null; filterAvailable=null; filterUnavailable=null; availabilityResetButton=null;modifierResetButton=null;areaResetButton=null;availabilityRowViews.clear(); availabilityToggleViews.clear();
-        historySearch=null; historyList=null; historyDelivered=null; historyCancelled=null; historyFailed=null; historyDateButton=null; historyDateClear=null; printerStatusText=null; printerTestResult=null; diagnosticsText=null;soundTestButton=null;soundTestResult=null;
+        availabilitySearch=null; categoryRow=null; availabilityList=null; areaList=null; areaAdapter=null; areaSummary=null; areaEmpty=null; areaRetry=null; modifierSearch=null; modifierList=null; areaSearch=null; filterAll=null; filterAvailable=null; filterUnavailable=null; availabilityResetButton=null;modifierResetButton=null;areaResetButton=null;availabilityRowViews.clear(); availabilityToggleViews.clear();
+        historySearch=null; historyList=null; historyAdapter=null; historyNavigation=null; historyMessage=null; historyRetry=null; historyPreviousButton=null; historyNextButton=null; historyDelivered=null; historyCancelled=null; historyFailed=null; historyDateButton=null; historyDateClear=null; printerStatusText=null; printerTestResult=null; diagnosticsText=null;soundTestButton=null;soundTestResult=null;
         if(alarm!=null&&alarm.isTestActive())alarm.setTestActive(false);
-        try{hideKeyboard();}catch(Exception ignored){}
+        main.removeCallbacks(historyRefreshRunnable);
+        main.removeCallbacks(managementSearchRunnable);
+        historyRenderGeneration++;
     }
 
     private void showHome(){
         toolbarTitle.setText(lang.display(branch()));
         LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setLayoutDirection(lang.direction());page.setBackgroundColor(Ui.screenBg("home"));content.addView(page,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
 
+        homePage=page;
         LinearLayout status=buildStatusPanel();LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);sp.setMargins(Ui.dp(this,Ui.SCREEN_PAD_H_DP),Ui.dp(this,Ui.SCREEN_PAD_TOP_DP),Ui.dp(this,Ui.SCREEN_PAD_H_DP),Ui.dp(this,8));if(Ui.SHOW_HOME_BRANCH_STATUS)page.addView(status,sp);
 
         // Scheduled order creation is disabled. Legacy scheduled orders remain visible in the normal active list.
@@ -492,7 +529,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         if(tabs==null)return;
         for(int i=0;i<tabs.getChildCount();i++){
             View child=tabs.getChildAt(i);
-            if(child instanceof TextView)styleTab((TextView)child,child==selected);
+            if(child instanceof TextView&&child.isSelected()!=(child==selected))styleTab((TextView)child,child==selected);
         }
     }
     private LinearLayout managementTabs(){
@@ -596,9 +633,13 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
             }
         }
 
-        int closedAreas=0,extraAreas=0;HashSet<String> countedAreaKeys=new HashSet<>();JSONArray assignedAreas=areaAssignmentsForBranch();
+        int closedAreas=0,extraAreas=0;
+        JSONObject overrides=repo.state().areaOverrides();
+        JSONObject nested=st.optJSONObject("areaOverrides");
+        HashSet<String> countedAreaKeys=new HashSet<>();
+        JSONArray assignedAreas=areaAssignmentsForBranch(st);
         for(int i=0;i<assignedAreas.length();i++){
-            JSONObject route=assignedAreas.optJSONObject(i);if(route==null)continue;String key=route.optString("key",route.optString("id",areaKey(route)));if(key.isEmpty()||!countedAreaKeys.add(key))continue;JSONObject override=areaOverride(key);if(override.optBoolean("closed",false))closedAreas++;if(Math.max(0,override.optInt("extraMinutes",0))>0)extraAreas++;
+            JSONObject route=assignedAreas.optJSONObject(i);if(route==null)continue;String key=route.optString("key",route.optString("id",areaKey(route)));if(key.isEmpty()||!countedAreaKeys.add(key))continue;JSONObject override=areaOverride(key,nested,overrides);if(override.optBoolean("closed",false))closedAreas++;if(Math.max(0,override.optInt("extraMinutes",0))>0)extraAreas++;
         }
         if(branchAreaAlertRow!=null){
             boolean showClosed=closedAreas>0,showExtra=extraAreas>0;branchAreaAlertRow.setVisibility(showClosed||showExtra?View.VISIBLE:View.GONE);branchClosedAreasAlert.setVisibility(showClosed?View.VISIBLE:View.GONE);branchExtraAreasAlert.setVisibility(showExtra?View.VISIBLE:View.GONE);
@@ -687,13 +728,13 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setPadding(Ui.dp(this,Ui.SCREEN_PAD_H_DP),Ui.dp(this,Ui.SCREEN_PAD_TOP_DP),Ui.dp(this,Ui.SCREEN_PAD_H_DP),0);page.setLayoutDirection(lang.direction());page.setBackgroundColor(Ui.screenBg("availability"));
         content.addView(page,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
 
-        availabilitySearch=input(lang.t("Search items","ابحث عن مادة"),false);availabilitySearch.setText(availabilityQuery);page.addView(availabilitySearch,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,52)));availabilitySearch.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){availabilityQuery=s.toString();renderAvailabilityItems();}public void afterTextChanged(Editable e){}});
+        availabilitySearch=input(lang.t("Search items","ابحث عن مادة"),false);availabilitySearch.setText(availabilityQuery);page.addView(availabilitySearch,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,52)));availabilitySearch.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){availabilityQuery=s.toString();main.removeCallbacks(managementSearchRunnable);main.postDelayed(managementSearchRunnable,100L);}public void afterTextChanged(Editable e){}});
         LinearLayout filters=managementTabs();
         String[] fk={"all","available","unavailable"};
         String[] fl=lang.isArabic()?new String[]{"الكل","المتوفر","غير المتوفر"}:new String[]{"All","Available","Unavailable"};
         for(int i=0;i<fk.length;i++){
             final String key=fk[i];TextView b=tab(fl[i],key.equals(availabilityFilter));
-            b.setOnClickListener(v->{availabilityFilter=key;selectTab(filters,b);renderAvailabilityItems();});
+            b.setOnClickListener(v->{if(key.equals(availabilityFilter))return;availabilityFilter=key;selectTab(filters,b);renderAvailabilityItems();});
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1);if(i>0)p.setMarginStart(Ui.dp(this,Ui.TAB_GAP_DP));filters.addView(b,p);
         }
         LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.TAB_HEIGHT_DP));fp.topMargin=Ui.dp(this,7);page.addView(filters,fp);
@@ -818,13 +859,13 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
 
     private void showModifierAvailability(){
         LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setPadding(Ui.dp(this,Ui.SCREEN_PAD_H_DP),Ui.dp(this,Ui.SCREEN_PAD_TOP_DP),Ui.dp(this,Ui.SCREEN_PAD_H_DP),0);page.setLayoutDirection(lang.direction());page.setBackgroundColor(Ui.screenBg("availability"));content.addView(page,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
-        modifierSearch=input(lang.t("Search modifiers","ابحث عن إضافة"),false);modifierSearch.setText(modifierQuery);page.addView(modifierSearch,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,52)));modifierSearch.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){modifierQuery=s.toString();renderModifierAvailability();}public void afterTextChanged(Editable e){}});
+        modifierSearch=input(lang.t("Search modifiers","ابحث عن إضافة"),false);modifierSearch.setText(modifierQuery);page.addView(modifierSearch,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,52)));modifierSearch.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){modifierQuery=s.toString();main.removeCallbacks(managementSearchRunnable);main.postDelayed(managementSearchRunnable,100L);}public void afterTextChanged(Editable e){}});
         LinearLayout filters=managementTabs();
         String[] keys={"all","available","unavailable"};
         String[] labels=lang.isArabic()?new String[]{"الكل","المتوفر","غير المتوفر"}:new String[]{"All","Available","Unavailable"};
         for(int i=0;i<keys.length;i++){
             final String key=keys[i];TextView b=tab(labels[i],key.equals(modifierFilter));
-            b.setOnClickListener(v->{modifierFilter=key;selectTab(filters,b);renderModifierAvailability();});
+            b.setOnClickListener(v->{if(key.equals(modifierFilter))return;modifierFilter=key;selectTab(filters,b);renderModifierAvailability();});
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1);if(i>0)p.setMarginStart(Ui.dp(this,Ui.TAB_GAP_DP));filters.addView(b,p);
         }
         LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.TAB_HEIGHT_DP));fp.topMargin=Ui.dp(this,7);page.addView(filters,fp);
@@ -885,7 +926,10 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     private String modifierDisplayText(String text){String clean=text==null?"":text.trim();if(lang.isArabic()){String low=clean.toLowerCase(Locale.US);if("new modifier group".equals(low)||"modifier group".equals(low))return "مجموعة إضافات";if("option".equals(low)||"new option".equals(low))return "إضافة";}return lang.display(clean);}
 
     private void confirmBulkReset(String target,String message,String success){
-        new AlertDialog.Builder(this).setTitle(lang.t("Confirm bulk action","تأكيد الإجراء الشامل")).setMessage(message).setNegativeButton(lang.t("Cancel","إلغاء"),null).setPositiveButton(lang.t("Confirm","تأكيد"),(d,w)->repo.resetBranchOperations(branch(),target,(ok,error)->{if(!ok)feedbackError(error);else feedbackSuccess(success);})).show();
+        confirmation(lang.t("Confirm bulk action","تأكيد الإجراء الشامل"),message,lang.t("Confirm","تأكيد"),
+            lang.t("Cancel","إلغاء"),Ui.ORANGE_DARK,Ui.DARK,()->repo.resetBranchOperations(branch(),target,(ok,error)->{
+                if(!ok)feedbackError(error);else feedbackSuccess(success);
+            })).show();
     }
 
     private boolean areaIncludesBranch(JSONObject route,String target){
@@ -922,12 +966,12 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         return a.isEmpty()?"area":a;
     }
 
-    private JSONObject areaOverride(String areaKey){
-        JSONObject optimistic=optimisticAreaOverrides.get(areaKey);if(optimistic!=null)return OrderModel.deepCopy(optimistic);
-        JSONObject settings=repo.state().branchSettings(branch());JSONObject nested=settings.optJSONObject("areaOverrides");JSONObject selected=nested==null?null:nested.optJSONObject(areaKey);
+    private JSONObject areaOverride(String areaKey, JSONObject nested, JSONObject top){
+        JSONObject optimistic=optimisticAreaOverrides.get(areaKey);if(optimistic!=null)return optimistic;
+        JSONObject selected=nested==null?null:nested.optJSONObject(areaKey);
         // Accept the legacy/top-level state shape as a read fallback while branch_load remains
         // the write authority. This keeps Home and Area Management consistent during migration.
-        JSONObject top=repo.state().areaOverrides();JSONObject byBranch=top.optJSONObject(branch());JSONObject candidate=byBranch==null?null:byBranch.optJSONObject(areaKey);
+        JSONObject byBranch=top.optJSONObject(branch());JSONObject candidate=byBranch==null?null:byBranch.optJSONObject(areaKey);
         JSONObject byArea=top.optJSONObject(areaKey);if(byArea!=null){JSONObject branchValue=byArea.optJSONObject(branch());candidate=newerAreaOverride(candidate,branchValue==null&&byArea.has("closed")?byArea:branchValue);}
         selected=newerAreaOverride(selected,candidate);return selected==null?new JSONObject():selected;
     }
@@ -940,22 +984,53 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         toolbarTitle.setText(lang.t("Area Management","ادارة المناطق"));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(Ui.screenBg("availability"));
         LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setPadding(Ui.dp(this,Ui.SCREEN_PAD_H_DP),Ui.dp(this,Ui.SCREEN_PAD_TOP_DP),Ui.dp(this,Ui.SCREEN_PAD_H_DP),Ui.dp(this,Ui.SCREEN_PAD_BOTTOM_DP));page.setLayoutDirection(lang.direction());
-        scroll.addView(page,new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));content.addView(scroll,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
-        areaSearch=input(lang.t("Search areas","ابحث عن منطقة"),false);areaSearch.setText(areaQuery);page.addView(areaSearch,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,52)));areaSearch.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){areaQuery=s.toString();renderAreaItems();}public void afterTextChanged(Editable e){}});
+        content.addView(page,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
+        areaSearch=input(lang.t("Search areas","ابحث عن منطقة"),false);areaSearch.setText(areaQuery);page.addView(areaSearch,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,52)));areaSearch.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){areaQuery=s.toString();main.removeCallbacks(managementSearchRunnable);main.postDelayed(managementSearchRunnable,100L);}public void afterTextChanged(Editable e){}});
         LinearLayout filters=managementTabs();
         String[] keys={"all","open","closed","extra"};
         String[] labels=lang.isArabic()?new String[]{"الكل","المفتوحة","المغلقة","وقت إضافي"}:new String[]{"All","Open","Closed","Extra time"};
         for(int i=0;i<keys.length;i++){
-            final String key=keys[i];TextView b=tab(labels[i],key.equals(areaFilter));b.setTextSize(12);b.setOnClickListener(v->{areaFilter=key;selectTab(filters,b);renderAreaItems();});
+            final String key=keys[i];TextView b=tab(labels[i],key.equals(areaFilter));b.setTextSize(12);b.setOnClickListener(v->{if(key.equals(areaFilter))return;areaFilter=key;selectTab(filters,b);renderAreaItems();areaList.setSelection(0);});
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1);if(i>0)p.setMarginStart(Ui.dp(this,Ui.TAB_GAP_DP));filters.addView(b,p);
         }
         LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.TAB_HEIGHT_DP));fp.topMargin=Ui.dp(this,7);page.addView(filters,fp);
         areaResetButton=Ui.successButton(this,lang.t("OPEN ALL AREAS & CLEAR EXTRA TIME","فتح جميع المناطق وإلغاء الوقت الإضافي"));areaResetButton.setOnClickListener(v->confirmBulkReset("areas",lang.t("Open every area and remove all extra time for this branch?","فتح جميع المناطق وإلغاء الوقت الإضافي لهذا الفرع؟"),lang.t("All areas are open with no extra time","جميع المناطق مفتوحة بدون وقت إضافي")));LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,52));bp.topMargin=Ui.dp(this,7);page.addView(areaResetButton,bp);
-        areaList=new LinearLayout(this);areaList.setOrientation(LinearLayout.VERTICAL);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);lp.topMargin=Ui.dp(this,12);page.addView(areaList,lp);
+        areaSummary=Ui.text(this,"",15,Ui.GREEN_DARK,true);
+        areaSummary.setGravity(Gravity.CENTER);
+        areaSummary.setPadding(Ui.dp(this,10),Ui.dp(this,10),Ui.dp(this,10),Ui.dp(this,10));
+        LinearLayout.LayoutParams summaryParams=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+        summaryParams.topMargin=Ui.dp(this,10);
+        summaryParams.bottomMargin=Ui.dp(this,8);
+        page.addView(areaSummary,summaryParams);
+
+        FrameLayout listFrame=new FrameLayout(this);
+        page.addView(listFrame,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
+        areaList=new ListView(this);
+        areaList.setDivider(null);
+        areaList.setItemsCanFocus(true);
+        areaList.setClipToPadding(false);
+        areaList.setPadding(0,0,0,Ui.dp(this,12));
+        areaAdapter=new AreaAdapter();
+        areaList.setAdapter(areaAdapter);
+        listFrame.addView(areaList,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout emptyPanel=new LinearLayout(this);
+        emptyPanel.setOrientation(LinearLayout.VERTICAL);
+        emptyPanel.setPadding(Ui.dp(this,12),0,Ui.dp(this,12),0);
+        listFrame.addView(emptyPanel,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT,Gravity.CENTER));
+        areaEmpty=Ui.text(this,"",15,Ui.MUTED,false);
+        areaEmpty.setGravity(Gravity.CENTER);
+        emptyPanel.addView(areaEmpty);
+        areaRetry=Ui.secondaryButton(this,lang.t("Refresh areas","تحديث المناطق"));
+        areaRetry.setOnClickListener(v->{repo.bootstrap();feedbackSuccess(lang.t("Refreshing areas…","جارٍ تحديث المناطق…"));});
+        LinearLayout.LayoutParams retryParams=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+        retryParams.topMargin=Ui.dp(this,12);
+        emptyPanel.addView(areaRetry,retryParams);
+        areaList.setEmptyView(emptyPanel);
         renderAreaItems();
     }
 
-    private JSONArray areaAssignmentsForBranch(){
+    private JSONArray areaAssignmentsForBranch(JSONObject settings){
         final String target=branch();
         // Prefer authoritative routes when the backend exposes them. Branch Manager
         // bootstrap currently uses branch-scoped derived assignments, so keep that
@@ -981,53 +1056,161 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
             }
             if(out.length()>0)return out;
         }
-        JSONObject settings=repo.state().branchSettings(target);JSONArray cached=settings.optJSONArray("areaAssignments");
+        JSONArray cached=settings.optJSONArray("areaAssignments");
         return cached==null?new JSONArray():cached;
     }
 
-    private void renderAreaItems(){
-        if(areaList==null)return;areaList.removeAllViews();
-        JSONArray routes=areaAssignmentsForBranch();int shown=0,closedCount=0,extraCount=0;ArrayList<JSONObject> visible=new ArrayList<>();String q=areaQuery.trim().toLowerCase(Locale.US);
-        for(int i=0;i<routes.length();i++){JSONObject route=routes.optJSONObject(i);if(route==null)continue;String key=route.optString("key",route.optString("id","area")),name=route.optString("area","");JSONObject ov=areaOverride(key);boolean closed=ov.optBoolean("closed",false);int extra=Math.max(0,ov.optInt("extraMinutes",0));if(closed)closedCount++;if(extra>0)extraCount++;if(!q.isEmpty()&&!name.toLowerCase(Locale.US).contains(q))continue;if("open".equals(areaFilter)&&closed)continue;if("closed".equals(areaFilter)&&!closed)continue;if("extra".equals(areaFilter)&&extra<=0)continue;visible.add(route);}Collections.sort(visible,(a,b)->{JSONObject ao=areaOverride(a.optString("key",a.optString("id",""))),bo=areaOverride(b.optString("key",b.optString("id","")));int ax=ao.optBoolean("closed",false)?0:ao.optInt("extraMinutes",0)>0?1:2,bx=bo.optBoolean("closed",false)?0:bo.optInt("extraMinutes",0)>0?1:2;if(ax!=bx)return Integer.compare(ax,bx);return a.optString("area","").compareToIgnoreCase(b.optString("area",""));});
-        if(areaResetButton!=null){boolean needed=closedCount>0||extraCount>0;areaResetButton.setEnabled(needed);areaResetButton.setAlpha(needed?1f:.5f);areaResetButton.setText(needed?lang.t("OPEN ALL AREAS & CLEAR EXTRA TIME","فتح جميع المناطق وإلغاء الوقت الإضافي"):lang.t("ALL AREAS OPEN — NO EXTRA TIME","جميع المناطق مفتوحة بدون وقت إضافي"));}
-        TextView summary=Ui.text(this,(lang.isArabic()?"مغلقة: ":"Closed: ")+closedCount+"  •  "+(lang.isArabic()?"وقت إضافي: ":"Extra time: ")+extraCount,15,(closedCount>0||extraCount>0)?Ui.WARNING_TEXT:Ui.GREEN_DARK,true);summary.setGravity(Gravity.CENTER);summary.setPadding(Ui.dp(this,10),Ui.dp(this,10),Ui.dp(this,10),Ui.dp(this,10));summary.setBackground(Ui.stroked((closedCount>0||extraCount>0)?Ui.ORANGE_SOFT:Ui.GREEN_SOFT,(closedCount>0||extraCount>0)?Ui.ORANGE_LIGHT:Ui.GREEN_LIGHT,Ui.CARD_RADIUS,1,this));LinearLayout.LayoutParams smp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);smp.bottomMargin=Ui.dp(this,9);areaList.addView(summary,smp);
-        for(JSONObject route:visible){shown++;
-            final String key=route.optString("key",route.optString("id","area")),area=route.optString("area","—");
-            JSONObject ov=areaOverride(key);final boolean closed=ov.optBoolean("closed",false);final int extra=Math.max(0,Math.min(180,ov.optInt("extraMinutes",0)));final boolean pending=areaBusy.contains(key);
-            String roleText="primary".equalsIgnoreCase(route.optString("role",""))?lang.t("Primary","رئيسي"):lang.t("Backup #","احتياط #")+Math.max(1,route.optInt("backupRank",1));
-            LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(Ui.dp(this,16),Ui.dp(this,14),Ui.dp(this,16),Ui.dp(this,14));card.setBackground(Ui.stroked(closed?Ui.RED_SOFT:extra>0?Ui.ORANGE_SOFT:Ui.SURFACE,closed?Ui.RED_LIGHT:extra>0?Ui.ORANGE_LIGHT:Ui.LINE,Ui.CARD_RADIUS,closed||extra>0?2:1,this));card.setElevation(Ui.dp(this,Ui.CARD_ELEVATION_DP));
-            LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);head.setLayoutDirection(lang.direction());card.addView(head,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
-            LinearLayout texts=new LinearLayout(this);texts.setOrientation(LinearLayout.VERTICAL);head.addView(texts,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
-            TextView name=Ui.text(this,lang.display(area),17,Ui.TEXT,true);texts.addView(name);
-            TextView role=Ui.text(this,roleText+" · "+(closed?lang.t("CLOSED","مغلقة"):lang.t("OPEN","مفتوحة"))+(extra>0?" · "+lang.t("Extra time +","وقت إضافي +")+extra+" "+lang.t("min","دقيقة"):""),13,closed?Ui.RED_DARK:extra>0?Ui.WARNING_TEXT:Ui.GREEN,true);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);rp.topMargin=Ui.dp(this,4);texts.addView(role,rp);
-            TextView status=pending?Ui.secondaryButton(this,lang.t("UPDATING…","جارٍ التحديث…")):closed?Ui.primaryButton(this,lang.t("OPEN AREA","فتح المنطقة")):Ui.warningButton(this,lang.t("CLOSE AREA","إغلاق المنطقة"));LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(Ui.dp(this,132),Ui.dp(this,44));sp.setMarginStart(Ui.dp(this,10));head.addView(status,sp);status.setEnabled(!pending);status.setAlpha(pending?.72f:1f);
-            status.setOnClickListener(v->submitAreaOverride(key,!closed,extra));
-            TextView etaLabel=Ui.text(this,lang.t("Extra ETA","وقت إضافي"),12,Ui.MUTED,true);LinearLayout.LayoutParams elp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);elp.topMargin=Ui.dp(this,10);card.addView(etaLabel,elp);
-            LinearLayout etaRow=new LinearLayout(this);etaRow.setGravity(Gravity.CENTER_VERTICAL);etaRow.setLayoutDirection(lang.direction());LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,44));ep.topMargin=Ui.dp(this,5);card.addView(etaRow,ep);
-            TextView plus15=Ui.secondaryButton(this,"+15");plus15.setTextDirection(View.TEXT_DIRECTION_LTR);TextView plus30=Ui.secondaryButton(this,"+30");plus30.setTextDirection(View.TEXT_DIRECTION_LTR);TextView reset=Ui.secondaryButton(this,lang.t("Clear Extra Time","إلغاء الوقت الإضافي"));
-            LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1);etaRow.addView(plus15,bp);
-            LinearLayout.LayoutParams bp2=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1);bp2.setMarginStart(Ui.dp(this,6));etaRow.addView(plus30,bp2);
-            LinearLayout.LayoutParams bp3=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1.7f);bp3.setMarginStart(Ui.dp(this,6));if(extra>0)etaRow.addView(reset,bp3);plus15.setEnabled(!pending);plus30.setEnabled(!pending);reset.setEnabled(extra>0&&!pending);etaRow.setAlpha(pending?.72f:1f);
-            plus15.setOnClickListener(v->changeAreaExtra(key,closed,Math.min(180,extra+15),plus15));
-            plus30.setOnClickListener(v->changeAreaExtra(key,closed,Math.min(180,extra+30),plus30));
-            reset.setOnClickListener(v->changeAreaExtra(key,closed,0,reset));
-            LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);cp.bottomMargin=Ui.dp(this,10);areaList.addView(card,cp);
+    private static final class AreaRow {
+        final String key, name;
+        final boolean primary, closed, pending;
+        final int backupRank, extra;
+
+        AreaRow(JSONObject route, String key, JSONObject override, boolean pending){
+            this.key=key;
+            this.name=route.optString("area","");
+            this.primary="primary".equalsIgnoreCase(route.optString("role",""));
+            this.backupRank=Math.max(1,route.optInt("backupRank",1));
+            this.closed=override.optBoolean("closed",false);
+            this.extra=Math.max(0,Math.min(180,override.optInt("extraMinutes",0)));
+            this.pending=pending;
         }
-        if(shown==0){
-            boolean hasAssignments=routes.length()>0;
-            boolean assignmentSnapshotAvailable=repo.state().areaRoutes().length()>0||repo.state().branchSettings(branch()).has("areaAssignments");
-            String message=hasAssignments
-                ?lang.t("No areas match this filter.","لا توجد مناطق مطابقة لهذا الفلتر.")
-                :assignmentSnapshotAvailable
-                    ?lang.t("No delivery areas are assigned to this branch as primary or backup.","لا توجد مناطق توصيل مرتبطة بهذا الفرع كرئيسي أو احتياط.")
-                    :lang.t("Area assignments are temporarily unavailable. Refresh after an Admin signs in to the Live desktop.","تعيينات المناطق غير متوفرة مؤقتاً. حدّث بعد تسجيل دخول المسؤول إلى نظام لايف.");
-            TextView empty=Ui.text(this,message,14,assignmentSnapshotAvailable?Ui.MUTED:Ui.RED_DARK,false);empty.setGravity(Gravity.CENTER);empty.setPadding(Ui.dp(this,20),Ui.dp(this,24),Ui.dp(this,20),Ui.dp(this,18));areaList.addView(empty);
-            if(!assignmentSnapshotAvailable){TextView retry=Ui.secondaryButton(this,lang.t("REFRESH AREAS","تحديث المناطق"));retry.setOnClickListener(v->{repo.bootstrap();feedbackSuccess(lang.t("Refreshing areas…","جارٍ تحديث المناطق…"));});LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,46));rp.topMargin=Ui.dp(this,8);areaList.addView(retry,rp);}
+
+        int priority(){return closed?0:extra>0?1:2;}
+    }
+
+    private final class AreaAdapter extends BaseAdapter {
+        private List<AreaRow> rows=Collections.emptyList();
+
+        void setRows(List<AreaRow> next){rows=next;notifyDataSetChanged();}
+        @Override public int getCount(){return rows.size();}
+        @Override public AreaRow getItem(int position){return rows.get(position);}
+        @Override public long getItemId(int position){return position;}
+        @Override public boolean isEnabled(int position){return false;}
+        @Override public View getView(int position, View recycled, ViewGroup parent){
+            AreaCard card=recycled==null?new AreaCard():(AreaCard)recycled;
+            card.bind(getItem(position));
+            return card;
         }
     }
 
-    private void changeAreaExtra(String key,boolean closed,int next,TextView button){
-        submitAreaOverride(key,closed,next);
+    private void renderAreaItems(){
+        if(areaAdapter==null)return;
+        JSONObject settings=repo.state().branchSettings(branch());
+        JSONObject nested=settings.optJSONObject("areaOverrides"), overrides=repo.state().areaOverrides();
+        JSONArray routes=areaAssignmentsForBranch(settings);
+        List<AreaRow> visible=new ArrayList<>();
+        int closedCount=0,extraCount=0;
+        String query=areaQuery.trim().toLowerCase(Locale.US);
+        for(int i=0;i<routes.length();i++){
+            JSONObject route=routes.optJSONObject(i);
+            if(route==null)continue;
+            String key=route.optString("key",route.optString("id","area"));
+            AreaRow row=new AreaRow(route,key,areaOverride(key,nested,overrides),areaBusy.contains(key));
+            if(row.closed)closedCount++;
+            if(row.extra>0)extraCount++;
+            if(!query.isEmpty()&&!row.name.toLowerCase(Locale.US).contains(query))continue;
+            if(("open".equals(areaFilter)&&row.closed)||("closed".equals(areaFilter)&&!row.closed)||("extra".equals(areaFilter)&&row.extra==0))continue;
+            visible.add(row);
+        }
+        Collections.sort(visible,(a,b)->a.priority()!=b.priority()?Integer.compare(a.priority(),b.priority()):a.name.compareToIgnoreCase(b.name));
+        boolean hasChanges=closedCount>0||extraCount>0;
+        areaResetButton.setEnabled(hasChanges);
+        areaResetButton.setAlpha(hasChanges?1f:.5f);
+        areaResetButton.setText(hasChanges?lang.t("OPEN ALL AREAS & CLEAR EXTRA TIME","فتح جميع المناطق وإلغاء الوقت الإضافي"):lang.t("ALL AREAS OPEN — NO EXTRA TIME","جميع المناطق مفتوحة بدون وقت إضافي"));
+        areaSummary.setText((lang.isArabic()?"مغلقة: ":"Closed: ")+closedCount+"  •  "+(lang.isArabic()?"وقت إضافي: ":"Extra time: ")+extraCount);
+        areaSummary.setTextColor(hasChanges?Ui.WARNING_TEXT:Ui.GREEN_DARK);
+        areaSummary.setBackground(Ui.stroked(hasChanges?Ui.ORANGE_SOFT:Ui.GREEN_SOFT,hasChanges?Ui.ORANGE_LIGHT:Ui.GREEN_LIGHT,Ui.CARD_RADIUS,1,this));
+        if(visible.isEmpty()){
+            boolean loaded=routes.length()>0||settings.has("areaAssignments")||repo.state().areaRoutes().length()>0;
+            areaEmpty.setText(routes.length()>0?lang.t("No areas match this filter.","لا توجد مناطق مطابقة لهذا الفلتر.")
+                :loaded?lang.t("No delivery areas are assigned to this branch as primary or backup.","لا توجد مناطق توصيل مرتبطة بهذا الفرع كرئيسي أو احتياط.")
+                :lang.t("Area assignments are temporarily unavailable.","تعيينات المناطق غير متوفرة مؤقتاً."));
+            areaEmpty.setTextColor(loaded?Ui.MUTED:Ui.RED_DARK);
+            areaRetry.setVisibility(loaded?View.GONE:View.VISIBLE);
+        }
+        areaAdapter.setRows(visible);
+    }
+
+    private final class AreaCard extends FrameLayout {
+        private final LinearLayout card;
+        private final TextView name, role, status, plus15, plus30, reset;
+        private AreaRow row;
+
+        AreaCard(){
+            super(MainActivity.this);
+            Context context=getContext();
+            card=new LinearLayout(context);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(Ui.dp(context,14),Ui.dp(context,12),Ui.dp(context,14),Ui.dp(context,12));
+            FrameLayout.LayoutParams cardParams=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+            cardParams.bottomMargin=Ui.dp(context,10);
+            addView(card,cardParams);
+
+            LinearLayout head=new LinearLayout(context);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            card.addView(head);
+            LinearLayout labels=new LinearLayout(context);
+            labels.setOrientation(LinearLayout.VERTICAL);
+            head.addView(labels,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+            name=Ui.text(context,"",17,Ui.TEXT,true);
+            labels.addView(name);
+            role=Ui.text(context,"",13,Ui.MUTED,true);
+            LinearLayout.LayoutParams roleParams=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+            roleParams.topMargin=Ui.dp(context,4);
+            labels.addView(role,roleParams);
+            status=Ui.primaryButton(context,"");
+            LinearLayout.LayoutParams statusParams=new LinearLayout.LayoutParams(Ui.dp(context,132),ViewGroup.LayoutParams.WRAP_CONTENT);
+            statusParams.setMarginStart(Ui.dp(context,8));
+            head.addView(status,statusParams);
+            status.setOnClickListener(v->submitAreaOverride(row.key,!row.closed,row.extra));
+
+            TextView etaLabel=Ui.text(context,lang.t("Extra ETA","وقت إضافي"),12,Ui.MUTED,true);
+            LinearLayout.LayoutParams labelParams=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+            labelParams.topMargin=Ui.dp(context,10);
+            card.addView(etaLabel,labelParams);
+            LinearLayout time=new LinearLayout(context);
+            time.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams timeParams=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+            timeParams.topMargin=Ui.dp(context,5);
+            card.addView(time,timeParams);
+            plus15=addTimeButton(time,"+15",1,15);
+            plus30=addTimeButton(time,"+30",1,30);
+            plus15.setTextDirection(View.TEXT_DIRECTION_LTR);
+            plus30.setTextDirection(View.TEXT_DIRECTION_LTR);
+            reset=addTimeButton(time,lang.t("Clear Extra Time","إلغاء الوقت الإضافي"),1.7f,0);
+        }
+
+        private TextView addTimeButton(LinearLayout parent,String label,float weight,int minutes){
+            TextView button=Ui.secondaryButton(getContext(),label);
+            button.setElevation(0);
+            LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,weight);
+            if(parent.getChildCount()>0)params.setMarginStart(Ui.dp(getContext(),6));
+            parent.addView(button,params);
+            button.setOnClickListener(v->submitAreaOverride(row.key,row.closed,minutes==0?0:Math.min(180,row.extra+minutes)));
+            return button;
+        }
+
+        void bind(AreaRow value){
+            if(row==value)return;
+            row=value;
+            Context context=getContext();
+            card.setBackground(Ui.stroked(row.closed?Ui.RED_SOFT:row.extra>0?Ui.ORANGE_SOFT:Ui.SURFACE,
+                row.closed?Ui.RED_LIGHT:row.extra>0?Ui.ORANGE_LIGHT:Ui.LINE,Ui.CARD_RADIUS,1,context));
+            String roleName=row.primary?lang.t("Primary","رئيسي"):lang.t("Backup #","احتياط #")+row.backupRank;
+            name.setText(lang.display(row.name));
+            role.setText(roleName+" · "+(row.closed?lang.t("Closed","مغلقة"):lang.t("Open","مفتوحة"))
+                +(row.extra>0?" · +"+row.extra+" "+lang.t("min","دقيقة"):""));
+            role.setTextColor(row.closed?Ui.RED_DARK:row.extra>0?Ui.WARNING_TEXT:Ui.GREEN_DARK);
+            status.setText(row.pending?lang.t("Updating…","جارٍ التحديث…"):row.closed?lang.t("Open area","فتح المنطقة"):lang.t("Close area","إغلاق المنطقة"));
+            status.setTextColor(row.pending?Ui.MUTED:row.closed?Ui.BUTTON_PRIMARY_FG:Ui.WARNING_TEXT);
+            status.setBackground(Ui.ripple(context,row.pending?Ui.SURFACE_ALT:row.closed?Ui.BUTTON_PRIMARY_BG:Ui.ORANGE_SOFT,Ui.BUTTON_RADIUS));
+            status.setElevation(0);
+            status.setEnabled(!row.pending);
+            plus15.setEnabled(!row.pending);
+            plus30.setEnabled(!row.pending);
+            reset.setEnabled(!row.pending);
+            reset.setVisibility(row.extra>0?View.VISIBLE:View.GONE);
+        }
     }
 
     private void submitAreaOverride(String key,boolean closed,int extraMinutes){
@@ -1036,13 +1219,14 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         areaBusy.add(key);optimisticAreaOverrides.put(key,optimistic);renderAreaItems();
         repo.updateAreaOverride(branch(),key,closed,extraMinutes,(ok,error)->{
             areaBusy.remove(key);optimisticAreaOverrides.remove(key);
-            if(!ok){feedbackError(error);if(screen==Screen.AREAS)renderAreaItems();}
+            if(screen==Screen.AREAS)renderAreaItems();
+            if(!ok)feedbackError(error);
             else feedbackSuccess(extraMinutes>0?lang.t("Area updated","تم تحديث المنطقة والوقت"):lang.t("Area updated","تم تحديث المنطقة"));
         });
     }
 
     private void showHistory(){
-        historyLoading=false;historyCursor=null;historyPrevious.clear();historyFilterKey="";
+        historyLoading=false;historyRefreshPending=false;historyCursor=null;historyPrevious.clear();historyFilterKey="";
         toolbarTitle.setText(ct("nav.history","Order History","سجل الطلبات"));
         LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setPadding(Ui.dp(this,Ui.SCREEN_PAD_H_DP),Ui.dp(this,Ui.SCREEN_PAD_TOP_DP),Ui.dp(this,Ui.SCREEN_PAD_H_DP),0);page.setLayoutDirection(lang.direction());page.setBackgroundColor(Ui.screenBg("history"));content.addView(page,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
         historySearch=input(lang.t("Search order, customer or phone","ابحث برقم الطلب أو الزبون أو الهاتف"),false);historySearch.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(100)});historySearch.setText(historyQuery);if(Ui.SHOW_HISTORY_SEARCH)page.addView(historySearch,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.HISTORY_SEARCH_HEIGHT_DP)));
@@ -1053,8 +1237,44 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         historyDateButton.setOnClickListener(v->pickHistoryDate());historyDateClear.setOnClickListener(v->{historyDateKey="";updateHistoryDateControls();renderHistoryItems();});
         LinearLayout tabs=new LinearLayout(this);tabs.setPadding(Ui.dp(this,Ui.TAB_INSET_DP),Ui.dp(this,Ui.TAB_INSET_DP),Ui.dp(this,Ui.TAB_INSET_DP),Ui.dp(this,Ui.TAB_INSET_DP));tabs.setBackground(Ui.roundRect(Ui.TAB_CONTAINER_BG,13,this));tabs.setLayoutDirection(lang.direction());
         historyDelivered=tab(ct("history.delivered","Delivered","تم التوصيل"),"delivered".equals(historyKind));historyCancelled=tab(ct("history.cancelled","Cancelled","ملغاة"),"cancelled".equals(historyKind));historyFailed=tab(lang.t("Failed","تعذر التوصيل"),"failed".equals(historyKind));tabs.addView(historyDelivered,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1));LinearLayout.LayoutParams c=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1);c.setMarginStart(Ui.dp(this,4));tabs.addView(historyCancelled,c);LinearLayout.LayoutParams f=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1);f.setMarginStart(Ui.dp(this,4));tabs.addView(historyFailed,f);LinearLayout.LayoutParams t=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.HISTORY_TAB_HEIGHT_DP));t.topMargin=Ui.dp(this,6);page.addView(tabs,t);
-        historyDelivered.setOnClickListener(v->{historyKind="delivered";renderHistoryTabs();renderHistoryItems();});historyCancelled.setOnClickListener(v->{historyKind="cancelled";renderHistoryTabs();renderHistoryItems();});historyFailed.setOnClickListener(v->{historyKind="failed";renderHistoryTabs();renderHistoryItems();});
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setClipToPadding(false);historyList=new LinearLayout(this);historyList.setOrientation(LinearLayout.VERTICAL);historyList.setLayoutDirection(lang.direction());historyList.setPadding(0,0,0,Ui.dp(this,18));scroll.addView(historyList,new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));page.addView(scroll,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
+        historyDelivered.setOnClickListener(v->showHistoryKind("delivered",tabs,historyDelivered));
+        historyCancelled.setOnClickListener(v->showHistoryKind("cancelled",tabs,historyCancelled));
+        historyFailed.setOnClickListener(v->showHistoryKind("failed",tabs,historyFailed));
+        historyNavigation=new LinearLayout(this);
+        historyPreviousButton=Ui.outlineButton(this,lang.t("Previous","السابق"));
+        TextView refresh=Ui.outlineButton(this,lang.t("Refresh","تحديث"));
+        historyNextButton=Ui.outlineButton(this,lang.t("Next","التالي"));
+        historyNavigation.addView(historyPreviousButton,new LinearLayout.LayoutParams(0,Ui.dp(this,48),1));
+        historyNavigation.addView(refresh,new LinearLayout.LayoutParams(0,Ui.dp(this,48),1));
+        historyNavigation.addView(historyNextButton,new LinearLayout.LayoutParams(0,Ui.dp(this,48),1));
+        page.addView(historyNavigation,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
+        refresh.setOnClickListener(v->{historyCursor=null;historyPrevious.clear();renderHistoryItems();});
+
+        FrameLayout listFrame=new FrameLayout(this);
+        page.addView(listFrame,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
+        historyList=new ListView(this);
+        historyList.setDivider(null);
+        historyList.setItemsCanFocus(true);
+        historyList.setClipToPadding(false);
+        historyList.setPadding(0,0,0,Ui.dp(this,12));
+        historyAdapter=new HistoryAdapter();
+        historyList.setAdapter(historyAdapter);
+        listFrame.addView(historyList,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
+        historyList.setOnItemClickListener((parent,view,position,id)->showOrderDetails(historyAdapter.getItem(position)));
+
+        LinearLayout emptyPanel=new LinearLayout(this);
+        emptyPanel.setOrientation(LinearLayout.VERTICAL);
+        emptyPanel.setPadding(Ui.dp(this,16),0,Ui.dp(this,16),0);
+        listFrame.addView(emptyPanel,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT,Gravity.CENTER));
+        historyMessage=Ui.text(this,"",15,Ui.MUTED,false);
+        historyMessage.setGravity(Gravity.CENTER);
+        emptyPanel.addView(historyMessage);
+        historyRetry=Ui.outlineButton(this,lang.t("Retry","إعادة المحاولة"));
+        historyRetry.setOnClickListener(v->renderHistoryItems());
+        LinearLayout.LayoutParams retryParams=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+        retryParams.topMargin=Ui.dp(this,10);
+        emptyPanel.addView(historyRetry,retryParams);
+        historyList.setEmptyView(emptyPanel);
         renderHistoryItems();
     }
 
@@ -1062,60 +1282,131 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     private void updateHistoryDateControls(){if(historyDateButton!=null)historyDateButton.setText(historyDateLabel());if(historyDateClear!=null)historyDateClear.setVisibility(historyDateKey.isEmpty()?View.GONE:View.VISIBLE);}
     private void pickHistoryDate(){Calendar c=Calendar.getInstance();if(!historyDateKey.isEmpty()){try{Date d=new SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(historyDateKey);if(d!=null)c.setTime(d);}catch(Exception ignored){}}new DatePickerDialog(this,(view,year,month,day)->{historyDateKey=String.format(Locale.US,"%04d-%02d-%02d",year,month+1,day);updateHistoryDateControls();renderHistoryItems();},c.get(Calendar.YEAR),c.get(Calendar.MONTH),c.get(Calendar.DAY_OF_MONTH)).show();}
     private boolean matchesHistoryDate(OrderModel o){if(historyDateKey.isEmpty())return true;long ms=o.createdMs();if(ms<=0)return false;return historyDateKey.equals(new SimpleDateFormat("yyyy-MM-dd",Locale.US).format(new Date(ms)));}
-    private void renderHistoryTabs(){if(historyDelivered==null)return;boolean d="delivered".equals(historyKind),c="cancelled".equals(historyKind),f="failed".equals(historyKind);historyDelivered.setTextColor(d?Ui.TAB_ACTIVE_TEXT:Ui.TAB_INACTIVE_TEXT);historyDelivered.setBackground(Ui.roundRect(d?Ui.TAB_ACTIVE_BG:Color.TRANSPARENT,Ui.BUTTON_RADIUS,this));historyCancelled.setTextColor(c?Ui.TAB_ACTIVE_TEXT:Ui.TAB_INACTIVE_TEXT);historyCancelled.setBackground(Ui.roundRect(c?Ui.TAB_ACTIVE_BG:Color.TRANSPARENT,Ui.BUTTON_RADIUS,this));historyFailed.setTextColor(f?Ui.TAB_ACTIVE_TEXT:Ui.TAB_INACTIVE_TEXT);historyFailed.setBackground(Ui.roundRect(f?Ui.TAB_ACTIVE_BG:Color.TRANSPARENT,Ui.BUTTON_RADIUS,this));}
+    private void showHistoryKind(String kind,LinearLayout tabs,TextView button){
+        if(historyKind.equals(kind))return;
+        historyKind=kind;
+        selectTab(tabs,button);
+        renderHistoryItems();
+    }
+
     private void renderHistoryItems(){
         if(screen!=Screen.HISTORY||historyList==null)return;
         String filter=branch()+"|"+historyKind+"|"+historyQuery+"|"+historyDateKey;
         if(!filter.equals(historyFilterKey)){historyFilterKey=filter;historyCursor=null;historyPrevious.clear();historyLoading=false;}
-        if(historyLoading)return;
+        if(historyLoading){historyRefreshPending=true;return;}
+        historyRefreshPending=false;
         final long generation=++historyRenderGeneration;
-        historyLoading=true;historyList.removeAllViews();historyList.addView(Ui.text(this,lang.t("Loading history…","جارٍ تحميل السجل…"),14,Ui.MUTED,true));
-        repo.loadHistory(historyKind,historyQuery.trim(),historyDateKey,historyCursor,(ok,data,next)->{
-            if(generation!=historyRenderGeneration)return;historyLoading=false;
+        historyLoading=true;
+        historyMessage.setText(lang.t("Loading history…","جارٍ تحميل السجل…"));
+        historyRetry.setVisibility(View.GONE);
+        historyNavigation.setVisibility(View.GONE);
+        historyAdapter.setRows(Collections.emptyList());
+        repo.loadHistory(historyKind,historyQuery.trim(),historyDateKey,historyCursor,(ok,rows,next)->{
+            if(generation!=historyRenderGeneration)return;
+            historyLoading=false;
             if(screen!=Screen.HISTORY||historyList==null)return;
-            historyList.removeAllViews();
-            if(!ok){historyList.addView(Ui.text(this,lang.t("Could not load history. Your active orders are unaffected.","تعذر تحميل السجل. الطلبات النشطة لم تتأثر."),14,Ui.MUTED,true));
-                TextView retry=Ui.outlineButton(this,lang.t("Retry","إعادة المحاولة"));historyList.addView(retry);retry.setOnClickListener(v->renderHistoryItems());return;}
-            LinearLayout navigation=new LinearLayout(this);navigation.setOrientation(LinearLayout.HORIZONTAL);
-            TextView previous=Ui.outlineButton(this,lang.t("Previous","السابق")),more=Ui.outlineButton(this,lang.t("Next","التالي")),refresh=Ui.outlineButton(this,lang.t("Refresh","تحديث"));
-            navigation.addView(previous,new LinearLayout.LayoutParams(0,Ui.dp(this,48),1));navigation.addView(refresh,new LinearLayout.LayoutParams(0,Ui.dp(this,48),1));navigation.addView(more,new LinearLayout.LayoutParams(0,Ui.dp(this,48),1));historyList.addView(navigation);
-            previous.setEnabled(!historyPrevious.isEmpty());more.setEnabled(next!=null);
-            previous.setOnClickListener(v->{historyCursor=historyPrevious.remove(historyPrevious.size()-1);renderHistoryItems();});
-            more.setOnClickListener(v->{historyPrevious.add(historyCursor);historyCursor=next;renderHistoryItems();});
-            refresh.setOnClickListener(v->{historyCursor=null;historyPrevious.clear();renderHistoryItems();});
-            if(data.length()==0)historyList.addView(Ui.text(this,lang.t("No orders found","لا توجد طلبات"),14,Ui.MUTED,true));
-            ArrayList<OrderModel> rows=new ArrayList<>();for(int i=0;i<data.length();i++){JSONObject row=data.optJSONObject(i);if(row!=null)rows.add(new OrderModel(row));}
-            int first=Math.min(18,rows.size());for(int i=0;i<first;i++)addHistoryCard(rows.get(i));
-            if(first<rows.size())main.post(()->appendHistoryBatch(rows,first,rows.size(),generation));
+            // A search edit may have occurred while its debounced request was waiting to start.
+            if(!filter.equals(branch()+"|"+historyKind+"|"+historyQuery+"|"+historyDateKey))return;
+            if(historyRefreshPending){
+                main.removeCallbacks(historyRefreshRunnable);
+                main.postDelayed(historyRefreshRunnable,350L);
+            }
+            if(!ok){
+                historyMessage.setText(lang.t("Could not load history. Your active orders are unaffected.","تعذر تحميل السجل. الطلبات النشطة لم تتأثر."));
+                historyRetry.setVisibility(View.VISIBLE);
+                return;
+            }
+            historyNavigation.setVisibility(View.VISIBLE);
+            historyPreviousButton.setEnabled(!historyPrevious.isEmpty());
+            historyPreviousButton.setAlpha(historyPrevious.isEmpty()?.45f:1f);
+            historyNextButton.setEnabled(next!=null);
+            historyNextButton.setAlpha(next==null?.45f:1f);
+            historyPreviousButton.setOnClickListener(v->{historyCursor=historyPrevious.remove(historyPrevious.size()-1);renderHistoryItems();});
+            historyNextButton.setOnClickListener(v->{historyPrevious.add(historyCursor);historyCursor=next;renderHistoryItems();});
+            historyMessage.setText(lang.t("No orders found","لا توجد طلبات"));
+            historyAdapter.setRows(rows);
+            historyList.setSelection(0);
         });
     }
-    private void appendHistoryBatch(List<OrderModel> rows,int start,int limit,long generation){
-        if(screen!=Screen.HISTORY||historyList==null||generation!=historyRenderGeneration)return;
-        int end=Math.min(limit,start+14);for(int i=start;i<end;i++)addHistoryCard(rows.get(i));
-        if(end<limit)main.postDelayed(()->appendHistoryBatch(rows,end,limit,generation),16L);
+
+    private final class HistoryAdapter extends BaseAdapter {
+        private List<OrderModel> rows=Collections.emptyList();
+
+        void setRows(List<OrderModel> next){rows=next;notifyDataSetChanged();}
+        @Override public int getCount(){return rows.size();}
+        @Override public OrderModel getItem(int position){return rows.get(position);}
+        @Override public long getItemId(int position){return position;}
+        @Override public View getView(int position,View recycled,ViewGroup parent){
+            HistoryCard card=recycled==null?new HistoryCard():(HistoryCard)recycled;
+            card.bind(getItem(position));
+            return card;
+        }
     }
-    private void addHistoryCard(OrderModel o){
-        LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(Ui.dp(this,Ui.HISTORY_CARD_PAD_H_DP),Ui.dp(this,Ui.HISTORY_CARD_PAD_TOP_DP),Ui.dp(this,Ui.HISTORY_CARD_PAD_H_DP),Ui.dp(this,Ui.HISTORY_CARD_PAD_BOTTOM_DP));card.setBackground(Ui.roundRect(Ui.colorPath("components.history.cardBg",Ui.SURFACE),Ui.CARD_RADIUS,this));card.setElevation(Ui.dp(this,Ui.HISTORY_CARD_ELEVATION_DP));card.setLayoutDirection(lang.direction());card.setClickable(true);card.setFocusable(true);
-        LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);cp.setMargins(Ui.dp(this,2),Ui.dp(this,4),Ui.dp(this,2),Ui.dp(this,5));historyList.addView(card,cp);
-        LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);top.setLayoutDirection(lang.direction());card.addView(top,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView no=Ui.text(this,orderNoLabel(o),Ui.HISTORY_ORDER_NO_SP,Ui.TEXT,true);no.setTextDirection(View.TEXT_DIRECTION_LTR);
-        top.addView(no,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
-        boolean historyDelivered=o.isDelivered();
-        boolean historyCancelled=o.isCancelled();
-        String statusLabel=(historyDelivered?"✓ ":historyCancelled?"✕ ":"")+lang.status(o.status);
-        int historyStatusText=historyDelivered?Ui.HISTORY_STATUS_DELIVERED_TEXT:historyCancelled?Ui.HISTORY_STATUS_CANCELLED_TEXT:statusColor(o.status);
-        int historyStatusBg=historyDelivered?Ui.HISTORY_STATUS_DELIVERED_BG:historyCancelled?Ui.HISTORY_STATUS_CANCELLED_BG:statusBg(o.status);
-        int historyStatusBorder=historyDelivered?Ui.HISTORY_STATUS_DELIVERED_BORDER:historyCancelled?Ui.HISTORY_STATUS_CANCELLED_BORDER:Ui.LINE_STRONG;
-        TextView st=Ui.text(this,statusLabel,Ui.HISTORY_STATUS_TEXT_SIZE_SP,historyStatusText,true);
-        st.setGravity(Gravity.CENTER);
-        st.setMinWidth(Ui.dp(this,Ui.HISTORY_STATUS_MIN_WIDTH_DP));
-        st.setMinHeight(Ui.dp(this,Ui.HISTORY_STATUS_MIN_HEIGHT_DP));
-        st.setPadding(Ui.dp(this,Ui.HISTORY_STATUS_PAD_H_DP),Ui.dp(this,Ui.HISTORY_STATUS_PAD_V_DP),Ui.dp(this,Ui.HISTORY_STATUS_PAD_H_DP),Ui.dp(this,Ui.HISTORY_STATUS_PAD_V_DP));
-        st.setBackground(Ui.stroked(historyStatusBg,historyStatusBorder,999,Ui.HISTORY_STATUS_BORDER_WIDTH,this));
-        st.setElevation(Ui.dp(this,Ui.HISTORY_STATUS_ELEVATION_DP));
-        if(Ui.bool("visibility.historyStatusBadge",true))top.addView(st);
-        TextView name=Ui.text(this,o.customerName().isEmpty()?ct("common.customer","Customer","الزبون"):o.customerName(),Ui.HISTORY_CUSTOMER_SP,Ui.TEXT,true);LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);np.topMargin=Ui.dp(this,7);card.addView(name,np);
-        TextView meta=Ui.text(this,DisplayFormat.orderMeta(o.phone,o.createdMs(),lang.isArabic()),Ui.HISTORY_META_SP,Ui.MUTED,false);meta.setTextDirection(lang.isArabic()?View.TEXT_DIRECTION_RTL:View.TEXT_DIRECTION_LTR);LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);mp.topMargin=Ui.dp(this,5);card.addView(meta,mp);String operational=deliveryTypeLabel(o)+"  •  "+itemCountLabel(o);TextView ops=Ui.text(this,DisplayFormat.englishDigits(operational),12,Ui.MUTED,true);LinearLayout.LayoutParams op=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);op.topMargin=Ui.dp(this,5);card.addView(ops,op);TextView total=Ui.text(this,ct("history.totalPrefix","Total: ","الإجمالي: ")+money(o.finalTotal),Ui.HISTORY_TOTAL_SP,Ui.TEXT,true);LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);tp.topMargin=Ui.dp(this,7);card.addView(total,tp);TextView affordance=Ui.text(this,lang.t("Tap for details  ›","اضغط لعرض التفاصيل  ‹"),11,Ui.MUTED,true);affordance.setGravity(lang.isArabic()?Gravity.LEFT:Gravity.RIGHT);LinearLayout.LayoutParams afp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);afp.topMargin=Ui.dp(this,5);card.addView(affordance,afp);card.setOnClickListener(v->showOrderDetails(o));
+
+    private final class HistoryCard extends FrameLayout {
+        private final TextView number, status, name, meta, operations, total;
+        private OrderModel order;
+
+        HistoryCard(){
+            super(MainActivity.this);
+            Context c=getContext();
+            LinearLayout panel=new LinearLayout(c);
+            panel.setOrientation(LinearLayout.VERTICAL);
+            panel.setPadding(Ui.dp(c,Ui.HISTORY_CARD_PAD_H_DP),Ui.dp(c,Ui.HISTORY_CARD_PAD_TOP_DP),
+                Ui.dp(c,Ui.HISTORY_CARD_PAD_H_DP),Ui.dp(c,Ui.HISTORY_CARD_PAD_BOTTOM_DP));
+            panel.setLayoutDirection(lang.direction());
+            panel.setBackground(Ui.stroked(Ui.colorPath("components.history.cardBg",Ui.SURFACE),Ui.LINE,Ui.CARD_RADIUS,1,c));
+            FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+            params.setMargins(Ui.dp(c,2),Ui.dp(c,4),Ui.dp(c,2),Ui.dp(c,5));
+            addView(panel,params);
+
+            LinearLayout top=new LinearLayout(c);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            panel.addView(top);
+            number=Ui.text(c,"",Ui.HISTORY_ORDER_NO_SP,Ui.TEXT,true);
+            number.setTextDirection(View.TEXT_DIRECTION_LTR);
+            top.addView(number,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+            status=Ui.text(c,"",Ui.HISTORY_STATUS_TEXT_SIZE_SP,Ui.TEXT,true);
+            status.setGravity(Gravity.CENTER);
+            status.setMinWidth(Ui.dp(c,Ui.HISTORY_STATUS_MIN_WIDTH_DP));
+            status.setMinHeight(Ui.dp(c,Ui.HISTORY_STATUS_MIN_HEIGHT_DP));
+            status.setPadding(Ui.dp(c,Ui.HISTORY_STATUS_PAD_H_DP),Ui.dp(c,Ui.HISTORY_STATUS_PAD_V_DP),
+                Ui.dp(c,Ui.HISTORY_STATUS_PAD_H_DP),Ui.dp(c,Ui.HISTORY_STATUS_PAD_V_DP));
+            if(Ui.bool("visibility.historyStatusBadge",true))top.addView(status);
+            name=addHistoryText(panel,Ui.HISTORY_CUSTOMER_SP,Ui.TEXT,true,7);
+            meta=addHistoryText(panel,Ui.HISTORY_META_SP,Ui.MUTED,false,5);
+            meta.setTextDirection(lang.isArabic()?View.TEXT_DIRECTION_RTL:View.TEXT_DIRECTION_LTR);
+            operations=addHistoryText(panel,12,Ui.MUTED,true,5);
+            total=addHistoryText(panel,Ui.HISTORY_TOTAL_SP,Ui.TEXT,true,7);
+            TextView details=addHistoryText(panel,11,Ui.MUTED,true,5);
+            details.setText(lang.t("Tap for details  ›","اضغط لعرض التفاصيل  ‹"));
+            details.setGravity(Gravity.END);
+        }
+
+        private TextView addHistoryText(LinearLayout parent,float size,int color,boolean bold,int margin){
+            TextView text=Ui.text(getContext(),"",size,color,bold);
+            LinearLayout.LayoutParams row=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+            row.topMargin=Ui.dp(getContext(),margin);
+            parent.addView(text,row);
+            return text;
+        }
+
+        void bind(OrderModel value){
+            if(order==value)return;
+            order=value;
+            boolean delivered=order.isDelivered(), cancelled=order.isCancelled();
+            number.setText(orderNoLabel(order));
+            status.setText((delivered?"✓ ":cancelled?"✕ ":"")+lang.status(order.status));
+            status.setTextColor(delivered?Ui.HISTORY_STATUS_DELIVERED_TEXT:cancelled?Ui.HISTORY_STATUS_CANCELLED_TEXT:statusColor(order.status));
+            int color=delivered?Ui.HISTORY_STATUS_DELIVERED_BG:cancelled?Ui.HISTORY_STATUS_CANCELLED_BG:statusBg(order.status);
+            int border=delivered?Ui.HISTORY_STATUS_DELIVERED_BORDER:cancelled?Ui.HISTORY_STATUS_CANCELLED_BORDER:Ui.LINE_STRONG;
+            status.setBackground(Ui.stroked(color,border,999,Ui.HISTORY_STATUS_BORDER_WIDTH,getContext()));
+            String customer=order.customerName();
+            name.setText(customer.isEmpty()?ct("common.customer","Customer","الزبون"):customer);
+            meta.setText(DisplayFormat.orderMeta(order.phone,order.createdMs(),lang.isArabic()));
+            operations.setText(DisplayFormat.englishDigits(deliveryTypeLabel(order)+"  •  "+itemCountLabel(order)));
+            total.setText(ct("history.totalPrefix","Total: ","الإجمالي: ")+money(order.finalTotal));
+        }
     }
 
     private void primaryOrderAction(OrderModel o){OrderModel latest=currentOrder(o.id);if(latest!=null)o=latest;if(o.hasPendingBranchEvent()){feedbackError(o.hasPendingRevision()?lang.t("Approve or reject the pending modification first.","اعتمد التعديل المعلق أو ارفضه أولاً."):lang.t("Acknowledge the pending order note first.","أكد الاطلاع على ملاحظة الطلب أولاً."));checkActionAlerts();return;}if("waiting".equals(o.status))performTransition(o,"accepted",true,null,null,null);else if("accepted".equals(o.status))performTransition(o,"dispatched",false,null,null,null);else if("dispatched".equals(o.status))performTransition(o,"delivered",false,null,null,null);}
@@ -1163,17 +1454,83 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         if(configured!=null){for(int i=0;i<configured.length();i++){JSONObject x=configured.optJSONObject(i);if(x==null||!x.optBoolean("active",true))continue;String id=x.optString("id","").trim(),en=x.optString("name","").trim(),ar=x.optString("nameAr","").trim(),label=lang.isArabic()?(ar.isEmpty()?en:ar):(en.isEmpty()?ar:en);if(!id.isEmpty()&&!label.isEmpty())out.add(new OutcomeReason(id,label));}return out;}
         for(String[] x:defaults){String label=lang.isArabic()?x[2]:x[1];out.add(new OutcomeReason(x[0],label));}return out;
     }
-    private android.widget.Spinner reasonSpinner(List<OutcomeReason> reasons){android.widget.Spinner spinner=new android.widget.Spinner(this,android.widget.Spinner.MODE_DROPDOWN);List<String> labels=new ArrayList<>();for(OutcomeReason reason:reasons)labels.add(reason.label);spinner.setAdapter(new android.widget.ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,labels));spinner.setLayoutDirection(lang.direction());spinner.setBackground(Ui.stroked(Ui.SURFACE,Ui.LINE_STRONG,Ui.BUTTON_RADIUS,1,this));return spinner;}
+    private interface ReasonAction {
+        void run(BranchDialog dialog, TextView button, OutcomeReason reason);
+    }
+
+    private void showReasonDialog(String title,String instruction,String submitLabel,String backLabel,List<OutcomeReason> reasons,ReasonAction submit){
+        BranchDialog dialog=new BranchDialog(this,lang,title,Ui.RED_DARK);
+        dialog.addMessage(instruction);
+
+        List<String> labels=new ArrayList<>();
+        labels.add(lang.t("Select a reason","اختر السبب"));
+        for(OutcomeReason reason:reasons)labels.add(reason.label);
+        android.widget.Spinner spinner=new android.widget.Spinner(this,android.widget.Spinner.MODE_DROPDOWN);
+        spinner.setLayoutDirection(lang.direction());
+        spinner.setContentDescription(instruction);
+        spinner.setBackground(Ui.stroked(Ui.SURFACE_ALT,Ui.LINE_STRONG,10,1,this));
+        spinner.setAdapter(new android.widget.ArrayAdapter<String>(this,android.R.layout.simple_spinner_item,labels){
+            @Override public View getView(int position,View recycled,ViewGroup parent){
+                TextView text=recycled instanceof TextView?(TextView)recycled:Ui.text(MainActivity.this,"",16,Ui.TEXT,true);
+                text.setText(labels.get(position)+"  ▾");
+                text.setTextColor(position==0?Ui.MUTED:Ui.TEXT);
+                text.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+                text.setPadding(Ui.dp(MainActivity.this,12),Ui.dp(MainActivity.this,10),Ui.dp(MainActivity.this,12),Ui.dp(MainActivity.this,10));
+                return text;
+            }
+
+            @Override public View getDropDownView(int position,View recycled,ViewGroup parent){
+                TextView text=recycled instanceof TextView?(TextView)recycled:Ui.text(MainActivity.this,"",16,Ui.TEXT,false);
+                text.setText(labels.get(position));
+                text.setTextColor(position==0?Ui.MUTED:Ui.TEXT);
+                text.setLayoutDirection(lang.direction());
+                text.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+                text.setMinHeight(Ui.dp(MainActivity.this,52));
+                text.setPadding(Ui.dp(MainActivity.this,14),Ui.dp(MainActivity.this,10),Ui.dp(MainActivity.this,14),Ui.dp(MainActivity.this,10));
+                return text;
+            }
+        });
+        spinner.setMinimumHeight(Ui.dp(this,54));
+        LinearLayout.LayoutParams field=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+        field.topMargin=Ui.dp(this,11);
+        dialog.body().addView(spinner,field);
+        TextView apply=dialog.addAction(submitLabel,Ui.RED_DARK,Color.WHITE);
+        apply.setEnabled(false);
+        apply.setAlpha(.45f);
+        spinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){
+                apply.setEnabled(position>0);
+                apply.setAlpha(position>0?1f:.45f);
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent){
+                apply.setEnabled(false);
+                apply.setAlpha(.45f);
+            }
+        });
+        apply.setOnClickListener(v->{
+            int index=spinner.getSelectedItemPosition()-1;
+            if(index>=0&&index<reasons.size())submit.run(dialog,apply,reasons.get(index));
+        });
+        dialog.addAction(backLabel,Ui.SURFACE_ALT,Ui.TEXT).setOnClickListener(v->dialog.dismiss());
+        dialog.show();
+    }
 
     private void showRejectDialog(OrderModel order){
         String[][] defaults={{"branch-unavailable","Branch unavailable","الفرع غير متاح"},{"item-unavailable","Item unavailable","المادة غير متوفرة"},{"wrong-address","Wrong address","العنوان غير صحيح"},{"duplicate-order","Duplicate order","طلب مكرر"}};List<OutcomeReason> reasons=configuredOutcomeReasons("orderRejectionReasons",defaults);if(reasons.isEmpty()){feedbackError(lang.t("No active order rejection reason is configured. Ask an administrator.","لا يوجد سبب رفض نشط. اطلب من مسؤول النظام إضافة سبب."));return;}
-        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setLayoutDirection(lang.direction());box.setPadding(Ui.dp(this,18),Ui.dp(this,12),Ui.dp(this,18),Ui.dp(this,8));TextView help=Ui.text(this,lang.t("Choose one rejection reason","اختر سبب الرفض"),14,Ui.MUTED,true);box.addView(help);android.widget.Spinner spinner=reasonSpinner(reasons);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,56));sp.topMargin=Ui.dp(this,8);box.addView(spinner,sp);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(lang.t("Reject order ","رفض الطلب ")+orderNoLabel(order)).setView(box).setNegativeButton(lang.t("Cancel","إلغاء"),null).setPositiveButton(lang.t("Reject","رفض"),null).create();dialog.setOnShowListener(x->{dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(Ui.RED_DARK);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(Ui.TEXT);dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{int position=spinner.getSelectedItemPosition();if(position<0||position>=reasons.size())return;OutcomeReason reason=reasons.get(position);dialog.dismiss();performTransition(order,"cancelled",false,reason.id,reason.label,"");});});dialog.show();
+        showReasonDialog(lang.t("Reject order ","رفض الطلب ")+orderNoLabel(order),lang.t("Choose one rejection reason","اختر سبب الرفض"),
+            lang.t("Reject order","رفض الطلب"),lang.t("Cancel","إلغاء"),reasons,(dialog,button,reason)->{
+                dialog.dismiss();
+                performTransition(order,"cancelled",false,reason.id,reason.label,"");
+            });
     }
 
     private void showFailedDeliveryDialog(OrderModel order){
         String[][] defaults={{"customer-unreachable","Customer unreachable","تعذر الوصول إلى الزبون"},{"wrong-address","Wrong or incomplete address","العنوان غير صحيح أو غير مكتمل"},{"customer-refused","Customer refused delivery","رفض الزبون استلام الطلب"},{"driver-issue","Driver could not complete delivery","تعذر على السائق إكمال التوصيل"},{"unsafe-location","Unsafe delivery location","موقع التوصيل غير آمن"}};List<OutcomeReason> reasons=configuredOutcomeReasons("failedDeliveryReasons",defaults);if(reasons.isEmpty()){feedbackError(lang.t("No active failed-delivery reason is configured. Ask an administrator.","لا يوجد سبب نشط لتعذر التوصيل. اطلب من مسؤول النظام إضافة سبب."));return;}
-        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setLayoutDirection(lang.direction());box.setPadding(Ui.dp(this,18),Ui.dp(this,8),Ui.dp(this,18),0);TextView help=Ui.text(this,lang.t("Choose one failed-delivery reason","اختر سبب تعذر التوصيل"),14,Ui.MUTED,true);box.addView(help);android.widget.Spinner spinner=reasonSpinner(reasons);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,56));sp.topMargin=Ui.dp(this,8);box.addView(spinner,sp);AlertDialog dialog=new AlertDialog.Builder(this).setTitle(lang.t("Mark failed delivery","تسجيل تعذر التوصيل")).setView(box).setNegativeButton(lang.t("Cancel","إلغاء"),null).setPositiveButton(lang.t("Confirm","تأكيد"),null).create();dialog.setOnShowListener(x->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{int position=spinner.getSelectedItemPosition();if(position<0||position>=reasons.size())return;OutcomeReason reason=reasons.get(position);dialog.dismiss();performTransition(order,"failed",false,reason.id,reason.label,"");}));dialog.show();
+        showReasonDialog(lang.t("Mark failed delivery","تسجيل تعذر التوصيل"),lang.t("Choose one failed-delivery reason","اختر سبب تعذر التوصيل"),
+            lang.t("Confirm","تأكيد"),lang.t("Cancel","إلغاء"),reasons,(dialog,button,reason)->{
+                dialog.dismiss();
+                performTransition(order,"failed",false,reason.id,reason.label,"");
+            });
     }
 
     private void printOrder(OrderModel input,ReceiptRenderer.PrintContext context){
@@ -1219,7 +1576,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         if(Ui.bool("visibility.settingsPrinter",true)){
             LinearLayout printerCard=new LinearLayout(this);printerCard.setOrientation(LinearLayout.VERTICAL);printerCard.setPadding(Ui.dp(this,cardPad),Ui.dp(this,cardPad),Ui.dp(this,cardPad),Ui.dp(this,cardPad));printerCard.setBackground(Ui.roundRect(cardBg,Ui.CARD_RADIUS,this));printerCard.setElevation(Ui.dp(this,cardElevation));LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);cp.topMargin=Ui.dp(this,gap);page.addView(printerCard,cp);
             TextView title=Ui.text(this,ct("settings.printerTitle","Printer","الطابعة"),sectionTitleSp,Ui.TEXT,true);printerCard.addView(title);
-            printerStatusText=Ui.text(this,printerStatusLabel(),Ui.PRINTER_STATUS_SP,printer.isReady()?Ui.GREEN:Ui.RED_DARK,true);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);sp.topMargin=Ui.dp(this,8);printerCard.addView(printerStatusText,sp);
+            printerStatusText=Ui.text(this,printerStatusLabel(),Ui.PRINTER_STATUS_SP,printerStatusColor(),true);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);sp.topMargin=Ui.dp(this,8);printerCard.addView(printerStatusText,sp);
             TextView help=Ui.text(this,lang.t("This app uses the device's built-in SUNMI printer only.","يستخدم التطبيق الطابعة المدمجة في جهاز SUNMI فقط."),Ui.PRINTER_HELP_SP,Ui.MUTED,false);LinearLayout.LayoutParams php=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);php.topMargin=Ui.dp(this,8);printerCard.addView(help,php);
             TextView test=settingsActionButton("components.settings.printerTestButtonStyle",ct("settings.testPrinter","TEST PRINTER","اختبار الطابعة"));LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.PRINTER_TEST_BUTTON_HEIGHT_DP));tp.topMargin=Ui.dp(this,14);printerCard.addView(test,tp);
             printerTestResult=Ui.text(this,lastPrinterTestMessage,14,lastPrinterTestMessage.isEmpty()?Ui.MUTED:lastPrinterTestOk?Ui.GREEN:Ui.RED_DARK,true);printerTestResult.setGravity(Gravity.CENTER);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);rp.topMargin=Ui.dp(this,lastPrinterTestMessage.isEmpty()?2:8);printerCard.addView(printerTestResult,rp);
@@ -1242,7 +1599,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         LinearLayout diagnosticsCard=new LinearLayout(this);diagnosticsCard.setOrientation(LinearLayout.VERTICAL);diagnosticsCard.setPadding(Ui.dp(this,cardPad),Ui.dp(this,cardPad),Ui.dp(this,cardPad),Ui.dp(this,cardPad));diagnosticsCard.setBackground(Ui.roundRect(cardBg,Ui.CARD_RADIUS,this));diagnosticsCard.setElevation(Ui.dp(this,cardElevation));LinearLayout.LayoutParams dcp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);dcp.topMargin=Ui.dp(this,gap);page.addView(diagnosticsCard,dcp);
         TextView diagnosticsTitle=Ui.text(this,lang.t("Device health","حالة الجهاز"),sectionTitleSp,Ui.TEXT,true);diagnosticsCard.addView(diagnosticsTitle);
         diagnosticsText=Ui.text(this,"",13,Ui.MUTED,false);diagnosticsText.setLineSpacing(0f,1.18f);LinearLayout.LayoutParams dtp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);dtp.topMargin=Ui.dp(this,8);diagnosticsCard.addView(diagnosticsText,dtp);
-        updateDiagnosticsText();
+        refreshPrinterStatus();
         TextView batteryButton=settingsActionButton("components.settings.batteryButtonStyle",lang.t("OPEN BATTERY SETTINGS","فتح إعدادات البطارية"));LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.numi("components.settings.batteryButtonHeightDp",48,40,72)));bp.topMargin=Ui.dp(this,12);diagnosticsCard.addView(batteryButton,bp);batteryButton.setOnClickListener(v->openBatterySettings());
     }
 
@@ -1264,7 +1621,6 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         if(!repo.syncConnected()&&error!=null&&!error.trim().isEmpty())text.append('\n').append(lang.t("Last issue: ","آخر مشكلة: ")).append(uiMessage(error));
         diagnosticsText.setText(text.toString());
         diagnosticsText.setTextColor(repo.syncConnected()?Ui.GREEN_DARK:Ui.WARNING_TEXT);
-        lastDiagnosticsRenderMs=System.currentTimeMillis();
     }
 
     private String batteryOptimizationLabel(){if(Build.VERSION.SDK_INT<23)return lang.t("Not required","غير مطلوب");PowerManager pm=(PowerManager)getSystemService(POWER_SERVICE);boolean exempt=pm!=null&&pm.isIgnoringBatteryOptimizations(getPackageName());return exempt?lang.t("Unrestricted","غير مقيّد"):lang.t("Check that City Center is unrestricted","تأكد من ضبط City Center على غير مقيّد");}
@@ -1288,7 +1644,48 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
 
     private void runPrinterTest(){
         if(printerStatusText!=null)printerStatusText.setText(lang.t("Printing test…","جارٍ طباعة الاختبار…"));
-        printerWorker.execute(()->{ReceiptRenderer.ReceiptDocument d=null;try{d=receiptRenderer.renderTestDocument(branch());printer.printDocument(d);main.post(()->{lastPrinterTestOk=true;lastPrinterTestMessage=lang.t("Test printed successfully","تمت طباعة الاختبار بنجاح");if((screen==Screen.SETTINGS||screen==Screen.PRINTER)&&printerStatusText!=null){printerStatusText.setText(printerStatusLabel());printerStatusText.setTextColor(Ui.GREEN);}if((screen==Screen.SETTINGS||screen==Screen.PRINTER)&&printerTestResult!=null){printerTestResult.setText(lastPrinterTestMessage);printerTestResult.setTextColor(Ui.GREEN);}});}catch(Exception e){main.post(()->{lastPrinterTestOk=false;lastPrinterTestMessage=lang.t("Printer test failed","فشل اختبار الطابعة");if((screen==Screen.SETTINGS||screen==Screen.PRINTER)&&printerStatusText!=null){printerStatusText.setText(printerStatusLabel());printerStatusText.setTextColor(Ui.RED_DARK);}if((screen==Screen.SETTINGS||screen==Screen.PRINTER)&&printerTestResult!=null){printerTestResult.setText(lastPrinterTestMessage);printerTestResult.setTextColor(Ui.RED_DARK);}});}finally{if(d!=null)d.close();}});
+        printerWorker.execute(()->{
+            boolean success=false;
+            try(ReceiptRenderer.ReceiptDocument document=receiptRenderer.renderTestDocument(branch())){
+                printer.printDocument(document);
+                success=true;
+            }catch(Exception e){Log.w("CityCenterNative","Printer test failed",e);}
+            boolean printed=success;
+            main.post(()->{
+                lastPrinterTestOk=printed;
+                lastPrinterTestMessage=printed?lang.t("Test printed successfully","تمت طباعة الاختبار بنجاح"):lang.t("Printer test failed","فشل اختبار الطابعة");
+                if(printerTestResult!=null){
+                    printerTestResult.setText(lastPrinterTestMessage);
+                    printerTestResult.setTextColor(printed?Ui.GREEN:Ui.RED_DARK);
+                }
+                if(printerStatusText!=null||diagnosticsText!=null)refreshPrinterStatus();
+            });
+        });
+    }
+
+    private int printerStatusColor(){
+        return printerStatus.isEmpty()?Ui.MUTED:"Ready".equals(printerStatus)?Ui.GREEN_DARK:Ui.RED_DARK;
+    }
+
+    private void refreshPrinterStatus(){
+        if(printerStatusLoading)return;
+        printerStatusLoading=true;
+        lastPrinterStatusCheckMs=android.os.SystemClock.elapsedRealtime();
+        printerWorker.execute(()->{
+            String raw;
+            try{raw=printer.statusMessage();}
+            catch(RuntimeException e){raw="Printer service error";Log.w("CityCenterNative","Printer status failed",e);}
+            String status=raw;
+            main.post(()->{
+                printerStatusLoading=false;
+                printerStatus=status;
+                if(printerStatusText!=null){
+                    printerStatusText.setText(printerStatusLabel());
+                    printerStatusText.setTextColor(printerStatusColor());
+                }
+                if(diagnosticsText!=null)updateDiagnosticsText();
+            });
+        });
     }
 
     private String soundStatusLabel(){if(alarm==null)return lang.t("Unavailable","غير متوفر");int current=alarm.alarmVolume(),max=alarm.maxAlarmVolume();if(current<0||max<=0)return lang.t("Volume status unavailable","تعذر قراءة مستوى الصوت");if(current==0)return lang.t("MUTED — raise alarm volume","مكتوم — ارفع مستوى صوت التنبيه");int percent=Math.round(current*100f/max);if(percent<35)return lang.isArabic()?"منخفض: "+percent+"% — ارفع الصوت":"Low: "+percent+"% — raise volume";return lang.isArabic()?"جاهز — مستوى الصوت "+percent+"%":"Ready — volume "+percent+"%";}
@@ -1300,18 +1697,19 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setPadding(Ui.dp(this,Ui.SCREEN_PAD_H_DP),Ui.dp(this,Ui.SCREEN_PAD_TOP_DP),Ui.dp(this,Ui.SCREEN_PAD_H_DP),Ui.dp(this,Ui.SCREEN_PAD_BOTTOM_DP));page.setLayoutDirection(lang.direction());page.setBackgroundColor(Ui.screenBg("printer"));content.addView(page,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
         LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(Ui.dp(this,18),Ui.dp(this,18),Ui.dp(this,18),Ui.dp(this,18));card.setBackground(Ui.roundRect(Ui.colorPath("components.printer.cardBg",Ui.SURFACE),Ui.CARD_RADIUS,this));card.setElevation(Ui.dp(this,Ui.numi("components.printer.cardElevationDp",1,0,16)));page.addView(card,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView title=Ui.text(this,ct("printer.title","Built-in printer","الطابعة المدمجة"),Ui.PRINTER_TITLE_SP,Ui.TEXT,true);card.addView(title);
-        printerStatusText=Ui.text(this,printerStatusLabel(),Ui.PRINTER_STATUS_SP,printer.isReady()?Ui.GREEN:Ui.RED_DARK,true);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);sp.topMargin=Ui.dp(this,10);card.addView(printerStatusText,sp);
+        printerStatusText=Ui.text(this,printerStatusLabel(),Ui.PRINTER_STATUS_SP,printerStatusColor(),true);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);sp.topMargin=Ui.dp(this,10);card.addView(printerStatusText,sp);
         TextView help=Ui.text(this,ct("printer.help","This app uses the device's built-in Sunmi printer only.","يستخدم التطبيق الطابعة المدمجة في جهاز Sunmi فقط."),Ui.PRINTER_HELP_SP,Ui.MUTED,false);LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);hp.topMargin=Ui.dp(this,10);card.addView(help,hp);
         TextView test=Ui.primaryButton(this,lang.t("TEST PRINTER","اختبار الطابعة"));LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.PRINTER_TEST_BUTTON_HEIGHT_DP));tp.topMargin=Ui.dp(this,18);page.addView(test,tp);
         printerTestResult=Ui.text(this,"",14,Ui.MUTED,true);printerTestResult.setGravity(Gravity.CENTER);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);rp.topMargin=Ui.dp(this,12);page.addView(printerTestResult,rp);
         test.setOnClickListener(v->runPrinterTest());
         addPrintReviewButton(page);
+        refreshPrinterStatus();
     }
 
-    private String printerStatusLabel(){String s=printer.statusMessage();if(!lang.isArabic())return s;if("Ready".equals(s))return "جاهزة";if(s.contains("initializing"))return "جارٍ تهيئة الطابعة";if(s.contains("out of paper"))return "نفد ورق الطابعة";if(s.contains("overheating"))return "حرارة الطابعة مرتفعة";if(s.contains("cover is open"))return "غطاء الطابعة مفتوح";if(s.contains("not available")||s.contains("does not exist"))return "الطابعة المدمجة غير متوفرة";if(s.contains("hardware"))return "خلل في الطابعة";if(s.contains("service error"))return "خطأ في خدمة الطابعة";return "حالة الطابعة غير معروفة";}
+    private String printerStatusLabel(){String s=printerStatus;if(s.isEmpty())return lang.t("Checking printer…","جارٍ فحص الطابعة…");if(!lang.isArabic())return s;if("Ready".equals(s))return "جاهزة";if(s.contains("initializing"))return "جارٍ تهيئة الطابعة";if(s.contains("out of paper"))return "نفد ورق الطابعة";if(s.contains("overheating"))return "حرارة الطابعة مرتفعة";if(s.contains("cover is open"))return "غطاء الطابعة مفتوح";if(s.contains("not available")||s.contains("does not exist"))return "الطابعة المدمجة غير متوفرة";if(s.contains("hardware"))return "خلل في الطابعة";if(s.contains("service error"))return "خطأ في خدمة الطابعة";return "حالة الطابعة غير معروفة";}
 
     private boolean activityStarted, printReviewLoading;
-    private AlertDialog printReviewDialog;
+    private BranchDialog printReviewDialog;
 
     private void addPrintReviewButton(LinearLayout parent){
         TextView review=Ui.secondaryButton(this,lang.t("Review unconfirmed receipts","مراجعة الإيصالات غير المؤكدة"));
@@ -1343,15 +1741,26 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
                 if(showEmptyResult)feedbackSuccess(lang.t("No receipts need review","لا توجد إيصالات تحتاج مراجعة"));
                 return;
             }
-            AlertDialog dialog=new AlertDialog.Builder(this).setTitle(lang.t("Check receipt #","تحقق من إيصال #")+job.optString("orderId"))
-                .setMessage(lang.t("Printing could not be confirmed. Inspect the actual paper. Choose printed only if the COMPLETE receipt is present. Otherwise request one new copy; duplicates are possible.","لم يتم تأكيد الطباعة. افحص الورق فعلياً. اختر تمت الطباعة فقط إذا كان الإيصال كاملاً. وإلا اطلب نسخة جديدة؛ قد توجد نسخة مكررة."))
-                .setNegativeButton(lang.t("Later","لاحقاً"),null)
-                .setNeutralButton(lang.t("Print another copy","طباعة نسخة أخرى"),(d,w)->resolvePrintReview(job,"retry"))
-                .setPositiveButton(lang.t("Complete receipt is present","الإيصال الكامل موجود"),(d,w)->resolvePrintReview(job,"printed")).create();
-            printReviewDialog=dialog;
-            dialog.setOnDismissListener(d->{if(printReviewDialog==dialog)printReviewDialog=null;});
-            dialog.show();
+            showPrintReviewPrompt(job);
         });
+    }
+
+    private void showPrintReviewPrompt(JSONObject job){
+        BranchDialog dialog=new BranchDialog(this,lang,lang.t("Check receipt ","تحقق من إيصال ")+"\u2066#"+job.optString("orderId")+"\u2069",Ui.ORANGE_DARK);
+        dialog.addMessage(lang.t("Check the paper for a complete receipt. If you print another copy, you might get a duplicate.",
+            "افحص الورق وتأكد من وجود الإيصال كاملاً. قد يؤدي طلب نسخة أخرى إلى طباعة إيصال مكرر."));
+        dialog.addAction(lang.t("Complete receipt is present","الإيصال الكامل موجود"),Ui.GREEN_DARK,Color.WHITE).setOnClickListener(v->{
+            dialog.dismiss();
+            resolvePrintReview(job,"printed");
+        });
+        dialog.addAction(lang.t("Print another copy","طباعة نسخة أخرى"),Ui.ORANGE_SOFT,Ui.WARNING_TEXT).setOnClickListener(v->{
+            dialog.dismiss();
+            resolvePrintReview(job,"retry");
+        });
+        dialog.addAction(lang.t("Later","لاحقاً"),Ui.SURFACE_ALT,Ui.TEXT).setOnClickListener(v->dialog.dismiss());
+        printReviewDialog=dialog;
+        dialog.setOnDismissListener(d->{if(printReviewDialog==dialog)printReviewDialog=null;});
+        dialog.show();
     }
 
     private void resolvePrintReview(JSONObject job,String decision){
@@ -1364,7 +1773,25 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
             }
         });
     }
-    private void confirmLogout(){new AlertDialog.Builder(this).setTitle(lang.t("Sign out?","تسجيل الخروج؟")).setMessage(lang.t("This stops order receiving on this branch terminal until someone signs in again.","سيؤدي ذلك إلى إيقاف استقبال الطلبات على جهاز الفرع حتى يتم تسجيل الدخول مرة أخرى.")).setNegativeButton(lang.t("Keep Receiving","استمرار الاستقبال"),null).setPositiveButton(lang.t("Sign Out","خروج"),(d,w)->{alarm.setActive(false);alarm.setAttentionActive(false);if(orderNoticeDialog!=null){orderNoticeDialog.setOnDismissListener(null);orderNoticeDialog.dismiss();orderNoticeDialog=null;}app.stopOrderReceiver();repo.logout((ok,error)->showLogin(null));}).show();}
+    private BranchDialog confirmation(String title,String message,String accept,String cancel,int accent,int buttonColor,Runnable action){
+        BranchDialog dialog=new BranchDialog(this,lang,title,accent);
+        dialog.addMessage(message);
+        dialog.addAction(accept,buttonColor,Color.WHITE).setOnClickListener(v->{dialog.dismiss();action.run();});
+        dialog.addAction(cancel,Ui.SURFACE_ALT,Ui.TEXT).setOnClickListener(v->dialog.dismiss());
+        return dialog;
+    }
+
+    private void confirmLogout(){
+        confirmation(lang.t("Sign out?","تسجيل الخروج؟"),
+            lang.t("Order receiving stops on this device until someone signs in again.","سيتوقف استقبال الطلبات على هذا الجهاز حتى تسجيل الدخول مرة أخرى."),
+            lang.t("Sign out","خروج"),lang.t("Keep receiving","استمرار الاستقبال"),Ui.RED_DARK,Ui.RED_DARK,()->{
+                alarm.setActive(false);
+                alarm.setAttentionActive(false);
+                if(orderNoticeDialog!=null){orderNoticeDialog.setOnDismissListener(null);orderNoticeDialog.dismiss();orderNoticeDialog=null;}
+                app.stopOrderReceiver();
+                repo.logout((ok,error)->showLogin(null));
+            }).show();
+    }
 
     @Override public void onBackPressed(){
         if(orderNoticeDialog!=null&&orderNoticeDialog.isShowing()){feedback(lang.t("Review the urgent order notice first.","راجع إشعار الطلب العاجل أولاً."));return;}
@@ -1372,18 +1799,16 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         if(repo.hasSession()&&screen!=Screen.HOME){showScreen(Screen.HOME);return;}
         if(terminalExitDialog!=null&&terminalExitDialog.isShowing())return;
         String message=repo.hasSession()?lang.t("This is the branch order-receiving screen. You can minimize it, and receiving will continue in the background.","هذه شاشة استقبال طلبات الفرع. يمكنك تصغيرها وسيستمر الاستقبال في الخلفية."):lang.t("Keep the branch app available for the next sign-in.","أبقِ تطبيق الفرع متاحاً لتسجيل الدخول التالي.");
-        terminalExitDialog=new AlertDialog.Builder(this).setTitle(lang.t("Keep order receiving open","إبقاء استقبال الطلبات مفتوحاً")).setMessage(message).setNegativeButton(lang.t("Minimize","تصغير"),(d,w)->moveTaskToBack(true)).setPositiveButton(lang.t("KEEP OPEN","إبقاء مفتوحاً"),null).create();terminalExitDialog.setOnDismissListener(d->terminalExitDialog=null);terminalExitDialog.show();
+        BranchDialog dialog=new BranchDialog(this,lang,lang.t("Keep order receiving open","إبقاء استقبال الطلبات مفتوحاً"),Ui.GREEN_DARK);
+        dialog.addMessage(message);
+        dialog.addAction(lang.t("Keep open","إبقاء مفتوحاً"),Ui.DARK,Color.WHITE).setOnClickListener(v->dialog.dismiss());
+        dialog.addAction(lang.t("Minimize","تصغير"),Ui.SURFACE_ALT,Ui.TEXT).setOnClickListener(v->{dialog.dismiss();moveTaskToBack(true);});
+        terminalExitDialog=dialog;
+        dialog.setOnDismissListener(d->{if(terminalExitDialog==dialog)terminalExitDialog=null;});
+        dialog.show();
     }
 
     private OrderModel currentOrder(String id){for(OrderModel o:repo.state().ordersForBranch(branch()))if(o.id.equals(id))return o;return null;}
-    private void markDirtyScreens(Set<String> keys){
-        boolean all=keys==null||keys.isEmpty();
-        if(all||keys.contains("cc6_orders")){dirtyScreens.add(Screen.HOME);dirtyScreens.add(Screen.BRANCH_STATUS);dirtyScreens.add(Screen.HISTORY);}
-        if(all||keys.contains("cc6_branch_load")){dirtyScreens.add(Screen.HOME);dirtyScreens.add(Screen.BRANCH_STATUS);dirtyScreens.add(Screen.AREAS);}
-        if(all||keys.contains("cc6_avail")||keys.contains("cc74_menu")||keys.contains("cc76_categories")){dirtyScreens.add(Screen.HOME);dirtyScreens.add(Screen.AVAILABILITY);}
-        if(all||keys.contains("cc6_modifier_avail")||keys.contains("cc74_item_mods")){dirtyScreens.add(Screen.MODIFIER_AVAILABILITY);}
-        if(all||keys.contains("cc6_area_routes")||keys.contains("cc6_area_overrides")){dirtyScreens.add(Screen.AREAS);dirtyScreens.add(Screen.HOME);}
-    }
     private void renderRelevant(Set<String> keys){
         if(content==null)return;
         boolean all=keys==null||keys.isEmpty();
@@ -1392,6 +1817,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         boolean availability=all||keys.contains("cc6_avail")||keys.contains("cc74_menu")||keys.contains("cc76_categories");
         boolean modifiers=all||keys.contains("cc6_modifier_avail")||keys.contains("cc74_item_mods");
         boolean areas=all||branchLoad||keys.contains("cc6_area_routes")||keys.contains("cc6_area_overrides");
+        if(screen!=Screen.HOME&&(orders||branchLoad||availability||areas))homeDirty=true;
         try{
             if(screen==Screen.HOME){
                 if(orders)renderHomeOrders();
@@ -1407,12 +1833,15 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
             }else if(screen==Screen.HISTORY){
                 if(orders)main.removeCallbacks(historyRefreshRunnable);
                 if(orders)main.postDelayed(historyRefreshRunnable,180L);
-            }else if((screen==Screen.SETTINGS||screen==Screen.PRINTER)&&printerStatusText!=null){
-                printerStatusText.setText(printerStatusLabel());printerStatusText.setTextColor(printer.isReady()?Ui.GREEN:Ui.RED_DARK);
             }
-            if(orders)scheduleAlarmAfterVisibleFrame();
         }catch(Throwable e){Log.e("CityCenterNative","Live render failed on "+screen,e);}
     }
+
+    private final Runnable managementSearchRunnable=()->{
+        if(screen==Screen.AVAILABILITY)renderAvailabilityItems();
+        else if(screen==Screen.MODIFIER_AVAILABILITY)renderModifierAvailability();
+        else if(screen==Screen.AREAS)renderAreaItems();
+    };
 
     private final Runnable historyRefreshRunnable=()->{if(screen==Screen.HISTORY)renderHistoryItems();};
 
@@ -1435,32 +1864,22 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         if(orderNoticeDialog!=null&&orderNoticeDialog.isShowing())return;
         final String key=actionNoticeKey(order,type);orderNoticeKey=key;orderNoticeType=type;orderNoticeOrderId=order.id;
         if("revision".equals(type)){showRevisionActionAlert(order,key);return;}
-        String title,message,button;
-        if("cancel".equals(type)){
-            title=lang.t("ORDER CANCELLED ","تم إلغاء الطلب ")+orderNoLabel(order);
-            String detail=(order.cancelReason+(order.cancelDetails.isEmpty()?"":"\n"+order.cancelDetails)).trim();
-            message=lang.t("This cancellation must be acknowledged by the branch.","يجب تأكيد استلام إشعار الإلغاء من الفرع.")+(detail.isEmpty()?"":"\n\n"+lang.display(detail));
-            button=lang.t("ACKNOWLEDGE","تم الاطلاع");
-        }else{
-            title=lang.t("NEW ORDER NOTE ","ملاحظة جديدة للطلب ")+orderNoLabel(order);
-            message=lang.t("A new or changed note was added to this order. Please acknowledge that you have read it.","تمت إضافة أو تعديل ملاحظة على هذا الطلب. يرجى تأكيد الاطلاع عليها.")+"\n\n"+lang.display(order.noteNoticeText());
-            button=lang.t("ACKNOWLEDGE NOTE","تم الاطلاع");
-        }
-        LinearLayout noticeBody=new LinearLayout(this);noticeBody.setOrientation(LinearLayout.VERTICAL);noticeBody.setLayoutDirection(lang.direction());noticeBody.setPadding(Ui.dp(this,20),Ui.dp(this,18),Ui.dp(this,20),Ui.dp(this,10));
-        TextView noticeTitle=Ui.text(this,title,22,Ui.TEXT,true);noticeTitle.setGravity(lang.isArabic()?Gravity.RIGHT:Gravity.LEFT);noticeTitle.setTextDirection(lang.isArabic()?View.TEXT_DIRECTION_RTL:View.TEXT_DIRECTION_LTR);noticeBody.addView(noticeTitle);
-        String explanatory="cancel".equals(type)?lang.t("The branch must acknowledge this cancellation.","يجب على الفرع تأكيد الاطلاع على هذا الإلغاء."):lang.t("A note was added or updated. Read it before acknowledging.","تمت إضافة أو تحديث ملاحظة. اقرأها قبل تأكيد الاطلاع.");TextView intro=Ui.text(this,explanatory,13,Ui.MUTED,true);LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);ip.topMargin=Ui.dp(this,9);noticeBody.addView(intro,ip);
-        String detailText="cancel".equals(type)?(order.cancelReason+(order.cancelDetails.isEmpty()?"":"\n"+order.cancelDetails)).trim():order.noteNoticeText();TextView detail=Ui.text(this,detailText.isEmpty()?lang.t("No additional details","لا توجد تفاصيل إضافية"):lang.display(detailText),16,Ui.TEXT,true);detail.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);detail.setPadding(Ui.dp(this,14),Ui.dp(this,14),Ui.dp(this,14),Ui.dp(this,14));detail.setBackground(Ui.stroked("cancel".equals(type)?Ui.RED_SOFT:Ui.ORANGE_SOFT,"cancel".equals(type)?Ui.RED_LIGHT:Ui.ORANGE_LIGHT,Ui.CARD_RADIUS,1,this));LinearLayout.LayoutParams dp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);dp.topMargin=Ui.dp(this,12);noticeBody.addView(detail,dp);
-        AlertDialog d=new AlertDialog.Builder(this).setView(noticeBody).setPositiveButton(button,null).create();
-        d.setCancelable(false);d.setCanceledOnTouchOutside(false);orderNoticeDialog=d;
+        boolean cancelled="cancel".equals(type);
+        String title=(cancelled?lang.t("Order cancelled ","تم إلغاء الطلب "):lang.t("New order note ","ملاحظة جديدة للطلب "))+orderNoLabel(order);
+        int accent=cancelled?Ui.RED_DARK:Ui.GREEN_DARK;
+        BranchDialog d=new BranchDialog(this,lang,title,accent);
+        d.addMessage(cancelled?lang.t("The branch must acknowledge this cancellation.","يجب على الفرع تأكيد الاطلاع على هذا الإلغاء.")
+            :lang.t("Read the updated note before acknowledging.","اقرأ الملاحظة المحدّثة قبل تأكيد الاطلاع."));
+        String detailText="cancel".equals(type)?(order.cancelReason+(order.cancelDetails.isEmpty()?"":"\n"+order.cancelDetails)).trim():order.noteNoticeText();TextView detail=Ui.text(this,detailText.isEmpty()?lang.t("No additional details","لا توجد تفاصيل إضافية"):lang.display(detailText),16,Ui.TEXT,true);detail.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);detail.setPadding(Ui.dp(this,14),Ui.dp(this,14),Ui.dp(this,14),Ui.dp(this,14));detail.setBackground(Ui.stroked("cancel".equals(type)?Ui.RED_SOFT:Ui.ORANGE_SOFT,"cancel".equals(type)?Ui.RED_LIGHT:Ui.ORANGE_LIGHT,Ui.CARD_RADIUS,1,this));LinearLayout.LayoutParams dp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);dp.topMargin=Ui.dp(this,12);d.body().addView(detail,dp);
+        d.setCancelable(false);orderNoticeDialog=d;
         bindOrderNoticeDismiss(d);
-        d.setOnShowListener(x->{
-            d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+        d.addAction(lang.t("Acknowledge","تم الاطلاع"),accent,Color.WHITE).setOnClickListener(v->{
                 OrderModel latest=currentOrder(order.id);
                 if(latest==null||!noticeStillPending(latest,type)||!key.equals(actionNoticeKey(latest,type))){feedbackError(lang.t("This notice changed. Showing the latest version.","تم تحديث هذا الإشعار. سيتم عرض النسخة الأحدث."));d.dismiss();return;}
                 v.setEnabled(false);
                 NativeRepository.OrderCallback cb=(ok,error,updated)->{
                     v.setEnabled(true);
-                    if(!ok){feedbackError(error);return;}
+                    if(!ok){d.showError(uiMessage(error));return;}
                     if(alarm!=null)alarm.setAttentionActive(false);
                     d.dismiss();
                     renderRelevant(java.util.Collections.singleton("cc6_orders"));
@@ -1468,15 +1887,13 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
                     else if("note".equals(type))feedbackSuccess(lang.t("Note acknowledged. It will print when the order is accepted.","تم تأكيد الاطلاع. ستُطبع الملاحظة عند قبول الطلب."));
                 };
                 if("cancel".equals(type))repo.acknowledgeCancellation(latest,cb);else repo.acknowledgeNote(latest,cb);
-            });
         });
-        d.show();d.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(Ui.ON_STRONG);d.getButton(AlertDialog.BUTTON_POSITIVE).setBackground(Ui.roundRect("cancel".equals(type)?Ui.RED_DARK:Ui.GREEN,8,this));d.getButton(AlertDialog.BUTTON_POSITIVE).setPadding(Ui.dp(this,18),0,Ui.dp(this,18),0);
+        d.show();
     }
 
     private void showRevisionActionAlert(OrderModel order,String key){
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setBackgroundColor(Ui.SURFACE);
-        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setLayoutDirection(lang.direction());body.setPadding(Ui.dp(this,18),Ui.dp(this,18),Ui.dp(this,18),Ui.dp(this,8));scroll.addView(body,new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView title=Ui.text(this,lang.t("ORDER MODIFICATION #","تعديل على الطلب #")+safeOrderNo(order),22,Ui.TEXT,true);title.setGravity(lang.isArabic()?Gravity.RIGHT:Gravity.LEFT);body.addView(title);
+        BranchDialog d=new BranchDialog(this,lang,lang.t("Order modification ","تعديل على الطلب ")+orderNoLabel(order),Ui.ORANGE_DARK);
+        LinearLayout body=d.body();
         TextView intro=Ui.text(this,lang.t("Review exactly what changed before approving.","راجع التغييرات بالتفصيل قبل اعتماد التعديل."),13,Ui.WARNING_TEXT,true);intro.setPadding(Ui.dp(this,11),Ui.dp(this,9),Ui.dp(this,11),Ui.dp(this,9));intro.setBackground(Ui.stroked(Ui.ORANGE_SOFT,Ui.ORANGE_LIGHT,10,1,this));LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);ip.topMargin=Ui.dp(this,10);body.addView(intro,ip);
         String by=order.revision==null?"":order.revision.optString("by","").trim(),at=order.revision==null?"":order.revision.optString("at","").trim();String meta=(by.isEmpty()?"":by)+(by.isEmpty()||at.isEmpty()?"":" · ")+(at.isEmpty()?"":at);
         if(!meta.isEmpty()){TextView m=Ui.text(this,lang.display(meta),11,Ui.MUTED,false);LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);mp.topMargin=Ui.dp(this,7);body.addView(m,mp);}
@@ -1487,32 +1904,53 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
             addRevisionChangeRow(body,change);
         }
 
-        AlertDialog d=new AlertDialog.Builder(this).setView(scroll).setNegativeButton(lang.t("REJECT MODIFICATION","رفض التعديل"),null).setPositiveButton(lang.t("APPROVE CHANGES","اعتماد التعديل"),null).create();
-        d.setCancelable(false);d.setCanceledOnTouchOutside(false);orderNoticeDialog=d;bindOrderNoticeDismiss(d);
-        d.setOnShowListener(x->{
-            TextView approve=d.getButton(AlertDialog.BUTTON_POSITIVE);approve.setTextColor(Ui.ON_STRONG);approve.setBackground(Ui.roundRect(Ui.ORANGE_DARK,8,this));approve.setPadding(Ui.dp(this,18),0,Ui.dp(this,18),0);
-            TextView reject=d.getButton(AlertDialog.BUTTON_NEGATIVE);reject.setTextColor(Ui.RED_DARK);reject.setOnClickListener(v->{OrderModel latest=currentOrder(order.id);String latestKey=latest==null?"":actionNoticeKey(latest,"revision");if(latest==null||!latest.hasPendingRevision()||!key.equals(latestKey)){feedbackError(lang.t("This modification changed. Review the latest version.","تم تحديث التعديل. راجع النسخة الأحدث."));d.dismiss();return;}showModificationRejectionDialog(latest,key,d);});
-            approve.setOnClickListener(v->{
+        d.setCancelable(false);orderNoticeDialog=d;bindOrderNoticeDismiss(d);
+        d.addAction(lang.t("Approve changes","اعتماد التعديل"),Ui.DARK,Color.WHITE).setOnClickListener(v->{
                 OrderModel latest=currentOrder(order.id);String latestKey=latest==null?"":actionNoticeKey(latest,"revision");
                 if(latest==null||!latest.hasPendingRevision()||!key.equals(latestKey)){feedbackError(lang.t("This revision changed. Review the latest changes before approving.","تم تحديث التعديل. راجع التغييرات الجديدة قبل الاعتماد."));d.dismiss();return;}
                 v.setEnabled(false);repo.acknowledgeRevision(latest,(ok,error,updated)->{
-                    v.setEnabled(true);if(!ok){feedbackError(error);reconcileOpenOrderNotice();return;}
+                    v.setEnabled(true);if(!ok){d.showError(uiMessage(error));reconcileOpenOrderNotice();return;}
                     if(alarm!=null)alarm.setAttentionActive(false);d.dismiss();renderRelevant(java.util.Collections.singleton("cc6_orders"));
                     if(updated!=null&&!"waiting".equals(updated.status)){OrderReceiverService.refreshIfRunning();feedback(lang.t("Modification approved — updated receipt queued","تم اعتماد التعديل — أُضيف الإيصال المحدث للطباعة"));}
                     else feedbackSuccess(lang.t("Changes approved. The order will print when accepted.","تم اعتماد التعديل. ستتم الطباعة عند قبول الطلب."));
                 });
-            });
+        });
+        d.addAction(lang.t("Reject modification","رفض التعديل"),Ui.RED_SOFT,Ui.RED_DARK).setOnClickListener(v->{
+            OrderModel latest=currentOrder(order.id);
+            if(latest==null||!latest.hasPendingRevision()||!key.equals(actionNoticeKey(latest,"revision"))){
+                feedbackError(lang.t("This modification changed. Review the latest version.","تم تحديث التعديل. راجع النسخة الأحدث."));
+                d.dismiss();
+                return;
+            }
+            showModificationRejectionDialog(latest,key,d);
         });
         d.show();
     }
 
-    private void showModificationRejectionDialog(OrderModel order,String key,AlertDialog revisionDialog){
+    private void showModificationRejectionDialog(OrderModel order,String key,BranchDialog revisionDialog){
         String[][] defaults={{"item-unavailable","Requested item is unavailable","المادة المطلوبة غير متوفرة"},{"modifier-unavailable","Requested modifier is unavailable","الإضافة المطلوبة غير متوفرة"},{"preparation-started","Preparation already started","بدأ تحضير الطلب بالفعل"},{"branch-cannot-apply","Branch cannot apply this change","لا يستطيع الفرع تنفيذ هذا التعديل"}};
         List<OutcomeReason> reasons=configuredOutcomeReasons("modificationRejectionReasons",defaults);if(reasons.isEmpty()){feedbackError(lang.t("No active modification rejection reason is configured. Ask an administrator.","لا يوجد سبب نشط لرفض التعديل. اطلب من مسؤول النظام إضافة سبب."));return;}
-        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setLayoutDirection(lang.direction());box.setPadding(Ui.dp(this,18),Ui.dp(this,12),Ui.dp(this,18),Ui.dp(this,8));TextView help=Ui.text(this,lang.t("Choose one modification rejection reason","اختر سبب رفض التعديل"),14,Ui.MUTED,true);box.addView(help);android.widget.Spinner spinner=reasonSpinner(reasons);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,56));sp.topMargin=Ui.dp(this,8);box.addView(spinner,sp);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(lang.t("Reject modification ","رفض تعديل الطلب ")+orderNoLabel(order)).setView(box).setNegativeButton(lang.t("Back","رجوع"),null).setPositiveButton(lang.t("Reject Modification","رفض التعديل"),null).create();
-        dialog.setOnShowListener(x->{dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(Ui.RED_DARK);dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{OrderModel latest=currentOrder(order.id);String latestKey=latest==null?"":actionNoticeKey(latest,"revision");if(latest==null||!latest.hasPendingRevision()||!key.equals(latestKey)){feedbackError(lang.t("This modification changed. Review the latest version.","تم تحديث التعديل. راجع النسخة الأحدث."));dialog.dismiss();revisionDialog.dismiss();return;}int position=spinner.getSelectedItemPosition();if(position<0||position>=reasons.size())return;OutcomeReason reason=reasons.get(position);v.setEnabled(false);repo.rejectRevision(latest,reason.id,reason.label,(ok,error,updated)->{v.setEnabled(true);if(!ok){feedbackError(error);reconcileOpenOrderNotice();return;}if(alarm!=null)alarm.setAttentionActive(false);dialog.dismiss();revisionDialog.dismiss();renderRelevant(java.util.Collections.singleton("cc6_orders"));feedbackSuccess(lang.t("Modification rejected. The accepted order was not changed.","تم رفض التعديل ولم يتغير الطلب المقبول."));});});});
-        dialog.show();
+        showReasonDialog(lang.t("Reject modification ","رفض تعديل الطلب ")+orderNoLabel(order),
+            lang.t("Choose one modification rejection reason","اختر سبب رفض التعديل"),lang.t("Reject modification","رفض التعديل"),
+            lang.t("Back","رجوع"),reasons,(dialog,button,reason)->{
+                OrderModel latest=currentOrder(order.id);
+                if(latest==null||!latest.hasPendingRevision()||!key.equals(actionNoticeKey(latest,"revision"))){
+                    feedbackError(lang.t("This modification changed. Review the latest version.","تم تحديث التعديل. راجع النسخة الأحدث."));
+                    dialog.dismiss();
+                    revisionDialog.dismiss();
+                    return;
+                }
+                button.setEnabled(false);
+                repo.rejectRevision(latest,reason.id,reason.label,(ok,error,updated)->{
+                    button.setEnabled(true);
+                    if(!ok){dialog.showError(uiMessage(error));reconcileOpenOrderNotice();return;}
+                    if(alarm!=null)alarm.setAttentionActive(false);
+                    dialog.dismiss();
+                    revisionDialog.dismiss();
+                    renderRelevant(Collections.singleton("cc6_orders"));
+                    feedbackSuccess(lang.t("Modification rejected. The accepted order was not changed.","تم رفض التعديل ولم يتغير الطلب المقبول."));
+                });
+            });
     }
 
     private void addRevisionChangeRow(LinearLayout body,RevisionDiff.Change change){
@@ -1534,27 +1972,27 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
 
     private boolean noticeStillPending(OrderModel order,String type){return order!=null&&("revision".equals(type)?order.hasPendingRevision():"note".equals(type)?order.hasPendingNoteNotice():order.needsCancellationAck());}
 
-    private void bindOrderNoticeDismiss(AlertDialog dialog){
+    private void bindOrderNoticeDismiss(BranchDialog dialog){
         dialog.setOnDismissListener(x->{if(orderNoticeDialog==dialog){orderNoticeDialog=null;orderNoticeKey="";orderNoticeType="";orderNoticeOrderId="";}main.postDelayed(this::checkActionAlerts,120L);});
     }
 
     private void reconcileOpenOrderNotice(){
-        AlertDialog dialog=orderNoticeDialog;if(dialog==null||!dialog.isShowing()||orderNoticeOrderId.isEmpty()||orderNoticeType.isEmpty())return;
+        BranchDialog dialog=orderNoticeDialog;if(dialog==null||!dialog.isShowing()||orderNoticeOrderId.isEmpty()||orderNoticeType.isEmpty())return;
         OrderModel latest=currentOrder(orderNoticeOrderId);String latestKey=latest==null?"":actionNoticeKey(latest,orderNoticeType);
         if(latest==null||!noticeStillPending(latest,orderNoticeType)||!orderNoticeKey.equals(latestKey)){if(alarm!=null)alarm.setAttentionActive(false);dialog.dismiss();}
     }
 
-    @Override public void onStateChanged(Set<String> keys){if(keys!=null&&keys.contains("print_review")&&repo.needsPrintReview())showPrintReview(false);markDirtyScreens(keys);renderRelevant(keys);dirtyScreens.remove(screen);if(keys==null||keys.contains("cc6_orders")){reconcileOpenOrderNotice();checkActionAlerts();}}
+    @Override public void onStateChanged(Set<String> keys){if(keys!=null&&keys.contains("print_review")&&repo.needsPrintReview())showPrintReview(false);renderRelevant(keys);if(keys==null||keys.contains("cc6_orders")){reconcileOpenOrderNotice();checkActionAlerts();}}
     @Override public void onConnectionChanged(boolean online,String message){
         if(online)serverSyncConfirmed=true;
         boolean changed=!hasConnectionState||lastConnectionOnline!=online;
         hasConnectionState=true;lastConnectionOnline=online;
         if(connectionChip!=null){String label=online?lang.t("STAGING","تجريبي"):lang.t("OFFLINE","غير متصل")+" · "+DisplayFormat.lastSync(repo.lastSuccessfulSyncMs(),lang.isArabic());connectionChip.setText(DisplayFormat.englishDigits(label));connectionChip.setTextColor(online?Ui.GREEN:Ui.RED_DARK);connectionChip.setBackground(Ui.roundRect(online?Ui.GREEN_SOFT:Ui.RED_SOFT,999,this));}
-        if(changed){if(screen==Screen.HOME)renderHomeBranchStatus();if(screen==Screen.BRANCH_STATUS)renderBranchStatusPage();}
+        if(changed){if(screen==Screen.HOME)renderHomeBranchStatus();else homeDirty=true;if(screen==Screen.BRANCH_STATUS)renderBranchStatusPage();}
         if(online)checkActionAlerts();
     }
     @Override public void onBranchDeviceHealthChanged(boolean online){
-        if(screen==Screen.HOME)renderHomeBranchStatus();
+        if(screen==Screen.HOME)renderHomeBranchStatus();else homeDirty=true;
         if(screen==Screen.BRANCH_STATUS)renderBranchStatusPage();
     }
     @Override public void onUiConfigChanged(JSONObject config,long version){
@@ -1567,7 +2005,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     }
     @Override public void onSessionExpired(){showLogin(lang.t("Session expired. Sign in again.","انتهت الجلسة. سجل الدخول مرة أخرى."));}
 
-    private final Runnable tickRunnable=new Runnable(){@Override public void run(){try{if(screen==Screen.HOME)updateHomeTimers();else if(screen==Screen.SETTINGS&&diagnosticsText!=null&&System.currentTimeMillis()-lastDiagnosticsRenderMs>=5_000L)updateDiagnosticsText();}catch(Throwable e){Log.e("CityCenterNative","UI tick failed",e);}main.postDelayed(this,1000L);}};
+    private final Runnable tickRunnable=new Runnable(){@Override public void run(){try{if(activityStarted&&screen==Screen.HOME)updateHomeTimers();else if(activityStarted&&(screen==Screen.SETTINGS||screen==Screen.PRINTER)&&android.os.SystemClock.elapsedRealtime()-lastPrinterStatusCheckMs>=5_000L)refreshPrinterStatus();}catch(Throwable e){Log.e("CityCenterNative","UI tick failed",e);}main.postDelayed(this,1000L);}};
 
     private String timelineStatus(String raw){String s=raw==null?"":raw.trim().toLowerCase(Locale.US);if(s.startsWith("waiting"))return lang.t("Waiting","بانتظار القبول");if(s.startsWith("accepted"))return lang.t("Accepted","تم القبول");if(s.startsWith("dispatched"))return lang.t("Dispatched","خرج للتوصيل");if(s.startsWith("delivered"))return lang.t("Delivered","تم التوصيل");if(s.startsWith("cancel"))return lang.t("Cancelled","ملغى");if(s.startsWith("failed"))return lang.t("Failed delivery","تعذر التوصيل");if(s.contains("revision approved")||s.contains("approved revision"))return lang.t("Revision approved","تم اعتماد التعديل");if(s.contains("revision")&&s.contains("pending"))return lang.t("Revision pending","تعديل بانتظار الاعتماد");if(s.contains("note acknowledged"))return lang.t("Note acknowledged","تم تأكيد الملاحظة");if(s.contains("cancellation notification acknowledged"))return lang.t("Cancellation acknowledged","تم تأكيد الإلغاء");return lang.isArabic()?"تحديث الطلب":raw;}
     private int statusColor(String s){if("waiting".equals(s))return Ui.colorPath("components.orderStatus.waitingText",Ui.RED_DARK);if("accepted".equals(s))return Ui.colorPath("components.orderStatus.acceptedText",Ui.BLUE);if("dispatched".equals(s))return Ui.colorPath("components.orderStatus.dispatchedText",Ui.GREEN);if("delivered".equals(s))return Ui.colorPath("components.orderStatus.deliveredText",Ui.GREEN);if("failed".equals(s)||"cancelled".equals(s))return Ui.colorPath("components.orderStatus.cancelledText",Ui.RED_DARK);return Ui.MUTED;}
