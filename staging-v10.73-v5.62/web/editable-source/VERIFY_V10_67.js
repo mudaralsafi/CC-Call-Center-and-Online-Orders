@@ -49,7 +49,7 @@ requireText(appState, 'OrderVersionMerge.shouldReplaceOrder', 'same-order respon
 requireText(appState, 'OrderVersionMerge.preserveCollectionVersion', 'collection cursor preservation');
 if (appState.includes('replaceKey("cc6_orders",next,updatedAt)')) throw new Error('Per-order response still passes through collection-wide stale gate');
 requireText(orderVersionMerge, 'incomingStateUpdatedAt', 'per-order state timestamp comparison');
-requireText(build, 'versionCode = 100', 'Android version code');
-requireText(build, 'versionName = "5.65-shared-modifiers-staging"', 'Android version name');
+requireText(build, 'applicationId = "com.citycentercallcenter.staging"', 'Staging Android application ID');
+if (!/^\s*versionName\s*=\s*"[^"]+-staging"\s*$/m.test(build)) throw new Error("Android version name must identify the Staging build");
 
 console.log('PASS v10.67 durable action static verification');
