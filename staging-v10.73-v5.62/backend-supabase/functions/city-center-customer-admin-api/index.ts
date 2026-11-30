@@ -381,6 +381,44 @@ Deno.serve(async (req) => {
     }
 
     const body = await req.json().catch(() => ({}));
+    if (action === "delivery-boundary-route" && req.method === "POST") {
+      const areaKey = text(body.areaKey, 150);
+      const { latitude, longitude, published } = body;
+      if (!/^[A-Za-z0-9_-]+$/.test(areaKey) || typeof published !== "boolean"
+        || !Number.isFinite(latitude) || latitude < -85 || latitude > 85
+        || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+        return json(req, { error: "A delivery area and valid map pin are required" }, 400);
+      }
+      const areas = await readRows(
+        `cc_effective_channel_delivery_areas?select=area&channel_code=eq.${CHANNEL}&active=eq.true&shared_area_key=eq.${areaKey}&limit=2`,
+      );
+      if (areas.length !== 1) return json(req, { status: "unavailable", reason: areas.length ? "ambiguous_area" : "area_not_listed" });
+      const [area] = areas;
+      if (published) {
+        const response = await rest("rpc/cc_resolve_delivery_location_v1", {
+          method: "POST", body: JSON.stringify({ p_channel: CHANNEL, p_latitude: latitude, p_longitude: longitude }),
+        });
+        if (!response.ok) throw new Error(`Delivery pin lookup failed (${response.status})`);
+        const location = await response.json();
+        if (location.status === "overlap") return json(req, { status: "overlap" });
+        if (location.status !== "matched" || location.area?.routingKey !== area.area) return json(req, { status: "outside" });
+      }
+      // Checkout uses the same RPC for an immediate delivery after it resolves the address.
+      const response = await rest("rpc/cc_route_customer_channel_order_secure", {
+        method: "POST", body: JSON.stringify({ p_channel_code: CHANNEL, p_area: area.area }),
+      });
+      if (!response.ok) throw new Error(`Delivery routing preview failed (${response.status})`);
+      const route = await response.json();
+      const primaryAreaClosed = route.attempts?.find((attempt: { coverage: string }) => attempt.coverage === "primary")?.reason === "area closed by branch";
+      if (!route.ok) {
+        const reason = route.error === "CHANNEL_DISABLED" ? "channel_disabled"
+          : route.error === "AREA_NOT_CONFIGURED" ? "area_not_listed" : "no_branch";
+        return json(req, { status: "unavailable", reason, primaryAreaClosed });
+      }
+      return json(req, { status: "available", branch: route.branch, branchId: route.branchId,
+        primaryBranch: route.primaryBranch, primaryBranchId: route.primaryBranchId,
+        backup: route.rerouted, primaryAreaClosed, deliveryFee: route.deliveryFee, etaMinutes: route.eta });
+    }
     if (action === "delivery-boundary-check" && req.method === "POST") {
       const areaKey = text(body.areaKey, 150);
       if (!/^[A-Za-z0-9_-]+$/.test(areaKey) || !body.updatedAt) {

@@ -150,7 +150,7 @@
     };
     updatePricingPreview();
   }
-  function branchName(id){const branch=state.data?.branches?.find(x=>String(x.branch_id||x.id)===String(id));return localizedName(branch,branch?.legacy_name||(isArabic()?'فرع غير معروف':'Unknown branch'))}
+  function branchName(id,fallback){const branch=state.data?.branches?.find(x=>String(x.branch_id||x.id)===String(id));return localizedName(branch,branch?.legacy_name||fallback||(isArabic()?'فرع غير معروف':'Unknown branch'))}
   function providerName(id){const provider=state.data?.providers?.find(x=>String(x.id)===String(id));return localizedName(provider,isArabic()?'لا توجد شركة توصيل':'No provider')}
   function categoryName(id){const category=state.data?.categories?.find(x=>String(x.id)===String(id));return localizedName(category,isArabic()?'غير مصنف':'Uncategorized')}
   function branchOptions(value,blank=false){return `${blank?'<option value="">— None —</option>':''}${(state.data?.branches||[]).map(x=>`<option value="${esc(x.branch_id||x.id)}" ${selected(x.branch_id||x.id,value)}>${esc(localizedName(x,x.legacy_name))}</option>`).join('')}`}
@@ -334,6 +334,11 @@
     loadDeliveryBoundary(areaKey){return request('delivery-boundary?areaKey='+encodeURIComponent(areaKey))},
     saveDeliveryBoundary(body){return request('delivery-boundary','POST',body)},
     checkDeliveryBoundary(body){return request('delivery-boundary-check','POST',body,AbortSignal.timeout(8000))},
+    async previewDeliveryBoundaryRoute(body){
+      const result=await request('delivery-boundary-route','POST',body,AbortSignal.timeout(8000));
+      return result.status==='available' ? {...result,branch:branchName(result.branchId,result.branch),
+        primaryBranch:branchName(result.primaryBranchId,result.primaryBranch)} : result;
+    },
     publishDeliveryBoundary(body){return request('delivery-boundary-publication','POST',body)},
     invalidateCatalog(){
       lastLoadedAt=0;

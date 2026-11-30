@@ -31,6 +31,12 @@
 .delivery-boundary-check { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .delivery-boundary-check p { margin: 0; font-size: .9rem; }
 .delivery-boundary-check p:empty { display: none; }
+.delivery-boundary-route p { margin: .6rem 0 .35rem; font-size: .9rem; font-weight: 700; }
+.delivery-boundary-route dl { display: flex; flex-wrap: wrap; gap: .45rem; margin: 0; }
+.delivery-boundary-route :is(p, dl):empty { display: none; }
+.delivery-boundary-route dl > div { padding: .4rem .6rem; border-radius: .4rem; background: #eef2f7; }
+.delivery-boundary-route dt { font-size: .8rem; }
+.delivery-boundary-route dd { margin: 0; font-weight: 700; }
 .delivery-boundary-publication-actions { display: flex; flex-wrap: wrap; gap: .45rem; margin-inline-start: auto; }
 .delivery-boundary-controls { justify-content: flex-start; flex-wrap: wrap; margin-bottom: .6rem; }
 .delivery-boundary-controls button[aria-pressed="true"] { background: #152131; color: white; }

@@ -107,6 +107,8 @@ test('a published sample pin routes to the backup during a primary closure and r
   const publishedAt = "(select (saved->>'publishedAt')::timestamptz from boundary_publication)";
   const publish = (draft, version, on = true) =>
     `public.cc_publish_delivery_boundary_v1(${lit(areaKey)},${draft},${version},${on},null)`;
+  const matchesPreview = table => `(select result#>>'{route,branch}'=preview->>'branch'
+    and result->'deliveryFee'=preview->'deliveryFee' and result#>'{route,eta}'=preview->'eta' from ${table})`;
   const result = await q(`begin;
     ${updateRoute(2000, 45, [{ branch: backup, rank: 1 }])}
     insert into cc_customers_core(id,phone,normalized_phone,first_name,last_name)
@@ -119,13 +121,14 @@ test('a published sample pin routes to the backup during a primary closure and r
     create temp table boundary_publication as select ${publish(originalDraft, 'null')} as saved;
     ${rejects(publish(originalDraft, 'null'), 'Boundary changed')}
     create temp table boundary_catalog as select public.cc_customer_public_bootstrap_v2('customer_web') as data;
-    create temp table primary_quote as select ${quote} as result;
+    create temp table primary_quote as select ${quote} as result, ${onlineRoute} as preview;
     ${areaSwitch(primary, true)}
-    create temp table backup_quote as select ${quote} as result;
+    create temp table backup_quote as select ${quote} as result, ${onlineRoute} as preview;
     ${areaSwitch(backup, true)}
+    create temp table unavailable_preview as select ${onlineRoute} as result;
     ${rejects(quote, 'No customer-web branch')}
     ${areaSwitch(primary, false)}
-    create temp table reopened_quote as select ${quote} as result;
+    create temp table reopened_quote as select ${quote} as result, ${onlineRoute} as preview;
     create temp table cleared_draft as select public.cc_save_delivery_boundary_v1(${lit(areaKey)},'[]',${originalDraft},null) as saved;
     ${rejects(publish(originalDraft, publishedAt), 'Boundary changed')}
     create temp table after_draft_change as select ${inside} as location;
@@ -139,12 +142,14 @@ test('a published sample pin routes to the backup during a primary closure and r
       'primary',(select result#>>'{route,branch}' from primary_quote),
       'backup',(select result#>>'{route,branch}' from backup_quote),
       'reopened',(select result#>>'{route,branch}' from reopened_quote),
+      'matchingQuote',${matchesPreview('primary_quote')} and ${matchesPreview('backup_quote')} and ${matchesPreview('reopened_quote')},
+      'unavailable',(select result->>'error' from unavailable_preview),
       'unpublished',${inside}->>'status',
       'private',not has_function_privilege('authenticated','public.cc_resolve_delivery_location_v1(text,double precision,double precision)','execute'));
     rollback;`);
   assert.deepEqual(result, {
     draft_status: 'outside', public_coverage: true, outside: 'outside', area: 'Mansour',
-    primary, backup, reopened: primary, unpublished: 'outside', private: true,
+    primary, backup, reopened: primary, matchingQuote: true, unavailable: 'NO_BRANCH_AVAILABLE', unpublished: 'outside', private: true,
   });
 });
 
