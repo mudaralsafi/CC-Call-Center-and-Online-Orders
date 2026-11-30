@@ -48,7 +48,8 @@ test('device health uses the database policy and only accepts a heartbeat for th
 test('the shared item editor accepts inherited and zero online prices only for admins and rejects stale changes',async()=>{
  const id='7d68e5fb-e157-49db-84fa-6a59d732ca5a',sourceId='61df1d20-67c7-4302-b663-9f4fd2da93f6';
  let role='Call Center Agent',priceOverride=null,version='2026-11-27T14:00:00Z',patches=0;
- const snapshot=()=>({id,source_item_id:sourceId,base_sku:'CC-1001',base_price:5500,price:priceOverride??5500,price_override:priceOverride,updated_at:version});
+ const snapshot=()=>({id,source_item_id:sourceId,base_sku:'CC-1001',base_price:5500,price:priceOverride??5500,price_override:priceOverride,
+  name_en:'Example',name_ar:'صنف تجريبي',use_main_name_en:true,use_main_name_ar:false,updated_at:version});
  const h=edge('city-center-customer-admin-api',async(raw,options={})=>{
   const url=new URL(raw),table=url.pathname.split('/').at(-1);
   if(table==='cc_sessions')return Response.json([{user_id:'qa-user',token_hash:'synthetic-hash',expires_at:'2099-01-01T00:00:00Z'}]);
@@ -58,7 +59,9 @@ test('the shared item editor accepts inherited and zero online prices only for a
    if(url.searchParams.get('updated_at')!=='eq.'+version)return Response.json([]);
    assert.equal(url.searchParams.get('source_item_id'),'eq.'+sourceId);
    const fields=JSON.parse(options.body);
-   assert.deepEqual(Object.keys(fields).sort(),['is_active','name_ar','name_en','price_override']);
+   assert.deepEqual(Object.keys(fields).sort(),['is_active','name_ar','name_en','price_override','use_main_name_ar','use_main_name_en']);
+   assert.equal(fields.use_main_name_en,true);
+   assert.equal(fields.use_main_name_ar,false);
    priceOverride=fields.price_override;version='2026-11-27T14:00:0'+(++patches)+'Z';
    return Response.json([snapshot()]);
   }
