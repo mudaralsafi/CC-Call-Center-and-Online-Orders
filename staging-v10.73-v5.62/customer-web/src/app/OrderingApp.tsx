@@ -194,6 +194,7 @@ interface State {
   profileEditName: string | null;
   addresses: CustomerAddress[];
   selectedAddressId: string | null;
+  addressAvailability: AddressAvailability | null;
   addressPickerOpen: boolean;
   editingAddressId: string | null;
   addressRemoval: 'confirm' | 'removing' | 'error' | null;
@@ -227,11 +228,20 @@ type Group = ModifierGroupConfig;
 type ItemEdit = { kind: 'cart' | 'reorder'; id: string };
 type ItemEditorValues = Pick<State, 'qty' | 'sel' | 'notes' | 'reviewItemOptions'>;
 
+type DeliveryAvailability = { available: true; eta: number } | { available: false };
+type AddressAvailability = { address: CustomerAddress } & (
+  { status: 'checking' | 'unavailable' | 'error' } | { status: 'available'; eta: number }
+);
+
+type ItemEdit = { kind: 'cart' | 'reorder'; id: string };
+type ItemEditorValues = Pick<State, 'qty' | 'sel' | 'notes' | 'reviewItemOptions'>;
+
 export class OrderingApp extends React.Component<Props, State> {
   private submitting = false;
   private orderingStatusTimer?: number;
   private orderingStatusRequest?: AbortController;
   private resumePromo = false;
+  private availabilityRequest = 0;
   private itemReturn: Screen = 'catalog';
   private itemReturnScroll = 0;
   private itemEdit: ItemEdit | null = null;
@@ -270,6 +280,7 @@ export class OrderingApp extends React.Component<Props, State> {
     profileEditName: null,
     addresses: [],
     selectedAddressId: null,
+    addressAvailability: null,
     addressPickerOpen: false,
     editingAddressId: null,
     addressRemoval: null,
@@ -466,6 +477,7 @@ export class OrderingApp extends React.Component<Props, State> {
     if (readCustomerSession()) void this.loadAccount();
   }
   componentWillUnmount() {
+    this.availabilityRequest += 1;
     window.removeEventListener('popstate', this.onPop);
     window.removeEventListener('storage', this.onStorage);
     window.removeEventListener('focus', this.refreshOrderingStatus);
@@ -483,6 +495,7 @@ export class OrderingApp extends React.Component<Props, State> {
     this.reorderRequest = null;
   }
   componentDidUpdate(_props: Props, previous: State) {
+    if (this.currentAddress(previous) !== this.currentAddress()) void this.checkDeliveryAvailability();
     if (previous.cart !== this.state.cart || previous.orderNote !== this.state.orderNote ||
         previous.promo !== this.state.promo || previous.reorderReview !== this.state.reorderReview) {
       try { saveDraft(this.scope, this.state); }
@@ -1274,23 +1287,57 @@ export class OrderingApp extends React.Component<Props, State> {
     }));
   }
 
-  private currentAddress() {
-    return this.state.addresses.find((address) => address.id === this.state.selectedAddressId) || null;
+  private currentAddress(state = this.state) {
+    return state.addresses.find((address) => address.id === state.selectedAddressId) || null;
   }
 
+  private checkDeliveryAvailability = async () => {
+    const address = this.currentAddress();
+    const request = ++this.availabilityRequest;
+    if (!address) {
+      this.setState({ addressAvailability: null });
+      return;
+    }
+    const scope = this.scope;
+    this.setState(state => ({
+      addressAvailability: { address, status: 'checking' },
+      error: state.error === this.t['checkout.unavailable'] ? '' : state.error,
+    }));
+    let result: AddressAvailability;
+    try {
+      const { availability } = await customerRequest<{ availability: DeliveryAvailability }>('delivery-availability', {
+        addressId: address.id,
+      });
+      if (availability?.available === false) {
+        result = { address, status: 'unavailable' };
+      } else if (availability?.available === true && Number.isInteger(availability.eta) && availability.eta > 0) {
+        result = { address, status: 'available', eta: availability.eta };
+      } else {
+        result = { address, status: 'error' };
+      }
+    } catch {
+      result = { address, status: 'error' };
+    }
+    if (request === this.availabilityRequest && scope === this.scope && address === this.currentAddress()) {
+      this.setState({ addressAvailability: result });
+    }
+  };
+
   private openAddressPicker = () => {
-    if (this.canEditCart()) this.setState({ addressPickerOpen: true });
+    if (!this.state.busy && this.canEditCart()) this.setState({ addressPickerOpen: true });
   };
 
   private selectAddress(address: CustomerAddress) {
     if (!this.canEditCart()) return;
     const areaIdx = this.areaIndexForAddress(address);
     if (areaIdx < 0) return;
+    const reselected = address === this.currentAddress();
     const recovery = this.state.deliveryRecovery;
     rememberAddressChoice(this.scope, address.id);
     this.setState({
       selectedAddressId: address.id, areaIdx, quote: null, deliveryRecovery: null, priceReview: null, promoIssue: null, addressPickerOpen: false,
     }, () => {
+      if (reselected) void this.checkDeliveryAvailability();
       if (this.state.screen === 'checkout' || recovery?.target === 'checkout') void this.reviewCheckout();
       else if (this.state.screen === 'cart' && this.resumePromo) void this.applyPromo();
       else if (recovery && this.state.screen === 'cart') void this.requestCheckoutQuote('cart');
@@ -1455,7 +1502,9 @@ export class OrderingApp extends React.Component<Props, State> {
         if (screen === 'checkout') this.go('cart');
         return;
       }
-      this.setState({ quote: body.quote, screen: target, deliveryRecovery: null });
+      this.availabilityRequest += 1;
+      this.setState({ quote: body.quote, screen: target, deliveryRecovery: null,
+        addressAvailability: { address, status: 'available', eta: Number(body.quote.eta) } });
       this.push(target);
       if (screen !== target) window.scrollTo(0, 0);
     } catch (cause) {
@@ -1716,6 +1765,9 @@ export class OrderingApp extends React.Component<Props, State> {
 
   buildViewModel(): ViewModel {
     const s = this.state;
+    const address = this.currentAddress();
+    const availability = address && s.addressAvailability?.address === address ? s.addressAvailability : null;
+    const deliveryStatus = availability?.status ?? (address ? 'checking' : null);
     const t = this.t;
     const confirmationReference = s.screen === 'confirm' ? this.confirmationReference() : null;
     const confirmationNo = confirmationReference?.no ?? null;
@@ -1952,7 +2004,15 @@ export class OrderingApp extends React.Component<Props, State> {
       brandName: this.nm(this.cfg.brand.name),
       brandLogo: this.cfg.assets['brand.logo'] ? (this.cfg.assets['brand.logo'].enabled === false ? '' : this.cfg.assets['brand.logo'].src) : this.cfg.brand.logo || 'assets/logo-tight.png',
 
-      areaName: this.nm(A.name), areaMins: Number(s.quote?.eta || A.deliveryMinutes), areaFee: money(this.fee),
+      areaName: address && this.areaIndexForAddress(address) < 0 ? address.area : this.nm(A.name),
+      areaMins: Number(s.quote?.eta ?? (availability?.status === 'available' ? availability.eta : 0)),
+      areaFee: money(this.fee),
+      hasDeliveryAddress: Boolean(address),
+      deliveryNotice: deliveryStatus === 'unavailable' ? t['delivery.unavailable']
+        : deliveryStatus === 'error' ? t['delivery.checkFailed']
+        : deliveryStatus === 'checking' ? t['delivery.checking'] : '',
+      canRetryDelivery: deliveryStatus === 'unavailable' || deliveryStatus === 'error',
+      retryDelivery: this.checkDeliveryAvailability,
       addrStreet: this.nm(s.addr.street), addrLandmark: this.nm(s.addr.landmark),
       addrPhone: formatIraqiPhone(s.profile?.phone || ''), addrLabel: this.nm(s.addr.label),
       addressAreaName: s.addressPin ? this.nm(this.AREAS.find(area => area.routingKey === s.addressPin?.routingKey)?.name)
@@ -1974,7 +2034,7 @@ export class OrderingApp extends React.Component<Props, State> {
         return {
           id: sa.id, label: sa.label, street: sa.street, area: addressArea ? this.nm(addressArea.name) : sa.area,
           details: sa.details, selected: on,
-          delivery: addressArea ? `${t['home.deliverTo']} ${money(addressArea.deliveryFee)} ${t['common.currency']} · ${addressArea.deliveryMinutes} ${t['common.minutes']}` : '',
+          delivery: addressArea ? `${money(addressArea.deliveryFee)} ${t['common.currency']}${on && availability?.status === 'available' ? ` · ${availability.eta} ${t['common.minutes']}` : ''}` : '',
           bg: on ? 'var(--color-accent-100)' : 'transparent',
           dotBc: on ? red : 'var(--color-neutral-500)', dotBg: on ? red : 'transparent',
           pick: () => this.selectAddress(sa),
@@ -2114,7 +2174,7 @@ export class OrderingApp extends React.Component<Props, State> {
       orderingPauseNotice: s.orderingPaused && ['menu', 'catalog', 'cats', 'item', 'cart', 'checkout'].includes(s.screen),
       checkoutLabel: s.orderingPaused && !s.pendingOrder ? t['cart.orderingPaused'] : s.busy || s.accountLoading ? t['cart.checking']
         : this.belowMin ? fill(t['cart.minOrder'], { amount: money(this.minOrder) }) : t['checkout.title'],
-      checkoutDisabled: this.belowMin || s.busy || s.accountLoading || ((s.orderingPaused || Boolean(s.deliveryRecovery)) && !s.pendingOrder),
+      checkoutDisabled: this.belowMin || s.busy || s.accountLoading || ((s.orderingPaused || s.deliveryRecovery !== null || deliveryStatus === 'unavailable') && !s.pendingOrder),
 
       /* checkout */
       deliveryRecovery: s.deliveryRecovery && s.cart.length > 0 && !s.pendingOrder ? {

@@ -132,6 +132,7 @@ export interface ViewModel {
   brandName: string; brandLogo: string;
 
   areaName: string; areaMins: number; areaFee: string;
+  hasDeliveryAddress: boolean; deliveryNotice: string; canRetryDelivery: boolean; retryDelivery: Handler;
   addrStreet: string; addrLandmark: string; addrPhone: string; addrLabel: string;
   addressAreaName: string;
 

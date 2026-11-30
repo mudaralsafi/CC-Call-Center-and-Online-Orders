@@ -238,4 +238,9 @@ export default {
   'checkout.unavailable': "Delivery is temporarily unavailable for this address. Please try again later.",
   'checkout.orderingPaused': 'Online ordering is temporarily paused. Your cart will be here when ordering reopens.',
   'cart.orderingPaused': 'Ordering paused',
+  'delivery.unavailable': 'Delivery is temporarily unavailable in this area.',
+  'delivery.checking': 'Checking delivery availability…',
+  'delivery.checkFailed': 'Could not check delivery availability.',
+  'delivery.retry': 'Check again',
+  'delivery.changeAddress': 'Change address',
 } as const;

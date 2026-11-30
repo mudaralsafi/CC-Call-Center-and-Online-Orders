@@ -238,4 +238,9 @@ export default {
   'checkout.unavailable': "التوصيل غير متاح حالياً لهذا العنوان. حاول مرة ثانية لاحقاً.",
   'checkout.orderingPaused': 'الطلبات أونلاين متوقفة مؤقتاً. تبقى سلتك محفوظة إلى أن تُفتح الطلبات من جديد.',
   'cart.orderingPaused': 'الطلبات متوقفة',
+  'delivery.unavailable': 'التوصيل غير متاح حالياً لهذه المنطقة.',
+  'delivery.checking': 'جارٍ التحقق من توفر التوصيل…',
+  'delivery.checkFailed': 'تعذر التحقق من توفر التوصيل.',
+  'delivery.retry': 'إعادة التحقق',
+  'delivery.changeAddress': 'تغيير العنوان',
 } as const;
