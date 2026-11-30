@@ -27,6 +27,7 @@ const base='http://127.0.0.1:'+server.address().port;
 const exe=process.env.CC_BROWSER_EXE||(process.platform==='win32'?'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe':undefined);
 const browser=await chromium.launch(exe?{executablePath:exe,headless:true,ignoreDefaultArgs:['--headless=old'],args:['--headless=new']}:{headless:true});
 const sent=[],orders=new Map();let loseResponse=true;
+let extraHistory=[];
 let acceptingOrders=true;
 const complaints=[];let loseComplaintResponse=true;
 let deliveryUnavailable=false;
@@ -52,7 +53,7 @@ const mockCustomer=async route=>{
     const {firstName,lastName}=JSON.parse(req.postData());
     customer={...customer,firstName,lastName};data={customer};
   }
-  else if(action==='orders')data={orders:[...orders.values()]};
+  else if(action==='orders')data={orders:[...orders.values(),...extraHistory]};
   else if(action==='track')data={order:[...orders.values()][0]};
   else if(action==='complaint-submit'){
     complaints.push(JSON.parse(req.postData()));
@@ -157,6 +158,28 @@ try {
     if(await window.CustomerSubmission.peek('multi-tab'))throw new Error('Late confirmation resurrected a finished submission');
   },attempts[0].payload.clientRequestId);
   console.log('PASS: two tabs share one durable submission');
+  const statuses=[
+    ['waiting','بانتظار قبول الفرع','Waiting for branch acceptance'],
+    ['accepted','تم قبول الطلب','Accepted'],
+    ['dispatched','خرج للتوصيل','Out for delivery'],
+    ['delivered','تم التوصيل','Delivered'],
+    ['failed','تعذر التوصيل','Delivery failed'],
+    ['cancelled','تم إلغاء الطلب','Order cancelled'],
+    ['Out-For-Delivery','خرج للتوصيل','Out for delivery'],
+    ['تعذر التوصيل','تعذر التوصيل','Delivery failed'],
+    ['unknown_backend_status','حالة الطلب غير متاحة','Order status unavailable'],
+  ];
+  extraHistory=statuses.map(([status],index)=>({orderNo:13000+index,status,branch:'Naseem',finalTotal:6000}));
+  for(const [lang,column] of [['ar',1],['en',2]]){
+    await page.goto(base+'/orders?lang='+lang);
+    for(const [index,labels] of statuses.entries()){
+      const row=el('orders.div.005').filter({hasText:'CC-'+(13000+index)});
+      const summary=row.locator('[data-cc-element="orders.div.009"]');
+      await summary.getByText(labels[column]+' · Naseem',{exact:true}).waitFor();
+    }
+  }
+  extraHistory=[];
+  console.log('PASS: customer order history translates all statuses, legacy aliases and unknown values in Arabic and English');
   await page.goto(base+'/orders?lang=en');
   await el('orders.button.013').first().click();
   await page.waitForURL('**/cart');
