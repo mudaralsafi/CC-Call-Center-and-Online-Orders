@@ -160,7 +160,7 @@ export function AppScreens(v: ViewModel) {
     <span data-cc-element="cart.span.005" style={sx("flex:1;min-width:0")}><span data-cc-element="cart.span.006" style={sx("display:block;font:700 16px var(--font-heading)")}>{T['cart.title']}</span><span data-cc-element="cart.span.007" style={sx("display:block;font-size:11.5px;color:var(--cc-muted);margin-top:1px")}>{v.brandName}{v.hasDeliveryAddress && ` · ${v.areaName}`}{v.areaMins > 0 && ` · ${v.areaMins} ${T['common.minutes']}`}</span></span>
     <img data-cc-element="cart.img.008" src={v.brandLogo} alt="" style={sx("height:28px;width:auto;max-width:96px;object-fit:contain;flex:none")} />
     </div>
-    {!v.deliveryRecovery && !v.orderingPaused && <DeliveryNotice v={v} />}
+    {!v.deliveryRecovery && !v.orderingPauseNotice && <DeliveryNotice v={v} />}
     {v.deliveryRecovery && <div data-cc-element="cart.div.092" data-testid="delivery-recovery" className="cc-delivery-recovery">
       <DeliveryRecovery recovery={v.deliveryRecovery} t={T} />
     </div>}
