@@ -212,6 +212,7 @@ final class NativeRepository {
                         // prevents a concurrent logout from clearing the newly saved session.
                         sessionEpoch++;
                         session=null;
+                        printReviewRequired=false;
                         persistentSession=false;
                         state.clear();
                         state.loadDurableRevisionAcknowledgements(secure.loadRevisionAcknowledgements());
@@ -648,6 +649,15 @@ final class NativeRepository {
 
     private volatile boolean printReviewRequired;
     boolean needsPrintReview(){return printReviewRequired;}
+
+    private void updatePrintReviewRequired(SessionContext expected, boolean required) {
+        synchronized(sessionLock){
+            if(!matchesSessionLocked(expected)||printReviewRequired==required)return;
+            printReviewRequired=required;
+        }
+        changed(expected,singleton("print_review"));
+    }
+
     void claimPrintJobs(int limit, PrintJobsCallback cb) {
         SessionContext context=sessionContext();
         if(context==null){post(()->cb.done(false,"Session expired.",new JSONArray()));return;}
@@ -660,6 +670,8 @@ final class NativeRepository {
                 if(!isCurrent(context))return;
                 if(r.status==401){expire(context);post(()->cb.done(false,"Session expired.",new JSONArray()));return;}
                 if(!r.ok()){postIfCurrent(context,()->cb.done(false,r.error("Could not load the print queue."),new JSONArray()));return;}
+                Object review=r.body.opt("reviewRequired");
+                if(review instanceof Boolean)updatePrintReviewRequired(context,(Boolean)review);
                 JSONArray jobs=r.body.optJSONArray("jobs");
                 JSONArray safe=jobs==null?new JSONArray():new JSONArray(jobs.toString());
                 postIfCurrent(context,()->cb.done(true,null,safe));
@@ -694,8 +706,7 @@ final class NativeRepository {
                 if(!isCurrent(context))return;
                 if(r.status==401){expire(context);return;}
                 JSONArray jobs=r.body.optJSONArray("jobs");
-                boolean needsReview=r.body.optBoolean("reviewRequired",false);
-                if(needsReview!=printReviewRequired){printReviewRequired=needsReview;changed(context,singleton("print_review"));}
+                if(r.ok()&&jobs!=null)updatePrintReviewRequired(context,jobs.length()>0);
                 postIfCurrent(context,()->cb.done(r.ok(),r.ok()?null:r.error("Print review failed"),jobs==null?new JSONArray():jobs));
             }catch(Exception e){postIfCurrent(context,()->cb.done(false,friendly(e),new JSONArray()));}
         });
@@ -743,6 +754,7 @@ final class NativeRepository {
         final long logoutAttempt;
         synchronized(sessionLock){
             logoutAttempt=++authAttemptEpoch;sessionEpoch++;session=null;persistentSession=false;
+            printReviewRequired=false;
             lastConnectionNotified=null;lastSessionRenewAttemptMs=0L;lastHeartbeatSuccessMs=0L;lastSyncAttemptMs=0L;lastSuccessfulSyncMs=0L;lastSyncError="";branchDeviceOnline=true;nextPollDelayMs=CHANGE_POLL_IDLE_MS;
             secure.clearSession();state.clear();secure.clearCache();
         }
@@ -831,6 +843,7 @@ final class NativeRepository {
         synchronized(sessionLock){
             if(!matchesSessionLocked(expected))return;
             expiredAttempt=++authAttemptEpoch;sessionEpoch++;session=null;persistentSession=false;
+            printReviewRequired=false;
             lastConnectionNotified=null;lastSessionRenewAttemptMs=0L;lastHeartbeatSuccessMs=0L;lastSyncAttemptMs=0L;lastSuccessfulSyncMs=0L;lastSyncError="";branchDeviceOnline=true;nextPollDelayMs=CHANGE_POLL_IDLE_MS;
             secure.clearSession();state.clear();secure.clearCache();
         }
