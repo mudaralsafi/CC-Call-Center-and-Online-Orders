@@ -13,6 +13,54 @@ const users = Object.fromEntries(Object.entries(roleByName).map(([key, role]) =>
 ]));
 const types = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png' };
 
+async function verifyRejectedEditNotice(page) {
+  const now = Date.now();
+  const order = {
+    id: 'qa-rejected-edit', orderNo: '900001', firstName: 'Synthetic', branch: 'Naseem',
+    status: 'accepted', contentVersion: 1, createdAt: new Date(now).toISOString(),
+    stateUpdatedAt: new Date(now).toISOString(), address: {}, finalTotal: 5000,
+    items: [{ sku: 'CC-1001', name: 'Synthetic Burger', qty: 1, unitPrice: 5000 }]
+  };
+  const apply = value => page.evaluate(next => applyAtomicOrder(next), value);
+  const reason = 'QA reason & <em>literal</em>';
+  const notice = '.pending-branch-event.rejected';
+  const tile = page.locator('#todayLiveOrders [data-v9-order="' + order.id + '"]');
+  await apply(order);
+  await tile.locator('.mini-order-number').click();
+  const details = page.locator('#orderDetailsModal');
+  await details.waitFor();
+  assert.equal(await details.locator(notice).count(), 0);
+
+  const rejected = { ...order, stateUpdatedAt: new Date(now + 1000).toISOString(),
+    modificationRejectionNotice: { reason, at: new Date(now + 1000).toISOString() } };
+  await apply(rejected);
+  const detailNotice = details.locator('#orderDetailsRejection ' + notice);
+  await detailNotice.getByText('Modification rejected by branch', { exact: true }).waitFor();
+  assert.equal(await detailNotice.locator('span').textContent(), reason);
+  assert.equal(await detailNotice.locator('em').count(), 0);
+  assert.equal(await details.locator('#orderDetailsSubtitle .status.accepted').count(), 1);
+  await page.locator('#closeOrderDetails').click();
+  assert.equal(await tile.locator(notice + ' span').textContent(), reason);
+  await page.locator('[data-call-nav="orders"]').click();
+  await page.locator('[data-order-status="active"]').click();
+  const row = page.locator('#liveOrders [data-order="' + order.id + '"]');
+  assert.equal(await row.locator(notice + ' span').textContent(), reason);
+  await row.locator('[data-act="edit"]').waitFor();
+
+  await page.evaluate(() => CCI18N.setLanguage('ar'));
+  await row.locator('.agent-order-main').click();
+  await detailNotice.getByText('رفض الفرع التعديل', { exact: true }).waitFor();
+  await apply({ ...order, contentVersion: 2, stateUpdatedAt: new Date(now + 2000).toISOString() });
+  await detailNotice.waitFor({ state: 'detached' });
+  await page.locator('#closeOrderDetails').click();
+  assert.equal(await row.locator(notice).count(), 0);
+  await page.locator('[data-call-nav="dashboard"]').click();
+  await tile.waitFor();
+  assert.equal(await tile.locator(notice).count(), 0);
+  await page.evaluate(() => CCI18N.setLanguage('en'));
+  console.log('PASS rejected edit reason updates the active list, dashboard, and open order details and clears after approval');
+}
+
 async function main() {
   const server = http.createServer(async (req, res) => {
     const pathname = new URL(req.url, 'http://localhost').pathname;
@@ -475,6 +523,7 @@ async function main() {
     await page.locator('[data-call-nav="new-order"]').waitFor();
     assert.equal(await page.locator('#adminApp').isVisible(), false);
     assert.equal(homeRequests, before);
+    await verifyRejectedEditNotice(page);
     await logout();
     before = homeRequests;
     await login('supervisor');
