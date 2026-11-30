@@ -1964,6 +1964,10 @@ function orderRevisionLockMessage(o){
 function newRevisionEventId(){const uuid=globalThis.crypto?.randomUUID?.();return 'rev-'+(uuid||`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,12)}`)}
 function revisionClone(value){if(value===undefined)return null;try{return JSON.parse(JSON.stringify(value))}catch{return value??null}}
 function revisionEqual(a,b){return JSON.stringify(a??null)===JSON.stringify(b??null)}
+function revisionFieldValue(order,field){
+ const value=order?.[field]??null;
+ return (field==='cashChange'||field==='scheduledAt')&&typeof value==='string'&&!value.trim()?null:value;
+}
 function revisionQuoted(value){const text=String(value??'').trim();return text?`"${text}"`:'none'}
 function revisionModifierText(value){const list=Array.isArray(value)?value:[];return list.length?list.map(m=>`${modifierDisplayLabel(m)||'Modifier'}${Number(m?.price||0)?` (+${modifierLineAmount(m)})`:''}`).join(', '):'none'}
 function revisionItemText(item){const x=item||{},parts=[`${Math.max(1,Number(x.qty||1))} x ${x.name||'Item'}`];if(Array.isArray(x.modifiers)&&x.modifiers.length)parts.push(`modifiers: ${revisionModifierText(x.modifiers)}`);if(String(x.note||'').trim())parts.push(`note: ${revisionQuoted(x.note)}`);return parts.join(' - ')}
@@ -2001,7 +2005,7 @@ function buildOrderChangeSet(before,after,eventId){
  const fields=[
   ['branch','branch','Branch'],['payment','payment','Payment'],['cashChange','cashChange','Cash change'],['deliveryWhen','deliveryWhen','Delivery timing'],['scheduledAt','scheduledAt','Scheduled time'],['deliveryFee','deliveryFee','Delivery fee'],['finalTotal','finalTotal','Total'],['eta','eta','ETA']
  ];
- for(const[kind,field,label]of fields)pushRevisionChange(changes,eventId,kind,field,before?.[field]??null,after?.[field]??null,`${label}: ${revisionQuoted(before?.[field])} -> ${revisionQuoted(after?.[field])}`);
+ for(const[kind,field,label]of fields)pushRevisionChange(changes,eventId,kind,field,revisionFieldValue(before,field),revisionFieldValue(after,field),`${label}: ${revisionQuoted(before?.[field])} -> ${revisionQuoted(after?.[field])}`);
  return changes;
 }
 function buildRevisionRecord(kind,before,snapshot,at=new Date().toISOString()){
@@ -2025,7 +2029,7 @@ function buildAcceptedEditAfterStatusChange(payload,currentOrder){
  // Routing and payment edits from a waiting order still need operator review.
  // Item totals are recalculated by the server from the accepted order and edited items.
  if(['zoneId','branch','payment','cashChange','deliveryWhen','scheduledAt','address']
-  .some(field=>!revisionEqual(before[field],payload.snapshot[field])))return null;
+  .some(field=>!revisionEqual(revisionFieldValue(before,field),revisionFieldValue(payload.snapshot,field))))return null;
  let snapshot={...before,items:payload.snapshot.items,generalNotes:payload.snapshot.generalNotes};
  if(sameOrderItemsForNote(before.items||[],snapshot.items))snapshot=buildNoteOnlySnapshot(currentOrder,snapshot);
  const revision=buildRevisionRecord('accepted-order-edit',before,snapshot);

@@ -83,13 +83,16 @@ test('accepted recovery rebuilds a note from current contents and retains the au
   sameOrderItemsForNote:(a,b)=>a[0].qty===b[0].qty,
   buildRevisionRecord:(_kind,before,after)=>({eventId:'new',summary:['audit summary'],changes:[{kind:'order-note',before:before.generalNotes,after:after.generalNotes}]}),
  });
- for(const name of ['branchNoteText','buildNoteOnlySnapshot','buildAcceptedEditAfterStatusChange'])vm.runInContext(extract(name),ctx);
+ for(const name of ['revisionFieldValue','branchNoteText','buildNoteOnlySnapshot','buildAcceptedEditAfterStatusChange'])vm.runInContext(extract(name),ctx);
  ctx.currentOrder={id:'same',status:'accepted',contentVersion:4,items:[{qty:1,note:'old item note',basePrice:5000}],generalNotes:'past note',address:{id:'unchanged'},payment:'Cash'};
- ctx.payload={snapshot:{...ctx.currentOrder,generalNotes:'past note | بدون بصل'},revision:{changes:[{kind:'order-note'}]}};
+ ctx.payload={snapshot:{...ctx.currentOrder,generalNotes:'past note | بدون بصل',cashChange:''},revision:{changes:[{kind:'order-note'}]}};
  const next=vm.runInContext('buildAcceptedEditAfterStatusChange(payload,currentOrder)',ctx);
  assert.equal(next.changeMode,'note');assert.equal(next.idempotencyKey,'new');assert.equal(next.expectedContentVersion,4);
  assert.equal(next.snapshot.generalNotes,'past note | بدون بصل');assert.equal(next.snapshot.items[0].basePrice,5000);
  assert.equal(next.revision.note,'بدون بصل');assert.deepEqual(next.revision.summary,['audit summary']);
+ ctx.payload.snapshot.cashChange='50000';
+ assert.equal(vm.runInContext('buildAcceptedEditAfterStatusChange(payload,currentOrder)',ctx),null);
+ ctx.payload.snapshot.cashChange='';
  ctx.payload.snapshot.payment='Card';
  assert.equal(vm.runInContext('buildAcceptedEditAfterStatusChange(payload,currentOrder)',ctx),null);
  ctx.payload.snapshot.payment='Cash';
