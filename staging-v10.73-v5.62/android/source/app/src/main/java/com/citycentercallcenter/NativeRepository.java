@@ -484,9 +484,9 @@ final class NativeRepository {
                     changed(context,singleton("cc6_orders"));bootstrap();return;
                 }
                 if(!runIfCurrent(context,()->state.upsertOrder(updated,response.body.optString("updatedAt",""))))return;
+                secure.clearOrderAction(fingerprint,commandId);
                 persist();OrderModel model=new OrderModel(updated);postIfCurrent(context,()->cb.done(true,null,model));
                 changed(context,singleton("cc6_orders"));
-                secure.clearOrderAction(fingerprint,commandId);
             }catch(Exception e){
                 // Keep the durable command ID after an ambiguous transport failure. A later press
                 // reuses it, so an already-committed action cannot be duplicated.
