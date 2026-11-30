@@ -8,8 +8,8 @@ function caller(enqueue){
   state:{cart:[{sku:'test',qty:1}],customer:{firstName:'Synthetic',phone:'07000000000'},address:{area:'Synthetic'}},
   window:{CCOrderSubmissions:{enqueue,errorMessage:()=> 'storage error'}},$:id=>elements[id],BRANCHES:['Synthetic'],MENU:[],
   clearFlowValidation(){},validatePersonNames:()=>({ok:true}),bestZone:()=>({id:'test',branch:'Synthetic',eta:40}),routeForZone:()=>({branch:'Synthetic',primary:'Synthetic'}),
-  updateBranchOverrideReasonControls(){},currentBranchOverrideReason:()=>({valid:true,changed:false}),branchDeviceInfo:()=>({known:true,offline:false}),branchAreaOverride:()=>({closed:false}),isBranchOpenAt:()=>true,branchBusyInfo:()=>({busy:false}),pricing:()=>({fee:0,sub:5000,total:5000}),etaInfoForBranch:()=>({delay:0,total:40}),buildBranchOverrideRecord:()=>null,currentUserLabel:()=> 'Synthetic',renderCart(){},showPage:p=>pages.push(p),renderDashboard(){},reviewFail:m=>errors.push(m),dashboardText:(ar,en)=>en});
- for(const n of ['queueOrderSubmission','submissionStorageError','confirmOrder'])vm.runInContext(extract(n),ctx);
+  updateBranchOverrideReasonControls(){},currentBranchOverrideReason:()=>({valid:true,changed:false}),branchDeviceInfo:()=>({known:true,offline:false}),branchAreaOverride:()=>({closed:false}),isBranchOpenAt:()=>true,branchBusyInfo:()=>({busy:false}),pricing:()=>({fee:0,sub:5000,total:5000}),etaInfoForBranch:()=>({delay:0,total:40}),buildBranchOverrideRecord:()=>null,currentUserLabel:()=> 'Synthetic',renderCart(){},showPage:p=>pages.push(p),renderDashboard(){},reviewFail:m=>errors.push(m),dashboardText:(ar,en)=>en,orderContentVersion:order=>order.contentVersion});
+ for(const n of ['queueOrderSubmission','submissionStorageError','savedEditVersionMessage','confirmOrder'])vm.runInContext(extract(n),ctx);
  return {ctx,errors,pages,run:()=>vm.runInContext('confirmOrder()',ctx)};
 }
 test('actual confirmOrder retains cart until durable handoff, then releases order page',async()=>{
@@ -31,6 +31,19 @@ test('double click while edit preflight is slow cannot enqueue two revisions',as
  const h=caller(async()=>{});let done,calls=0;const gate=new Promise(r=>done=r);h.ctx.state.editingOrderId='test';
  h.ctx.fetchCurrentOrderAtomic=async()=>{calls++;await gate;return {id:'test',status:'accepted'};};h.ctx.orderRevisionMode=()=> 'full';h.ctx.setAcceptedOrderEditMode=()=>{};let sent=0;h.ctx.confirmAcceptedOrderEdit=async()=>{sent++;};
  const first=h.run();await h.run();assert.equal(calls,1);done();await first;assert.equal(sent,1);assert.equal(h.ctx.state.confirmPageBusy,false);
+});
+test('an accepted order with newer contents cannot replace an open or recovered draft',async()=>{
+ for(const recovered of [false,true]){
+  const h=caller(async()=>assert.fail('A stale draft must not be queued'));
+  Object.assign(h.ctx.state,{editingOrderId:'same-order',editingOrderBaseStatus:recovered?'accepted':'waiting',
+   editingOrderContentVersion:1,reopenedSubmissionId:recovered?'saved-edit':null});
+  h.ctx.fetchCurrentOrderAtomic=async()=>({id:'same-order',status:'accepted',contentVersion:2});
+  h.ctx.confirmAcceptedOrderEdit=async()=>assert.fail('Newer contents must not be overwritten');
+  await h.run();
+  assert.match(h.errors[0],recovered?/original draft is still in Saved submissions/:/draft is still open/);
+  assert.equal(h.ctx.state.editingOrderContentVersion,1);
+  assert.deepEqual(h.ctx.state.cart,[{sku:'test',qty:1}]);
+ }
 });
 test('late single-order response cannot regress status/version or advance collection cursor',()=>{
  let cache=[];const ctx=vm.createContext({Date,Number,JSON,String,orders:()=>cache,cacheOrderProjection:v=>cache=v,liveVersions:{cc6_orders:'original'},rerenderForRemote(){}});
