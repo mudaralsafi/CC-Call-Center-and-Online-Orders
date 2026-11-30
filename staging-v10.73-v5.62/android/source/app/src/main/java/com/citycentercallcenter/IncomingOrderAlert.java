@@ -20,7 +20,7 @@ final class IncomingOrderAlert extends Dialog {
     private final Language language;
     private final LinearLayout page, items;
     private final TextView count, number, customer, delivery, total, note, message;
-    private final TextView accept, reject;
+    private final TextView accept, reject, later;
     private final ScrollView scroll;
     private final ProgressBar progress;
     private String displayed = "";
@@ -88,7 +88,16 @@ final class IncomingOrderAlert extends Dialog {
         reject = Ui.button(context, language.t("Reject", "رفض"), Ui.RED_SOFT, Ui.RED_DARK, 12);
         reject.setMinHeight(dp(50));
         reject.setOnClickListener(v -> onReject.run());
-        gap(page, reject, 7);
+        later = Ui.secondaryButton(context, language.t("Review later", "عرض لاحقاً"));
+        later.setMinHeight(dp(50));
+        later.setOnClickListener(v -> cancel());
+
+        LinearLayout secondaryActions = new LinearLayout(context);
+        secondaryActions.addView(reject, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        LinearLayout.LayoutParams laterParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        laterParams.setMarginStart(dp(7));
+        secondaryActions.addView(later, laterParams);
+        gap(page, secondaryActions, 7);
         setContentView(page);
         Window window = getWindow();
         if (window != null) {
@@ -134,8 +143,10 @@ final class IncomingOrderAlert extends Dialog {
     void setWorking(boolean working, String label) {
         accept.setEnabled(!working);
         reject.setEnabled(!working);
+        later.setEnabled(!working);
         accept.setAlpha(working ? .55f : 1);
         reject.setAlpha(working ? .55f : 1);
+        later.setAlpha(working ? .55f : 1);
         setCancelable(!working);
         progress.setVisibility(working ? View.VISIBLE : View.GONE);
         message.setText(label);
