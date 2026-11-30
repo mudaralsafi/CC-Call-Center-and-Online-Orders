@@ -450,7 +450,7 @@ function rerenderForRemote(keys){
  if(s.has('cc6_branch_load')||s.has('cc6_area_routes'))window.CCDeliveryBoundary?.refreshBranches();
   if(s.has('cc74_menu')||s.has('cc76_categories')||s.has('cc74_item_mods')||s.has('cc6_layout')){renderCategories();renderPos();renderAdminPos();renderComplaintTypeOptions();renderBranchOverrideReasonOptions();if(state.adminTab==='modifiers')window.CCModifierGroups?.renderAdmin();if(state.adminTab==='settings'){renderComplaintTypeAdmin();renderBranchOverrideReasonAdmin();renderOutcomeReasonAdmin('order-rejections');renderOutcomeReasonAdmin('failed-deliveries');renderOutcomeReasonAdmin('modification-rejections');}if(state.branchTab==='availability')renderAvailability()}
  if(s.has('cc6_orders')){
-   window.CCOrderReads?.invalidate();if(state.customer?.phone)updateMetrics(state.customer.phone);
+   window.CCOrderReads?.invalidate(orders());if(state.customer?.phone)updateMetrics(state.customer.phone);
    materializeApprovedRevisions().catch(e=>console.warn('Approved revision materialization delayed',e));
    renderDashboard();renderCallCenterBranchStatus();renderLiveOrders();if(!$('branchApp').classList.contains('hidden'))renderBranch();
    if(state.sessionRole==='Branch Manager'&&orders().some(o=>o.branch===assignedBranch()&&o.status==='waiting'&&orderDueNow(o))&&Date.now()-state.lastAlertAt>3500){beepAlert();state.lastAlertAt=Date.now()}

@@ -3,10 +3,11 @@
 'use strict';
 const details=new Map(), metrics=new Map(), views=new WeakMap();
 const mounted=new Set();
+let closedOrders=new Map();
 let session='';
 const language=(ar,en)=>document.documentElement.lang==='ar'||document.documentElement.dir==='rtl'?ar:en;
 function token(){return typeof liveToken==='string'?liveToken:''}
-function reset(){session=token();details.clear();metrics.clear();for(const root of mounted){root.replaceChildren();views.delete(root)}mounted.clear()}
+function reset(){session=token();details.clear();metrics.clear();closedOrders.clear();for(const root of mounted){root.replaceChildren();views.delete(root)}mounted.clear()}
 function check(){if(session!==token())reset();return session}
 function remember(rows){for(const row of rows||[]){details.delete(String(row.id));details.set(String(row.id),row)}while(details.size>250)details.delete(details.keys().next().value)}
 async function request(route,params={}){
@@ -31,10 +32,27 @@ function stats(phone){
  while(metrics.size>50)metrics.delete(metrics.keys().next().value);
  return value;
 }
+function invalidate(orders){
+ check();metrics.clear();
+ if(!orders)return;
+ const nextClosed=new Map(),changedBranches=new Set();
+ for(const order of orders){
+  if(order.status!=='cancelled'&&order.status!=='failed')continue;
+  const id=String(order.id);
+  nextClosed.set(id,order.status);
+  if(closedOrders.get(id)!==order.status)changedBranches.add(order.branch);
+ }
+ closedOrders=nextClosed;
+ if(!changedBranches.size)return;
+ for(const root of mounted){
+  const view=views.get(root);
+  if(view?.params.kind==='closed'&&(!view.params.branch||changedBranches.has(view.params.branch)))view.dirty=true;
+ }
+}
 function mount(root,params,renderRows){
  for(const previous of mounted)if(!previous.isConnected){mounted.delete(previous);views.delete(previous)}
  check();const key=JSON.stringify([session,params]);let view=views.get(root);
- if(view?.key===key&&root.contains(view.content))return;
+ if(view?.key===key&&root.contains(view.content)){view.refreshIfDirty();return}
  view={key,params,renderRows,cursor:null,previous:[],next:null,rows:[],generation:0,busy:false};views.set(root,view);mounted.add(root);
  const controls=document.createElement('div'),content=document.createElement('div'),status=document.createElement('div');view.content=content;
  controls.className='history-page-controls';status.setAttribute('role','status');
@@ -48,8 +66,13 @@ function mount(root,params,renderRows){
  const next=button(language('التالي','Next'),()=>{if(!view.busy&&view.next){view.previous.push(view.cursor);view.cursor=view.next;load()}});
  const retry=button(language('إعادة المحاولة','Retry'),()=>{if(!view.busy)load()});retry.hidden=true;
  search.onkeydown=e=>{if(e.key==='Enter')refresh()};root.replaceChildren(controls,status,content);
+ view.refreshIfDirty=()=>{
+  // Later pages keep their existing cursors until the agent returns to page one.
+  if(view.dirty&&!view.busy&&!view.cursor&&!root.closest('.hidden,[hidden]'))void load();
+ };
  async function load(){
   const generation=++view.generation,captured=check();view.busy=true;view.failed=false;back.disabled=next.disabled=true;retry.hidden=true;status.textContent=language('جارٍ تحميل السجل…','Loading history…');
+  if(!view.cursor)view.dirty=false;
   try{
    const result=await request('order-history',{...view.params,cursor:view.cursor});
    if(views.get(root)!==view||view.generation!==generation||captured!==token())return;
@@ -57,11 +80,11 @@ function mount(root,params,renderRows){
    view.rows=result.rows;view.next=result.nextCursor;remember(result.rows);view.renderRows(content,result.rows);
    status.textContent=language('عدد الطلبات في هذه الصفحة: ','Orders on this page: ')+result.rows.length;
   }catch(e){if(views.get(root)===view&&view.generation===generation&&captured===token()){view.failed=true;status.textContent=language('تعذر تحديث السجل؛ قد تكون الصفحة المعروضة قديمة. أعد المحاولة.','History could not refresh; the displayed page may be stale. Retry.');retry.hidden=false}}
-  finally{if(views.get(root)===view&&view.generation===generation){view.busy=false;back.disabled=view.failed||!view.previous.length;next.disabled=view.failed||!view.next}}
+  finally{if(views.get(root)===view&&view.generation===generation){view.busy=false;back.disabled=view.failed||!view.previous.length;next.disabled=view.failed||!view.next;view.refreshIfDirty()}}
  }
  load();
 }
-window.CCOrderReads={stats,mount,reset,remember,get:id=>{check();return details.get(String(id))},invalidate:()=>{check();metrics.clear()}};
+window.CCOrderReads={stats,mount,reset,remember,get:id=>{check();return details.get(String(id))},invalidate};
 window.addEventListener('cc-order-stats',event=>{
  const phone=event.detail.phone,value=metrics.get(phone)?.value;if(!value)return;
  if(state.customer?.phone===phone){updateMetrics(phone);updateMenuSummary();document.querySelectorAll('[data-customer-orders-count]').forEach(el=>el.textContent=value.count)}
