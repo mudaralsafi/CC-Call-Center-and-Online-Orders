@@ -1746,7 +1746,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     }
 
     private void showPrintReviewPrompt(JSONObject job){
-        BranchDialog dialog=new BranchDialog(this,lang,lang.t("Check receipt #","تحقق من إيصال #")+"\u2066"+job.optString("orderId")+"\u2069",Ui.ORANGE_DARK);
+        BranchDialog dialog=new BranchDialog(this,lang,lang.t("Check receipt ","تحقق من إيصال ")+"\u2066#"+job.optString("orderId")+"\u2069",Ui.ORANGE_DARK);
         dialog.addMessage(lang.t("Check the paper for a complete receipt. If you print another copy, you might get a duplicate.",
             "افحص الورق وتأكد من وجود الإيصال كاملاً. قد يؤدي طلب نسخة أخرى إلى طباعة إيصال مكرر."));
         dialog.addAction(lang.t("Complete receipt is present","الإيصال الكامل موجود"),Ui.GREEN_DARK,Color.WHITE).setOnClickListener(v->{

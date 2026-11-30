@@ -24,9 +24,9 @@ final class BranchDialog extends Dialog {
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout panel = new LinearLayout(context) {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
-                int available = MeasureSpec.getSize(heightSpec);
-                if (MeasureSpec.getMode(heightSpec) != MeasureSpec.UNSPECIFIED) {
-                    heightSpec = MeasureSpec.makeMeasureSpec(Math.max(0, available - Ui.dp(context, 24)), MeasureSpec.AT_MOST);
+                int maximum = Math.max(1, getResources().getDisplayMetrics().heightPixels - Ui.dp(context, 24));
+                if (MeasureSpec.getMode(heightSpec) == MeasureSpec.UNSPECIFIED || MeasureSpec.getSize(heightSpec) > maximum) {
+                    heightSpec = MeasureSpec.makeMeasureSpec(maximum, MeasureSpec.AT_MOST);
                 }
                 super.onMeasure(widthSpec, heightSpec);
             }
@@ -72,6 +72,7 @@ final class BranchDialog extends Dialog {
         Window window = getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             window.setDimAmount(.46f);
             window.setWindowAnimations(0);
         }
