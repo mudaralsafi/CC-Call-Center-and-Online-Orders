@@ -8,8 +8,8 @@ android {
         applicationId = "com.citycentercallcenter.staging"
         minSdk = 23
         targetSdk = 35
-        versionCode = 101
-        versionName = "5.66-print-review-staging"
+        versionCode = 102
+        versionName = "5.67-smoother-navigation-staging"
     }
 
     buildFeatures {
