@@ -23,10 +23,13 @@ import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewPropertyAnimator;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.BaseAdapter;
 import android.widget.CheckBox;
@@ -92,6 +95,9 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     private TextView connectionChip,toolbarHome;
     private FrameLayout drawerLayer;
     private LinearLayout drawerPanel;
+    private ScrollView drawerScroll;
+    private View drawerScrim;
+    private boolean drawerOpen;
     private TextView feedbackBanner;
     private Runnable feedbackHideRunnable;
     private Screen screen=Screen.HOME;
@@ -218,7 +224,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         dismissPrintReview();
         clearHomeRefs();
         clearTransientScreenRefs();
-        content=null;drawerLayer=null;connectionChip=null;
+        content=null;drawerLayer=null;drawerScroll=null;drawerScrim=null;drawerOpen=false;connectionChip=null;
         screen=Screen.HOME;
         if(feedbackHideRunnable!=null){main.removeCallbacks(feedbackHideRunnable);feedbackHideRunnable=null;}feedbackBanner=null;
         optimisticManualBusy=null;optimisticBranchDelay=null;areaBusy.clear();optimisticAreaOverrides.clear();
@@ -324,10 +330,20 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     }
 
     private void buildDrawer(){
-        drawerLayer=new FrameLayout(this);drawerLayer.setVisibility(View.GONE);root.addView(drawerLayer,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
-        View scrim=new View(this);scrim.setBackgroundColor(Ui.colorPath("components.drawer.scrim",0x77000000));drawerLayer.addView(scrim,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));scrim.setOnClickListener(v->closeDrawer());
+        drawerOpen=false;
+        drawerLayer=new FrameLayout(this){
+            @Override public boolean dispatchTouchEvent(MotionEvent event){
+                return drawerOpen&&super.dispatchTouchEvent(event);
+            }
+        };
+        drawerLayer.setVisibility(View.GONE);
+        root.addView(drawerLayer,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
+        drawerScrim=new View(this);
+        drawerScrim.setBackgroundColor(Ui.colorPath("components.drawer.scrim",0x77000000));
+        drawerLayer.addView(drawerScrim,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
+        drawerScrim.setOnClickListener(v->closeDrawer());
         drawerPanel=new LinearLayout(this);drawerPanel.setOrientation(LinearLayout.VERTICAL);drawerPanel.setPadding(Ui.dp(this,Ui.DRAWER_PAD_H_DP),Ui.dp(this,Ui.DRAWER_PAD_TOP_DP),Ui.dp(this,Ui.DRAWER_PAD_H_DP),Ui.dp(this,Ui.SCREEN_PAD_BOTTOM_DP));drawerPanel.setBackgroundColor(Ui.colorPath("components.drawer.bg",Ui.SURFACE));drawerPanel.setLayoutDirection(lang.direction());
-        ScrollView drawerScroll=new ScrollView(this);drawerScroll.setFillViewport(false);drawerScroll.setBackgroundColor(Ui.colorPath("components.drawer.bg",Ui.SURFACE));drawerScroll.addView(drawerPanel,new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
+        drawerScroll=new ScrollView(this);drawerScroll.setFillViewport(false);drawerScroll.setBackgroundColor(Ui.colorPath("components.drawer.bg",Ui.SURFACE));drawerScroll.addView(drawerPanel,new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
         int width=Math.min(Ui.dp(this,Ui.DRAWER_WIDTH_DP),(int)(getResources().getDisplayMetrics().widthPixels*.86));FrameLayout.LayoutParams dp=new FrameLayout.LayoutParams(width,ViewGroup.LayoutParams.MATCH_PARENT,lang.isArabic()?Gravity.RIGHT:Gravity.LEFT);drawerLayer.addView(drawerScroll,dp);renderDrawer();
     }
 
@@ -384,13 +400,43 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         }
     }
     private void openDrawer(){
-        if(drawerLayer!=null)drawerLayer.setVisibility(View.VISIBLE);
+        setDrawerOpen(true);
         updateIncomingAlerts();
     }
 
     private void closeDrawer(){
-        if(drawerLayer!=null)drawerLayer.setVisibility(View.GONE);
+        setDrawerOpen(false);
         main.post(this::refreshOrderAlerts);
+    }
+
+    private void setDrawerOpen(boolean open){
+        if(drawerLayer==null||drawerOpen==open)return;
+        FrameLayout layer=drawerLayer;
+        drawerOpen=open;
+        drawerScroll.animate().cancel();
+        drawerScrim.animate().cancel();
+        layer.setImportantForAccessibility(open?View.IMPORTANT_FOR_ACCESSIBILITY_AUTO:View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        if(!NavigationMotion.enabled()){
+            drawerScroll.setTranslationX(0f);
+            drawerScrim.setAlpha(1f);
+            layer.setVisibility(open?View.VISIBLE:View.GONE);
+            return;
+        }
+        float hiddenX=(lang.isArabic()?1:-1)*drawerScroll.getLayoutParams().width;
+        if(open&&layer.getVisibility()!=View.VISIBLE){
+            drawerScroll.setTranslationX(hiddenX);
+            drawerScrim.setAlpha(0f);
+            layer.setVisibility(View.VISIBLE);
+        }
+        long duration=open?180:140;
+        DecelerateInterpolator easeOut=new DecelerateInterpolator();
+        ViewPropertyAnimator panel=drawerScroll.animate().translationX(open?0f:hiddenX)
+            .setDuration(duration).setInterpolator(easeOut);
+        if(!open)panel.withEndAction(()->{
+            if(drawerLayer==layer&&!drawerOpen)layer.setVisibility(View.GONE);
+        });
+        panel.start();
+        drawerScrim.animate().alpha(open?1f:0f).setDuration(duration).setInterpolator(easeOut).start();
     }
 
     private void showScreen(Screen next){
@@ -401,6 +447,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         try{
             screen=next;
             renderScreen();
+            animateScreenEntry();
             refreshOrderAlerts();
         }catch(Throwable e){
             Log.e("CityCenterNative","Screen navigation failed: "+next,e);
@@ -414,6 +461,8 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
 
     private void renderScreen(){
         if(content==null||renderedScreen==screen)return;
+        View previous=content.getChildAt(0);
+        if(previous!=null)NavigationMotion.reset(previous);
         content.removeAllViews();
         clearTransientScreenRefs();
         if(screen==Screen.HOME){
@@ -436,6 +485,11 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         setToolbarTitleForScreen();
         if(toolbarHome!=null)toolbarHome.setVisibility(screen==Screen.HOME?View.GONE:View.VISIBLE);
         updateDrawerSelection();
+    }
+
+    private void animateScreenEntry(){
+        View page=content.getChildAt(0);
+        if(page!=null)NavigationMotion.enterPage(page);
     }
 
     private void setToolbarTitleForScreen(){
@@ -556,12 +610,15 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         tab.setBackground(Ui.ripple(this,active?Ui.TAB_ACTIVE_BG:Color.TRANSPARENT,Ui.BUTTON_RADIUS));
         tab.setSelected(active);
     }
-    private void selectTab(LinearLayout tabs,TextView selected){
-        if(tabs==null)return;
+    private void selectTab(LinearLayout tabs,TextView selected,View results){
+        int direction=0;
         for(int i=0;i<tabs.getChildCount();i++){
             View child=tabs.getChildAt(i);
-            if(child instanceof TextView&&child.isSelected()!=(child==selected))styleTab((TextView)child,child==selected);
+            if(!(child instanceof TextView)||child.isSelected()==(child==selected))continue;
+            if(child.isSelected())direction=Integer.compare(selected.getLeft(),child.getLeft());
+            styleTab((TextView)child,child==selected);
         }
+        if(results!=null&&direction!=0)NavigationMotion.enterTab(results,direction);
     }
     private LinearLayout managementTabs(){
         LinearLayout tabs=new LinearLayout(this);
@@ -765,7 +822,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         String[] fl=lang.isArabic()?new String[]{"الكل","المتوفر","غير المتوفر"}:new String[]{"All","Available","Unavailable"};
         for(int i=0;i<fk.length;i++){
             final String key=fk[i];TextView b=tab(fl[i],key.equals(availabilityFilter));
-            b.setOnClickListener(v->{if(key.equals(availabilityFilter))return;availabilityFilter=key;selectTab(filters,b);renderAvailabilityItems();});
+            b.setOnClickListener(v->{if(key.equals(availabilityFilter))return;availabilityFilter=key;selectTab(filters,b,(View)availabilityList.getParent());renderAvailabilityItems();});
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1);if(i>0)p.setMarginStart(Ui.dp(this,Ui.TAB_GAP_DP));filters.addView(b,p);
         }
         LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.TAB_HEIGHT_DP));fp.topMargin=Ui.dp(this,7);page.addView(filters,fp);
@@ -896,7 +953,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         String[] labels=lang.isArabic()?new String[]{"الكل","المتوفر","غير المتوفر"}:new String[]{"All","Available","Unavailable"};
         for(int i=0;i<keys.length;i++){
             final String key=keys[i];TextView b=tab(labels[i],key.equals(modifierFilter));
-            b.setOnClickListener(v->{if(key.equals(modifierFilter))return;modifierFilter=key;selectTab(filters,b);renderModifierAvailability();});
+            b.setOnClickListener(v->{if(key.equals(modifierFilter))return;modifierFilter=key;selectTab(filters,b,(View)modifierList.getParent());renderModifierAvailability();});
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1);if(i>0)p.setMarginStart(Ui.dp(this,Ui.TAB_GAP_DP));filters.addView(b,p);
         }
         LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.TAB_HEIGHT_DP));fp.topMargin=Ui.dp(this,7);page.addView(filters,fp);
@@ -1021,7 +1078,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         String[] keys={"all","open","closed","extra"};
         String[] labels=lang.isArabic()?new String[]{"الكل","المفتوحة","المغلقة","وقت إضافي"}:new String[]{"All","Open","Closed","Extra time"};
         for(int i=0;i<keys.length;i++){
-            final String key=keys[i];TextView b=tab(labels[i],key.equals(areaFilter));b.setTextSize(12);b.setOnClickListener(v->{if(key.equals(areaFilter))return;areaFilter=key;selectTab(filters,b);renderAreaItems();areaList.setSelection(0);});
+            final String key=keys[i];TextView b=tab(labels[i],key.equals(areaFilter));b.setTextSize(12);b.setOnClickListener(v->{if(key.equals(areaFilter))return;areaFilter=key;selectTab(filters,b,(View)areaList.getParent());renderAreaItems();areaList.setSelection(0);});
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1);if(i>0)p.setMarginStart(Ui.dp(this,Ui.TAB_GAP_DP));filters.addView(b,p);
         }
         LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.TAB_HEIGHT_DP));fp.topMargin=Ui.dp(this,7);page.addView(filters,fp);
@@ -1316,7 +1373,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     private void showHistoryKind(String kind,LinearLayout tabs,TextView button){
         if(historyKind.equals(kind))return;
         historyKind=kind;
-        selectTab(tabs,button);
+        selectTab(tabs,button,(View)historyList.getParent());
         renderHistoryItems();
     }
 
@@ -1678,7 +1735,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
             TextView title=Ui.text(this,ct("settings.languageTitle","Language","اللغة"),sectionTitleSp,Ui.TEXT,true);languageCard.addView(title);
             TextView help=Ui.text(this,ct("settings.languageHelp","Choose the language used by this device.","اختر لغة واجهة هذا الجهاز."),helpSp,Ui.MUTED,false);LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);hp.topMargin=Ui.dp(this,5);languageCard.addView(help,hp);
             LinearLayout langs=managementTabs();LinearLayout.LayoutParams lgp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.numi("components.settings.languageButtonHeightDp",48,40,72)));lgp.topMargin=Ui.dp(this,12);languageCard.addView(langs,lgp);
-            TextView en=tab("English",!lang.isArabic());TextView ar=tab("العربية",lang.isArabic());en.setOnClickListener(v->{selectTab(langs,en);changeSettingsLanguage("en");});ar.setOnClickListener(v->{selectTab(langs,ar);changeSettingsLanguage("ar");});langs.addView(en,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1));LinearLayout.LayoutParams arp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1);arp.setMarginStart(Ui.dp(this,Ui.TAB_GAP_DP));langs.addView(ar,arp);
+            TextView en=tab("English",!lang.isArabic());TextView ar=tab("العربية",lang.isArabic());en.setOnClickListener(v->changeSettingsLanguage("en"));ar.setOnClickListener(v->changeSettingsLanguage("ar"));langs.addView(en,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1));LinearLayout.LayoutParams arp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1);arp.setMarginStart(Ui.dp(this,Ui.TAB_GAP_DP));langs.addView(ar,arp);
         }
 
         if(Ui.bool("visibility.settingsPrinter",true)){
@@ -1748,6 +1805,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         if(code.equals(lang.code()))return;
         lang.set(code);
         buildShell();screen=Screen.SETTINGS;renderScreen();
+        animateScreenEntry();
     }
 
     private void runPrinterTest(){
@@ -1902,7 +1960,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
 
     @Override public void onBackPressed(){
         if(orderNoticeDialog!=null&&orderNoticeDialog.isShowing()){feedback(lang.t("Review the urgent order notice first.","راجع إشعار الطلب العاجل أولاً."));return;}
-        if(drawerLayer!=null&&drawerLayer.getVisibility()==View.VISIBLE){closeDrawer();return;}
+        if(drawerOpen){closeDrawer();return;}
         if(repo.hasSession()&&screen!=Screen.HOME){showScreen(Screen.HOME);return;}
         if(terminalExitDialog!=null&&terminalExitDialog.isShowing())return;
         String message=repo.hasSession()?lang.t("This is the branch order-receiving screen. You can minimize it, and receiving will continue in the background.","هذه شاشة استقبال طلبات الفرع. يمكنك تصغيرها وسيستمر الاستقبال في الخلفية."):lang.t("Keep the branch app available for the next sign-in.","أبقِ تطبيق الفرع متاحاً لتسجيل الدخول التالي.");
@@ -1975,7 +2033,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
 
     private boolean operatorBusy(){
         if(!operatorDialogs.isEmpty()||orderNoticeDialog!=null||printReviewLoading||
-            drawerLayer!=null&&drawerLayer.getVisibility()==View.VISIBLE)return true;
+            drawerOpen)return true;
         android.view.WindowInsets insets=root==null?null:root.getRootWindowInsets();
         return getCurrentFocus() instanceof EditText&&insets!=null&&insets.getSystemWindowInsetBottom()>Ui.dp(this,100);
     }

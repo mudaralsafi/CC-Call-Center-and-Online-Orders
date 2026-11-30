@@ -8,8 +8,8 @@ android {
         applicationId = "com.citycentercallcenter.staging"
         minSdk = 23
         targetSdk = 35
-        versionCode = 105
-        versionName = "5.70-approved-order-popup-staging"
+        versionCode = 106
+        versionName = "5.71-navigation-motion-staging"
     }
 
     buildFeatures {
