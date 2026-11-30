@@ -41,6 +41,8 @@ async function main() {
       name_ar: 'منطقة تجريبية', primary_branch_id: 'qa-branch', delivery_fee: 2000, base_eta_minutes: 45,
       online_enabled: true, active: true, minimum_order: 0 };
     let boundary = { vertices: [], updatedAt: null, publishedVertices: null, publishedAt: null };
+    let mapRouteState = 'backup';
+    const mapRouteChecks = [];
     let checkOverlaps = true;
     let conflictOnPublish = true;
     const conflict = { areaKey: 'nearby', nameEn: 'Nearby area', nameAr: 'منطقة مجاورة', geometry: {
@@ -176,6 +178,20 @@ async function main() {
         assert.equal(req.postDataJSON().areaKey, testArea.id);
         assert.equal(req.postDataJSON().updatedAt, boundary.updatedAt);
         return route.fulfill({ json: { conflicts: checkOverlaps ? [conflict] : [] } });
+      }
+      if (endpoint === 'delivery-boundary-route') {
+        assert.equal(token, 'qa-admin');
+        const check = req.postDataJSON();
+        assert.equal(check.areaKey, testArea.id);
+        assert.equal(typeof check.latitude, 'number');
+        assert.equal(typeof check.longitude, 'number');
+        mapRouteChecks.push(check);
+        const result = mapRouteState === 'unavailable' ? { status: 'unavailable', reason: 'no_branch', primaryAreaClosed: true }
+          : mapRouteState === 'overlap' ? { status: 'overlap' }
+          : { status: 'available', branch: mapRouteState === 'backup' ? 'Harithiya' : 'Naseem', primaryBranch: 'Naseem',
+            backup: mapRouteState === 'backup', primaryAreaClosed: mapRouteState === 'backup', deliveryFee: 2000,
+            etaMinutes: mapRouteState === 'backup' ? 55 : 45 };
+        return route.fulfill({ json: result });
       }
       if (endpoint === 'bootstrap') return route.fulfill({ json: { user: users[token],
         state: { cc74_menu: [{sku:'CC-1001',name:'Synthetic Burger',category:'Burgers',price:item.base_price}],
@@ -361,6 +377,24 @@ async function main() {
     await page.locator('#deliveryBoundaryTest').click();
     await map.click({ position: { x: 250, y: 135 } });
     assert.equal(await page.locator('#deliveryBoundaryStatus').textContent(), 'Inside this boundary.', errors.join('\n'));
+    const routeStatus = page.locator('#deliveryBoundaryRouteStatus');
+    const routeDetails = page.locator('#deliveryBoundaryRouteDetails');
+    await routeStatus.getByText(/Draft boundary preview.*Naseem closed this area/).waitFor();
+    assert.deepEqual(await routeDetails.locator('dd').allTextContents(), ['Harithiya','2,000 IQD','55 min']);
+    assert.equal(mapRouteChecks.at(-1).published, false);
+    mapRouteState = 'unavailable';
+    await map.click({ position: { x: 250, y: 135 } });
+    await routeStatus.getByText(/no backup is available/).waitFor();
+    assert.equal(await routeDetails.locator('dd').count(), 0);
+    mapRouteState = 'primary';
+    await map.click({ position: { x: 250, y: 135 } });
+    await routeStatus.getByText(/Primary branch available/).waitFor();
+    assert.deepEqual(await routeDetails.locator('dd').allTextContents(), ['Naseem','2,000 IQD','45 min']);
+    const checkCount = mapRouteChecks.length;
+    await map.click({ position: { x: 150, y: 135 } });
+    assert.equal(await page.locator('#deliveryBoundaryStatus').textContent(), 'Outside this boundary.');
+    assert.equal(await routeDetails.locator('dd').count(), 0);
+    assert.equal(mapRouteChecks.length, checkCount);
     assert.equal(await page.locator('#publishDeliveryBoundary').isEnabled(), false);
     await page.locator('#saveDeliveryBoundary').click();
     await page.locator('#deliveryBoundaryStatus').filter({ hasText: 'Boundary draft saved.' }).waitFor();
@@ -383,6 +417,19 @@ async function main() {
     await page.locator('#openDeliveryBoundary').click();
     await page.waitForFunction(() => document.querySelectorAll('#deliveryBoundaryMap .delivery-boundary-vertex').length === 3);
     await page.locator('#deliveryBoundaryPublication').getByText('Published for online delivery.').waitFor();
+    await page.locator('#deliveryBoundaryTest').click();
+    const middle = await map.locator('.delivery-boundary-vertex').evaluateAll(markers => {
+      const boxes = markers.map(marker => marker.getBoundingClientRect());
+      return { x: boxes.reduce((sum, box) => sum + box.x + box.width / 2, 0) / boxes.length,
+        y: boxes.reduce((sum, box) => sum + box.y + box.height / 2, 0) / boxes.length };
+    });
+    await page.mouse.click(middle.x, middle.y);
+    await routeStatus.getByText(/Published boundary.*Primary branch available/).waitFor();
+    assert.equal(mapRouteChecks.at(-1).published, true);
+    mapRouteState = 'overlap';
+    await page.mouse.click(middle.x, middle.y);
+    await page.locator('#deliveryBoundaryStatus').getByText(/more than one published area/).waitFor();
+    assert.equal(await routeDetails.locator('dd').count(), 0);
     page.once('dialog', confirmation => confirmation.accept());
     await page.locator('#unpublishDeliveryBoundary').click();
     await page.locator('#deliveryBoundaryStatus').getByText('Boundary unpublished.', { exact: true }).waitFor();
@@ -390,6 +437,7 @@ async function main() {
     await page.locator('#closeDeliveryBoundary').click();
     await page.locator('#closeAreaDrawer').click();
     console.log('PASS Delivery Settings highlights named overlaps, blocks a conflicting publish, and publishes after a clean check');
+    console.log('PASS map route preview shows primary, backup, no available branch, fee and ETA, and verifies a published pin');
 
     await page.locator('#adminNavigation [data-atab="home"]').click();
     await page.locator('#adminHome').waitFor();

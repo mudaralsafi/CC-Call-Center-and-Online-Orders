@@ -51,6 +51,75 @@
   const vertex = ({ lat, lng }) => [Number(lng.toFixed(6)), Number(lat.toFixed(6))];
   function status(message) { el('Status').textContent = message; }
 
+  function clearRoutePreview() {
+    el('RouteStatus').textContent = '';
+    el('RouteDetails').replaceChildren();
+  }
+
+  async function testPoint(current, point) {
+    current.probe = point;
+    clearRoutePreview();
+    const inside = contains(current.vertices, point);
+    current.probeInside = inside;
+    status(inside ? text('Inside this boundary.', 'داخل حدود هذه المنطقة.') : text('Outside this boundary.', 'خارج حدود هذه المنطقة.'));
+    const published = JSON.stringify(current.vertices) === JSON.stringify(current.publishedVertices);
+    if (!inside && !published) return;
+    const [longitude, latitude] = point;
+    const routeStatus = el('RouteStatus');
+    routeStatus.textContent = text('Checking current delivery routing…', 'جارٍ التحقق من توجيه التوصيل الآن…');
+    const isCurrent = () => editor === current && dialog.open && current.testing && current.probe === point;
+    try {
+      const route = await window.CCCustomerChannelAdmin.previewDeliveryBoundaryRoute({ areaKey: current.area.id, latitude, longitude, published });
+      if (!isCurrent()) return;
+      if (route.status === 'outside' || route.status === 'overlap') {
+        current.probeInside = false;
+        status(route.status === 'overlap'
+          ? text('This pin is on more than one published area. Move it slightly.', 'هذا الموقع ضمن أكثر من منطقة منشورة. حرّك الدبوس قليلاً.')
+          : text('Outside this published boundary.', 'خارج حدود هذه المنطقة المنشورة.'));
+        routeStatus.textContent = '';
+        renderShape(current);
+        return;
+      }
+      const heading = published ? text('Published boundary', 'الحدود المنشورة') : text('Draft boundary preview', 'معاينة مسودة الحدود');
+      const unavailable = {
+        area_not_listed: text('This area is not enabled for online delivery.', 'هذه المنطقة غير مفعّلة للتوصيل أونلاين.'),
+        ambiguous_area: text('Multiple online areas are linked to this boundary.', 'ترتبط أكثر من منطقة أونلاين بهذه الحدود.'),
+        channel_disabled: text('Online delivery is currently disabled.', 'التوصيل أونلاين متوقف حالياً.'),
+        no_branch: route.primaryAreaClosed
+          ? text('The primary branch closed this area and no backup is available.', 'أغلق الفرع الأساسي هذه المنطقة ولا يوجد فرع احتياطي متاح.')
+          : text('No branch can deliver here right now.', 'لا يوجد فرع متاح للتوصيل إلى هذا الموقع حالياً.'),
+      };
+      if (route.status === 'unavailable') {
+        routeStatus.textContent = `${heading} · ${unavailable[route.reason] || unavailable.no_branch}`;
+        return;
+      }
+      if (route.status !== 'available') throw new Error('Invalid route preview');
+      const assignment = route.backup
+        ? route.primaryAreaClosed
+          ? text(`${route.primaryBranch} closed this area. Using the backup branch.`, `أغلق فرع ${route.primaryBranch} هذه المنطقة. سيستلم الطلب الفرع الاحتياطي.`)
+          : text(`${route.primaryBranch} is unavailable. Using the backup branch.`, `فرع ${route.primaryBranch} غير متاح. سيستلم الطلب الفرع الاحتياطي.`)
+        : text('Primary branch available', 'الفرع الأساسي متاح');
+      routeStatus.textContent = `${heading} · ${assignment}`;
+      const number = value => new Intl.NumberFormat(text('en-IQ', 'ar-IQ'), { numberingSystem: 'latn' }).format(value);
+      const details = [
+        [text('Receiving branch', 'الفرع المستلم'), route.branch],
+        [text('Delivery fee', 'أجرة التوصيل'), `${number(route.deliveryFee)} ${text('IQD', 'د.ع')}`],
+        [text('Estimated delivery time', 'وقت التوصيل المتوقع'), `${number(route.etaMinutes)} ${text('min', 'دقيقة')}`],
+      ];
+      el('RouteDetails').replaceChildren(...details.map(([label, value]) => {
+        const group = document.createElement('div');
+        const term = document.createElement('dt');
+        const description = document.createElement('dd');
+        term.textContent = label;
+        description.textContent = value;
+        group.append(term, description);
+        return group;
+      }));
+    } catch {
+      if (isCurrent()) routeStatus.textContent = text('Could not check delivery routing. Tap the location to try again.', 'تعذر التحقق من توجيه التوصيل. اضغط على الموقع للمحاولة مجدداً.');
+    }
+  }
+
   async function checkBoundary(current) {
     const updatedAt = current.updatedAt;
     if (current.checking || current.vertices.length < 3 || !updatedAt) return;
@@ -116,7 +185,7 @@
       }).addTo(layer);
     }
     if (probe) {
-      L.circleMarker(latLng(probe), { radius: 7, color: contains(vertices, probe) ? '#087643' : '#b42232', interactive: false }).addTo(layer);
+      L.circleMarker(latLng(probe), { radius: 7, color: current.probeInside ? '#087643' : '#b42232', interactive: false }).addTo(layer);
     }
     el('Undo').disabled = saving || testing || !vertices.length;
     el('Clear').disabled = saving || !vertices.length;
@@ -152,6 +221,7 @@
     unpublish.hidden = true;
     el('Publication').textContent = '';
     el('Conflicts').textContent = '';
+    clearRoutePreview();
     recheck.hidden = true;
     el('Test').setAttribute('aria-pressed', 'false');
     renderBranches(area);
@@ -177,10 +247,7 @@
         if (current.saving) return;
         const point = vertex(event.latlng);
         if (current.testing) {
-          current.probe = point;
-          status(contains(vertices, point)
-            ? text('Inside this boundary.', 'داخل حدود هذه المنطقة.')
-            : text('Outside this boundary.', 'خارج حدود هذه المنطقة.'));
+          void testPoint(current, point);
         } else if (vertices.length < 128) {
           vertices.push(point);
           status('');
@@ -207,12 +274,14 @@
     editor.vertices.length = 0;
     editor.probe = null;
     editor.testing = false;
+    clearRoutePreview();
     status('');
     renderShape(editor);
   };
   el('Test').onclick = () => {
     editor.testing = !editor.testing;
     editor.probe = null;
+    clearRoutePreview();
     renderShape(editor);
     status(editor.testing ? text('Tap a location to test the boundary.', 'اضغط على موقع للتحقق من الحدود.') : '');
   };
@@ -254,6 +323,8 @@
       });
       current.publishedAt = result.publishedAt;
       current.publishedVertices = result.publishedVertices;
+      current.probe = null;
+      clearRoutePreview();
       status(publishing ? text('Boundary published.', 'تم نشر الحدود.') : text('Boundary unpublished.', 'تم إلغاء نشر الحدود.'));
       if (!publishing) void checkBoundary(current);
     } catch (error) {
