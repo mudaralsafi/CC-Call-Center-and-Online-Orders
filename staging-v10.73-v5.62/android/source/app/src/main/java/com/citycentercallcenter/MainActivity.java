@@ -138,6 +138,9 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     private TextView printerStatusText,printerTestResult,diagnosticsText,soundTestButton,soundTestResult;
     private String lastPrinterTestMessage="",lastSoundTestMessage="";
     private boolean lastPrinterTestOk,lastSoundTestOk;
+    private String printerStatus="";
+    private boolean printerStatusLoading;
+    private long lastPrinterStatusCheckMs;
     private BranchDialog orderNoticeDialog;
     private String orderNoticeKey="";
     private String orderNoticeType="";
@@ -155,7 +158,6 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     private final ArrayList<JSONObject> historyPrevious=new ArrayList<>();
     private String historyFilterKey="";
     private boolean historyLoading;
-    private long lastDiagnosticsRenderMs;
     private final Map<String,View> availabilityRowViews=new HashMap<>();
     private final Map<String,FrameLayout> availabilityToggleViews=new HashMap<>();
 
@@ -1574,7 +1576,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         if(Ui.bool("visibility.settingsPrinter",true)){
             LinearLayout printerCard=new LinearLayout(this);printerCard.setOrientation(LinearLayout.VERTICAL);printerCard.setPadding(Ui.dp(this,cardPad),Ui.dp(this,cardPad),Ui.dp(this,cardPad),Ui.dp(this,cardPad));printerCard.setBackground(Ui.roundRect(cardBg,Ui.CARD_RADIUS,this));printerCard.setElevation(Ui.dp(this,cardElevation));LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);cp.topMargin=Ui.dp(this,gap);page.addView(printerCard,cp);
             TextView title=Ui.text(this,ct("settings.printerTitle","Printer","الطابعة"),sectionTitleSp,Ui.TEXT,true);printerCard.addView(title);
-            printerStatusText=Ui.text(this,printerStatusLabel(),Ui.PRINTER_STATUS_SP,printer.isReady()?Ui.GREEN:Ui.RED_DARK,true);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);sp.topMargin=Ui.dp(this,8);printerCard.addView(printerStatusText,sp);
+            printerStatusText=Ui.text(this,printerStatusLabel(),Ui.PRINTER_STATUS_SP,printerStatusColor(),true);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);sp.topMargin=Ui.dp(this,8);printerCard.addView(printerStatusText,sp);
             TextView help=Ui.text(this,lang.t("This app uses the device's built-in SUNMI printer only.","يستخدم التطبيق الطابعة المدمجة في جهاز SUNMI فقط."),Ui.PRINTER_HELP_SP,Ui.MUTED,false);LinearLayout.LayoutParams php=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);php.topMargin=Ui.dp(this,8);printerCard.addView(help,php);
             TextView test=settingsActionButton("components.settings.printerTestButtonStyle",ct("settings.testPrinter","TEST PRINTER","اختبار الطابعة"));LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.PRINTER_TEST_BUTTON_HEIGHT_DP));tp.topMargin=Ui.dp(this,14);printerCard.addView(test,tp);
             printerTestResult=Ui.text(this,lastPrinterTestMessage,14,lastPrinterTestMessage.isEmpty()?Ui.MUTED:lastPrinterTestOk?Ui.GREEN:Ui.RED_DARK,true);printerTestResult.setGravity(Gravity.CENTER);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);rp.topMargin=Ui.dp(this,lastPrinterTestMessage.isEmpty()?2:8);printerCard.addView(printerTestResult,rp);
@@ -1597,7 +1599,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         LinearLayout diagnosticsCard=new LinearLayout(this);diagnosticsCard.setOrientation(LinearLayout.VERTICAL);diagnosticsCard.setPadding(Ui.dp(this,cardPad),Ui.dp(this,cardPad),Ui.dp(this,cardPad),Ui.dp(this,cardPad));diagnosticsCard.setBackground(Ui.roundRect(cardBg,Ui.CARD_RADIUS,this));diagnosticsCard.setElevation(Ui.dp(this,cardElevation));LinearLayout.LayoutParams dcp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);dcp.topMargin=Ui.dp(this,gap);page.addView(diagnosticsCard,dcp);
         TextView diagnosticsTitle=Ui.text(this,lang.t("Device health","حالة الجهاز"),sectionTitleSp,Ui.TEXT,true);diagnosticsCard.addView(diagnosticsTitle);
         diagnosticsText=Ui.text(this,"",13,Ui.MUTED,false);diagnosticsText.setLineSpacing(0f,1.18f);LinearLayout.LayoutParams dtp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);dtp.topMargin=Ui.dp(this,8);diagnosticsCard.addView(diagnosticsText,dtp);
-        updateDiagnosticsText();
+        refreshPrinterStatus();
         TextView batteryButton=settingsActionButton("components.settings.batteryButtonStyle",lang.t("OPEN BATTERY SETTINGS","فتح إعدادات البطارية"));LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.numi("components.settings.batteryButtonHeightDp",48,40,72)));bp.topMargin=Ui.dp(this,12);diagnosticsCard.addView(batteryButton,bp);batteryButton.setOnClickListener(v->openBatterySettings());
     }
 
@@ -1619,7 +1621,6 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         if(!repo.syncConnected()&&error!=null&&!error.trim().isEmpty())text.append('\n').append(lang.t("Last issue: ","آخر مشكلة: ")).append(uiMessage(error));
         diagnosticsText.setText(text.toString());
         diagnosticsText.setTextColor(repo.syncConnected()?Ui.GREEN_DARK:Ui.WARNING_TEXT);
-        lastDiagnosticsRenderMs=System.currentTimeMillis();
     }
 
     private String batteryOptimizationLabel(){if(Build.VERSION.SDK_INT<23)return lang.t("Not required","غير مطلوب");PowerManager pm=(PowerManager)getSystemService(POWER_SERVICE);boolean exempt=pm!=null&&pm.isIgnoringBatteryOptimizations(getPackageName());return exempt?lang.t("Unrestricted","غير مقيّد"):lang.t("Check that City Center is unrestricted","تأكد من ضبط City Center على غير مقيّد");}
@@ -1643,7 +1644,48 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
 
     private void runPrinterTest(){
         if(printerStatusText!=null)printerStatusText.setText(lang.t("Printing test…","جارٍ طباعة الاختبار…"));
-        printerWorker.execute(()->{ReceiptRenderer.ReceiptDocument d=null;try{d=receiptRenderer.renderTestDocument(branch());printer.printDocument(d);main.post(()->{lastPrinterTestOk=true;lastPrinterTestMessage=lang.t("Test printed successfully","تمت طباعة الاختبار بنجاح");if((screen==Screen.SETTINGS||screen==Screen.PRINTER)&&printerStatusText!=null){printerStatusText.setText(printerStatusLabel());printerStatusText.setTextColor(Ui.GREEN);}if((screen==Screen.SETTINGS||screen==Screen.PRINTER)&&printerTestResult!=null){printerTestResult.setText(lastPrinterTestMessage);printerTestResult.setTextColor(Ui.GREEN);}});}catch(Exception e){main.post(()->{lastPrinterTestOk=false;lastPrinterTestMessage=lang.t("Printer test failed","فشل اختبار الطابعة");if((screen==Screen.SETTINGS||screen==Screen.PRINTER)&&printerStatusText!=null){printerStatusText.setText(printerStatusLabel());printerStatusText.setTextColor(Ui.RED_DARK);}if((screen==Screen.SETTINGS||screen==Screen.PRINTER)&&printerTestResult!=null){printerTestResult.setText(lastPrinterTestMessage);printerTestResult.setTextColor(Ui.RED_DARK);}});}finally{if(d!=null)d.close();}});
+        printerWorker.execute(()->{
+            boolean success=false;
+            try(ReceiptRenderer.ReceiptDocument document=receiptRenderer.renderTestDocument(branch())){
+                printer.printDocument(document);
+                success=true;
+            }catch(Exception e){Log.w("CityCenterNative","Printer test failed",e);}
+            boolean printed=success;
+            main.post(()->{
+                lastPrinterTestOk=printed;
+                lastPrinterTestMessage=printed?lang.t("Test printed successfully","تمت طباعة الاختبار بنجاح"):lang.t("Printer test failed","فشل اختبار الطابعة");
+                if(printerTestResult!=null){
+                    printerTestResult.setText(lastPrinterTestMessage);
+                    printerTestResult.setTextColor(printed?Ui.GREEN:Ui.RED_DARK);
+                }
+                if(printerStatusText!=null||diagnosticsText!=null)refreshPrinterStatus();
+            });
+        });
+    }
+
+    private int printerStatusColor(){
+        return printerStatus.isEmpty()?Ui.MUTED:"Ready".equals(printerStatus)?Ui.GREEN_DARK:Ui.RED_DARK;
+    }
+
+    private void refreshPrinterStatus(){
+        if(printerStatusLoading)return;
+        printerStatusLoading=true;
+        lastPrinterStatusCheckMs=android.os.SystemClock.elapsedRealtime();
+        printerWorker.execute(()->{
+            String raw;
+            try{raw=printer.statusMessage();}
+            catch(RuntimeException e){raw="Printer service error";Log.w("CityCenterNative","Printer status failed",e);}
+            String status=raw;
+            main.post(()->{
+                printerStatusLoading=false;
+                printerStatus=status;
+                if(printerStatusText!=null){
+                    printerStatusText.setText(printerStatusLabel());
+                    printerStatusText.setTextColor(printerStatusColor());
+                }
+                if(diagnosticsText!=null)updateDiagnosticsText();
+            });
+        });
     }
 
     private String soundStatusLabel(){if(alarm==null)return lang.t("Unavailable","غير متوفر");int current=alarm.alarmVolume(),max=alarm.maxAlarmVolume();if(current<0||max<=0)return lang.t("Volume status unavailable","تعذر قراءة مستوى الصوت");if(current==0)return lang.t("MUTED — raise alarm volume","مكتوم — ارفع مستوى صوت التنبيه");int percent=Math.round(current*100f/max);if(percent<35)return lang.isArabic()?"منخفض: "+percent+"% — ارفع الصوت":"Low: "+percent+"% — raise volume";return lang.isArabic()?"جاهز — مستوى الصوت "+percent+"%":"Ready — volume "+percent+"%";}
@@ -1655,15 +1697,16 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
         LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setPadding(Ui.dp(this,Ui.SCREEN_PAD_H_DP),Ui.dp(this,Ui.SCREEN_PAD_TOP_DP),Ui.dp(this,Ui.SCREEN_PAD_H_DP),Ui.dp(this,Ui.SCREEN_PAD_BOTTOM_DP));page.setLayoutDirection(lang.direction());page.setBackgroundColor(Ui.screenBg("printer"));content.addView(page,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
         LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(Ui.dp(this,18),Ui.dp(this,18),Ui.dp(this,18),Ui.dp(this,18));card.setBackground(Ui.roundRect(Ui.colorPath("components.printer.cardBg",Ui.SURFACE),Ui.CARD_RADIUS,this));card.setElevation(Ui.dp(this,Ui.numi("components.printer.cardElevationDp",1,0,16)));page.addView(card,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView title=Ui.text(this,ct("printer.title","Built-in printer","الطابعة المدمجة"),Ui.PRINTER_TITLE_SP,Ui.TEXT,true);card.addView(title);
-        printerStatusText=Ui.text(this,printerStatusLabel(),Ui.PRINTER_STATUS_SP,printer.isReady()?Ui.GREEN:Ui.RED_DARK,true);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);sp.topMargin=Ui.dp(this,10);card.addView(printerStatusText,sp);
+        printerStatusText=Ui.text(this,printerStatusLabel(),Ui.PRINTER_STATUS_SP,printerStatusColor(),true);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);sp.topMargin=Ui.dp(this,10);card.addView(printerStatusText,sp);
         TextView help=Ui.text(this,ct("printer.help","This app uses the device's built-in Sunmi printer only.","يستخدم التطبيق الطابعة المدمجة في جهاز Sunmi فقط."),Ui.PRINTER_HELP_SP,Ui.MUTED,false);LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);hp.topMargin=Ui.dp(this,10);card.addView(help,hp);
         TextView test=Ui.primaryButton(this,lang.t("TEST PRINTER","اختبار الطابعة"));LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Ui.dp(this,Ui.PRINTER_TEST_BUTTON_HEIGHT_DP));tp.topMargin=Ui.dp(this,18);page.addView(test,tp);
         printerTestResult=Ui.text(this,"",14,Ui.MUTED,true);printerTestResult.setGravity(Gravity.CENTER);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);rp.topMargin=Ui.dp(this,12);page.addView(printerTestResult,rp);
         test.setOnClickListener(v->runPrinterTest());
         addPrintReviewButton(page);
+        refreshPrinterStatus();
     }
 
-    private String printerStatusLabel(){String s=printer.statusMessage();if(!lang.isArabic())return s;if("Ready".equals(s))return "جاهزة";if(s.contains("initializing"))return "جارٍ تهيئة الطابعة";if(s.contains("out of paper"))return "نفد ورق الطابعة";if(s.contains("overheating"))return "حرارة الطابعة مرتفعة";if(s.contains("cover is open"))return "غطاء الطابعة مفتوح";if(s.contains("not available")||s.contains("does not exist"))return "الطابعة المدمجة غير متوفرة";if(s.contains("hardware"))return "خلل في الطابعة";if(s.contains("service error"))return "خطأ في خدمة الطابعة";return "حالة الطابعة غير معروفة";}
+    private String printerStatusLabel(){String s=printerStatus;if(s.isEmpty())return lang.t("Checking printer…","جارٍ فحص الطابعة…");if(!lang.isArabic())return s;if("Ready".equals(s))return "جاهزة";if(s.contains("initializing"))return "جارٍ تهيئة الطابعة";if(s.contains("out of paper"))return "نفد ورق الطابعة";if(s.contains("overheating"))return "حرارة الطابعة مرتفعة";if(s.contains("cover is open"))return "غطاء الطابعة مفتوح";if(s.contains("not available")||s.contains("does not exist"))return "الطابعة المدمجة غير متوفرة";if(s.contains("hardware"))return "خلل في الطابعة";if(s.contains("service error"))return "خطأ في خدمة الطابعة";return "حالة الطابعة غير معروفة";}
 
     private boolean activityStarted, printReviewLoading;
     private BranchDialog printReviewDialog;
@@ -1790,8 +1833,6 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
             }else if(screen==Screen.HISTORY){
                 if(orders)main.removeCallbacks(historyRefreshRunnable);
                 if(orders)main.postDelayed(historyRefreshRunnable,180L);
-            }else if((screen==Screen.SETTINGS||screen==Screen.PRINTER)&&printerStatusText!=null){
-                printerStatusText.setText(printerStatusLabel());printerStatusText.setTextColor(printer.isReady()?Ui.GREEN:Ui.RED_DARK);
             }
         }catch(Throwable e){Log.e("CityCenterNative","Live render failed on "+screen,e);}
     }
@@ -1964,7 +2005,7 @@ public class MainActivity extends Activity implements NativeRepository.Listener 
     }
     @Override public void onSessionExpired(){showLogin(lang.t("Session expired. Sign in again.","انتهت الجلسة. سجل الدخول مرة أخرى."));}
 
-    private final Runnable tickRunnable=new Runnable(){@Override public void run(){try{if(screen==Screen.HOME)updateHomeTimers();else if(screen==Screen.SETTINGS&&diagnosticsText!=null&&System.currentTimeMillis()-lastDiagnosticsRenderMs>=5_000L)updateDiagnosticsText();}catch(Throwable e){Log.e("CityCenterNative","UI tick failed",e);}main.postDelayed(this,1000L);}};
+    private final Runnable tickRunnable=new Runnable(){@Override public void run(){try{if(activityStarted&&screen==Screen.HOME)updateHomeTimers();else if(activityStarted&&(screen==Screen.SETTINGS||screen==Screen.PRINTER)&&android.os.SystemClock.elapsedRealtime()-lastPrinterStatusCheckMs>=5_000L)refreshPrinterStatus();}catch(Throwable e){Log.e("CityCenterNative","UI tick failed",e);}main.postDelayed(this,1000L);}};
 
     private String timelineStatus(String raw){String s=raw==null?"":raw.trim().toLowerCase(Locale.US);if(s.startsWith("waiting"))return lang.t("Waiting","بانتظار القبول");if(s.startsWith("accepted"))return lang.t("Accepted","تم القبول");if(s.startsWith("dispatched"))return lang.t("Dispatched","خرج للتوصيل");if(s.startsWith("delivered"))return lang.t("Delivered","تم التوصيل");if(s.startsWith("cancel"))return lang.t("Cancelled","ملغى");if(s.startsWith("failed"))return lang.t("Failed delivery","تعذر التوصيل");if(s.contains("revision approved")||s.contains("approved revision"))return lang.t("Revision approved","تم اعتماد التعديل");if(s.contains("revision")&&s.contains("pending"))return lang.t("Revision pending","تعديل بانتظار الاعتماد");if(s.contains("note acknowledged"))return lang.t("Note acknowledged","تم تأكيد الملاحظة");if(s.contains("cancellation notification acknowledged"))return lang.t("Cancellation acknowledged","تم تأكيد الإلغاء");return lang.isArabic()?"تحديث الطلب":raw;}
     private int statusColor(String s){if("waiting".equals(s))return Ui.colorPath("components.orderStatus.waitingText",Ui.RED_DARK);if("accepted".equals(s))return Ui.colorPath("components.orderStatus.acceptedText",Ui.BLUE);if("dispatched".equals(s))return Ui.colorPath("components.orderStatus.dispatchedText",Ui.GREEN);if("delivered".equals(s))return Ui.colorPath("components.orderStatus.deliveredText",Ui.GREEN);if("failed".equals(s)||"cancelled".equals(s))return Ui.colorPath("components.orderStatus.cancelledText",Ui.RED_DARK);return Ui.MUTED;}
