@@ -149,6 +149,7 @@ async function main() {
         return route.fulfill({ json: {
           settings: { active: onlineActive },
           areas: [onlineArea], branches: [{ id: 'qa-branch', legacy_name: 'Naseem' }],
+          providers: [{ id: 'qa-provider', code: 'demo', name_en: 'Demo Provider', provider_type: 'in_house', active: true }],
           items: [item, ...onlineOnly], categories: [onlineCategory],
           modifierGroups: [shared, onlineGroup], modifierOptions: [sharedOption, onlineOption],
           theme: { draft_config: draft, published_config: published, published_at: '2026-11-26T12:00:00Z',
@@ -328,6 +329,11 @@ async function main() {
     const workspace = await page.locator('#adminApp .cc-admin-workspace').boundingBox();
     const sideBySide = rail.x + rail.width <= workspace.x + 1 || workspace.x + workspace.width <= rail.x + 1;
     assert(sideBySide, 'sidebar should sit beside the desktop workspace: ' + JSON.stringify({ rail, workspace }));
+    assert.equal(await page.locator('#adminApp').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(244, 246, 250)');
+    assert.equal(await page.locator('#adminSidebarDrawer').evaluate(el => getComputedStyle(el).position), 'sticky');
+    const shortcuts = page.locator('#adminHome [data-admin-shortcut]');
+    const [deliveryShortcut, orderingShortcut] = await Promise.all([shortcuts.nth(0).boundingBox(), shortcuts.nth(1).boundingBox()]);
+    assert.equal(deliveryShortcut.y, orderingShortcut.y);
     await page.locator('#adminNavigation summary').filter({ hasText: 'Menu & Pricing' }).click();
     await page.locator('#adminNavigation [data-atab="pos"]').click();
     await page.locator('#adminPos').waitFor();
@@ -462,9 +468,19 @@ async function main() {
     await page.locator('[data-delivery-view="delivery"]').click();
     const onlineDelivery = page.locator('#deliveryChannelHost');
     await onlineDelivery.getByRole('heading', { name: 'Online Delivery Areas' }).waitFor();
-    assert.equal(await onlineDelivery.locator('[data-field="deliveryFee"]').getAttribute('readonly'), '');
+    const areaCard = onlineDelivery.locator('article[data-cc-area-row="qa-online-area"]');
+    assert.equal(await areaCard.getByRole('spinbutton', { name: 'Delivery fee (IQD)' }).getAttribute('readonly'), '');
+    assert.equal(await areaCard.getByRole('spinbutton', { name: 'ETA (minutes)' }).getAttribute('readonly'), '');
+    assert.equal(await areaCard.locator('[data-field="primaryBranchId"]').count(), 0);
+    await page.locator('[data-delivery-view="branches"]').click();
+    await onlineDelivery.locator('article[data-cc-branch-row="qa-branch"]').getByRole('checkbox', { name: 'Pickup', exact: true }).waitFor();
+    await page.locator('[data-delivery-view="providers"]').click();
+    const providerType = onlineDelivery.locator('article[data-cc-provider-row="qa-provider"]').getByRole('combobox', { name: 'Type' });
+    assert.deepEqual(await providerType.locator('option').evaluateAll(options => options.map(option => option.value)), ['in_house', 'third_party', 'pickup']);
     await page.locator('[data-delivery-view="shared"]').click();
     await page.locator('[data-area-edit="qa-area"]').click();
+    assert.equal(await page.locator('[data-backup-rank-for="Harithiya"]').inputValue(), '1');
+    await page.locator('[data-backup-rank-for="Harithiya"]').waitFor();
     await page.locator('#openDeliveryBoundary').click();
     const map = page.locator('#deliveryBoundaryMap.leaflet-container');
     await map.waitFor();
@@ -599,6 +615,7 @@ async function main() {
     let before = homeRequests;
     await login('agent');
     await page.locator('#callApp').waitFor();
+    assert.equal(await page.locator('body').evaluate(el => getComputedStyle(el).getPropertyValue('--admin-blue')), '');
     await page.locator('[data-call-nav="new-order"]').waitFor();
     await page.locator('#todayLiveOrders [data-branch-response-alert]').filter({ hasText: 'Branch did not respond.' }).waitFor();
     await page.locator('#todayLiveOrders [data-branch-response-alert]').filter({ hasText: 'The branch device is offline.' }).waitFor();

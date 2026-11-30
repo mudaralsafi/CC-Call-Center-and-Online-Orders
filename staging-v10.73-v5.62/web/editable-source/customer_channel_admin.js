@@ -20,7 +20,7 @@
   const isArabic=()=>language()==='ar';
   const L=(en,ar)=>isArabic()?ar:en;
   const esc=value=>String(value??'').replace(/[&<>'"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[ch]));
-  const money=value=>Number(value||0).toLocaleString(isArabic()?'ar-IQ':'en-US')+(isArabic()?' د.ع':' IQD');
+  const money=value=>Number(value||0).toLocaleString('en-US')+(isArabic()?' د.ع':' IQD');
   const yes=value=>value!==false;
   const checked=value=>yes(value)?'checked':'';
   const selected=(a,b)=>String(a??'')===String(b??'')?'selected':'';
@@ -264,6 +264,7 @@
     <div class="cc-channel-table cc-channel-option-table"><div class="cc-channel-table-head"><span>Option</span><span>Arabic</span><span>Extra Price</span><span>Status</span><span></span></div>${options.map(option=>`<div class="cc-channel-table-row" data-cc-option-row="${esc(option.id)}"><input data-field="nameEn" value="${esc(option.name_en)}"><input data-field="nameAr" value="${esc(option.name_ar||'')}" placeholder="Arabic"><input data-field="priceDelta" aria-label="Extra Price" type="number" step="250" value="${Number(option.price_delta||0)}"><label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(option.is_active)}><span>${option.is_active?'Active':'Hidden'}</span></label><button class="cc-btn cc-btn-quiet" data-cc-save-option="${esc(option.id)}">Save</button></div>`).join('')||'<div class="cc-channel-empty">No options in this group.</div>'}</div>`}`:'<div class="cc-channel-empty">No modifier groups configured.</div>'}
   </section>`}
 
+  function recordField(label,control){return `<label class="cc-channel-record-field"><span>${esc(label)}</span>${control}</label>`}
   function delivery(){
     const areas=state.data.areas||[];
     const existing=new Set(areas.map(area=>area.source_route_id));
@@ -278,30 +279,57 @@
       <select id="ccNewAreaSource" aria-label="${L('Shared delivery area','منطقة التوصيل المشتركة')}"><option value="">${L('Select a shared area','اختر منطقة مشتركة')}</option>${available.map(area=>`<option value="${esc(area.id)}">${esc(area.area)}</option>`).join('')}</select>
       <input id="ccNewAreaNameEn" placeholder="${L('English display name','اسم العرض بالإنجليزية')}"><input id="ccNewAreaNameAr" placeholder="${L('Arabic display name','اسم العرض بالعربية')}"><select id="ccNewAreaProvider">${providerOptions('',true)}</select><button class="cc-btn cc-btn-primary" data-cc-add-area>${L('Add to Online Ordering','إضافة للطلبات أونلاين')}</button>
     </div>`:''}
-    <div class="cc-channel-table cc-channel-area-table"><div class="cc-channel-table-head"><span>Routing key</span><span>English</span><span>Arabic</span><span>Primary Branch</span><span>Provider</span><span>Fee</span><span>ETA</span><span>Minimum</span><span>Status</span><span></span></div>
+    <div class="cc-channel-records">
     ${areas.map(area=>{
       const linked=Boolean(area.source_route_id);
-      return `<div class="cc-channel-table-row" data-cc-area-row="${esc(area.id)}">
-        <input data-field="area" value="${esc(area.area)}" ${linked?'readonly':''}><input data-field="nameEn" value="${esc(area.name_en||area.area)}">
-        <input data-field="nameAr" value="${esc(area.name_ar||'')}" placeholder="Arabic">
-        ${linked?`<span title="${inherits}">${esc(branchName(area.primary_branch_id))}</span>`:`<select data-field="primaryBranchId">${branchOptions(area.primary_branch_id,false)}</select>`}
-        <select data-field="providerId">${providerOptions(area.provider_id,true)}</select>
-        <input data-field="deliveryFee" type="number" min="0" step="250" value="${Number(area.delivery_fee||0)}" ${linked?`readonly title="${inherits}"`:''}>
-        <input data-field="baseEtaMinutes" type="number" min="1" value="${Number(area.base_eta_minutes||45)}" ${linked?`readonly title="${inherits}"`:''}>
-        <input data-field="minimumOrder" type="number" min="0" step="250" value="${Number(area.minimum_order||0)}">
-        <label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(area.online_enabled??area.active)}><span>${area.active?L('Visible','ظاهرة'):L('Hidden','مخفية')}</span></label>
-        <button class="cc-btn cc-btn-quiet" data-cc-save-area="${esc(area.id)}">Save</button>
-      </div>`;
+      return `<article class="cc-channel-record" data-cc-area-row="${esc(area.id)}">
+        <header><h3>${esc(localizedName(area,area.area))}</h3>${linked?`<span class="cc-badge brand" title="${inherits}">${L('Primary Branch','الفرع الرئيسي')} · ${esc(branchName(area.primary_branch_id))}</span>`:''}</header>
+        <div class="cc-channel-record-grid">
+          ${recordField(L('Routing key','مفتاح التوجيه'),`<input data-field="area" dir="ltr" value="${esc(area.area)}" ${linked?'readonly':''}>`)}
+          ${recordField(L('English display name','اسم العرض بالإنجليزية'),`<input data-field="nameEn" dir="ltr" value="${esc(area.name_en||area.area)}">`)}
+          ${recordField(L('Arabic display name','اسم العرض بالعربية'),`<input data-field="nameAr" dir="rtl" value="${esc(area.name_ar||'')}">`)}
+          ${linked?'':recordField(L('Primary Branch','الفرع الرئيسي'),`<select data-field="primaryBranchId">${branchOptions(area.primary_branch_id,false)}</select>`)}
+          ${recordField(L('Provider','شركة التوصيل'),`<select data-field="providerId">${providerOptions(area.provider_id,true)}</select>`)}
+          ${recordField(L('Delivery fee (IQD)','أجرة التوصيل (د.ع)'),`<input data-field="deliveryFee" type="number" min="0" step="250" value="${Number(area.delivery_fee||0)}" ${linked?`readonly title="${inherits}"`:''}>`)}
+          ${recordField(L('ETA (minutes)','الوقت المتوقع بالدقائق'),`<input data-field="baseEtaMinutes" type="number" min="1" value="${Number(area.base_eta_minutes||45)}" ${linked?`readonly title="${inherits}"`:''}>`)}
+          ${recordField(L('Minimum order','الحد الأدنى للطلب'),`<input data-field="minimumOrder" type="number" min="0" step="250" value="${Number(area.minimum_order||0)}">`)}
+          <label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(area.online_enabled??area.active)}><span>${area.active?L('Visible','ظاهرة'):L('Hidden','مخفية')}</span></label>
+        </div>
+        <footer><button class="cc-btn cc-btn-primary" data-cc-save-area="${esc(area.id)}">Save</button></footer>
+      </article>`;
     }).join('')}</div></section>`;
   }
 
   function branches(){return `<section class="cc-channel-card"><div class="cc-channel-card-head"><div><span class="cc-channel-kicker">CUSTOMER BRANCHES</span><h2>Branch Access & Timing</h2></div><span>Physical operational safety still applies</span></div>
-    <div class="cc-channel-table cc-channel-branch-table"><div class="cc-channel-table-head"><span>Branch names</span><span>Provider</span><span>Services</span><span>Pickup ETA</span><span>Extra Delay</span><span>Accepting</span><span></span></div>${(state.data.branches||[]).map(branch=>`<div class="cc-channel-table-row" data-cc-branch-row="${esc(branch.branch_id||branch.id)}"><div><input data-field="nameEn" value="${esc(branch.name_en||branch.legacy_name)}" placeholder="English name"><input data-field="nameAr" value="${esc(branch.name_ar||'')}" placeholder="Arabic name"><label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(branch.active)}><span>Enabled on Customer Web</span></label></div><select data-field="providerId">${providerOptions(branch.provider_id,true)}</select><div><label class="cc-channel-check"><input data-field="deliveryEnabled" type="checkbox" ${checked(branch.delivery_enabled)}><span>Delivery</span></label><label class="cc-channel-check"><input data-field="pickupEnabled" type="checkbox" ${checked(branch.pickup_enabled)}><span>Pickup</span></label></div><input data-field="pickupEtaMinutes" type="number" min="1" value="${Number(branch.pickup_eta_minutes||30)}"><input data-field="extraDelayMinutes" type="number" min="0" value="${Number(branch.extra_delay_minutes||0)}"><label class="cc-channel-check"><input data-field="acceptingOrders" type="checkbox" ${checked(branch.accepting_orders)}><span>Accepting</span></label><button class="cc-btn cc-btn-quiet" data-cc-save-branch="${esc(branch.branch_id||branch.id)}">Save</button></div>`).join('')}</div>
+    <div class="cc-channel-records">${(state.data.branches||[]).map(branch=>`<article class="cc-channel-record" data-cc-branch-row="${esc(branch.branch_id||branch.id)}">
+      <header><h3>${esc(localizedName(branch,branch.legacy_name))}</h3></header>
+      <div class="cc-channel-record-grid">
+        ${recordField(L('English branch name','اسم الفرع بالإنجليزية'),`<input data-field="nameEn" dir="ltr" value="${esc(branch.name_en||branch.legacy_name)}">`)}
+        ${recordField(L('Arabic branch name','اسم الفرع بالعربية'),`<input data-field="nameAr" dir="rtl" value="${esc(branch.name_ar||'')}">`)}
+        ${recordField(L('Provider','شركة التوصيل'),`<select data-field="providerId">${providerOptions(branch.provider_id,true)}</select>`)}
+        <label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(branch.active)}><span>Enabled on Customer Web</span></label>
+        <fieldset><legend>${L('Services','الخدمات')}</legend><label class="cc-channel-check"><input data-field="deliveryEnabled" type="checkbox" ${checked(branch.delivery_enabled)}><span>Delivery</span></label><label class="cc-channel-check"><input data-field="pickupEnabled" type="checkbox" ${checked(branch.pickup_enabled)}><span>Pickup</span></label></fieldset>
+        ${recordField(L('Pickup ETA (minutes)','وقت الاستلام المتوقع بالدقائق'),`<input data-field="pickupEtaMinutes" type="number" min="1" value="${Number(branch.pickup_eta_minutes||30)}">`)}
+        ${recordField(L('Extra delay (minutes)','التأخير الإضافي بالدقائق'),`<input data-field="extraDelayMinutes" type="number" min="0" value="${Number(branch.extra_delay_minutes||0)}">`)}
+        <label class="cc-channel-check"><input data-field="acceptingOrders" type="checkbox" ${checked(branch.accepting_orders)}><span>Accepting</span></label>
+      </div>
+      <footer><button class="cc-btn cc-btn-primary" data-cc-save-branch="${esc(branch.branch_id||branch.id)}">Save</button></footer>
+    </article>`).join('')}</div>
   </section>`}
 
   function providers(){return `<section class="cc-channel-card"><div class="cc-channel-card-head"><div><span class="cc-channel-kicker">DELIVERY PROVIDERS</span><h2>Customer Delivery Providers</h2></div></div>
     <div class="cc-channel-inline-create cc-channel-new-provider"><input id="ccNewProviderCode" placeholder="provider_code"><input id="ccNewProviderName" placeholder="Provider name"><input id="ccNewProviderNameAr" placeholder="Arabic name"><select id="ccNewProviderType"><option value="in_house">In-house</option><option value="third_party">Third party</option><option value="pickup">Pickup</option></select><input id="ccNewProviderBuffer" type="number" min="0" value="0" placeholder="ETA buffer"><button class="cc-btn cc-btn-primary" data-cc-add-provider>+ Add Provider</button></div>
-    <div class="cc-channel-table cc-channel-provider-table"><div class="cc-channel-table-head"><span>Provider</span><span>Arabic</span><span>Type</span><span>ETA Buffer</span><span>Status</span><span></span></div>${(state.data.providers||[]).map(provider=>`<div class="cc-channel-table-row" data-cc-provider-row="${esc(provider.id)}"><div><b>${esc(provider.code)}</b><input data-field="nameEn" value="${esc(provider.name_en)}"></div><input data-field="nameAr" value="${esc(provider.name_ar||'')}" placeholder="Arabic"><select data-field="providerType"><option value="in_house" ${selected(provider.provider_type,'in_house')}>In-house</option><option value="third_party" ${selected(provider.provider_type,'third_party')}>Third party</option><option value="pickup" ${selected(provider.provider_type,'pickup')}>Pickup</option></select><input data-field="etaBufferMinutes" type="number" min="0" value="${Number(provider.eta_buffer_minutes||0)}"><label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(provider.active)}><span>${provider.active?'Active':'Disabled'}</span></label><button class="cc-btn cc-btn-quiet" data-cc-save-provider="${esc(provider.id)}">Save</button></div>`).join('')}</div>
+    <div class="cc-channel-records">${(state.data.providers||[]).map(provider=>`<article class="cc-channel-record" data-cc-provider-row="${esc(provider.id)}">
+      <header><h3>${esc(localizedName(provider,provider.code))}</h3><code dir="ltr">${esc(provider.code)}</code></header>
+      <div class="cc-channel-record-grid">
+        ${recordField(L('English provider name','اسم شركة التوصيل بالإنجليزية'),`<input data-field="nameEn" dir="ltr" value="${esc(provider.name_en)}">`)}
+        ${recordField(L('Arabic provider name','اسم شركة التوصيل بالعربية'),`<input data-field="nameAr" dir="rtl" value="${esc(provider.name_ar||'')}">`)}
+        ${recordField(L('Type','النوع'),`<select data-field="providerType"><option value="in_house" ${selected(provider.provider_type,'in_house')}>In-house</option><option value="third_party" ${selected(provider.provider_type,'third_party')}>Third party</option><option value="pickup" ${selected(provider.provider_type,'pickup')}>Pickup</option></select>`)}
+        ${recordField(L('ETA buffer (minutes)','الوقت الإضافي بالدقائق'),`<input data-field="etaBufferMinutes" type="number" min="0" value="${Number(provider.eta_buffer_minutes||0)}">`)}
+        <label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(provider.active)}><span>${provider.active?'Active':'Disabled'}</span></label>
+      </div>
+      <footer><button class="cc-btn cc-btn-primary" data-cc-save-provider="${esc(provider.id)}">Save</button></footer>
+    </article>`).join('')}</div>
   </section>`}
 
   function auditLabel(value){const key=String(value||'').toLowerCase().replace(/[._-]+/g,' ');const ar={create:'إنشاء',created:'إنشاء',update:'تحديث',updated:'تحديث',delete:'حذف',deleted:'حذف',upload:'رفع',settings:'الإعدادات','home card':'بطاقة الصفحة الرئيسية',provider:'شركة التوصيل',category:'التصنيف',item:'المنتج','modifier group':'مجموعة الإضافات','modifier option':'خيار الإضافة',branch:'الفرع',area:'المنطقة'};return isArabic()?(ar[key]||key):String(value||'')}
@@ -309,7 +337,7 @@
 
   function content(){return state.tab==='overview'?overview():state.tab==='menu'?menu():state.tab==='modifiers'?modifiers():state.tab==='delivery'?delivery():state.tab==='branches'?branches():state.tab==='providers'?providers():history()}
 
-  function renderPageHeading(){const headings={overview:[L('Settings','الإعدادات'),L('Customer Web channel rules and separation.','قواعد وإعدادات موقع الزبون المستقلة.')],branches:[L('Branches','الفروع'),L('Customer Web branch access, services and timing.','فروع وخدمات وأوقات موقع الزبون.')],delivery:[L('Delivery Areas','مناطق التوصيل'),L('Customer Web areas, fees, providers and delivery times.','مناطق ورسوم وشركات وأوقات توصيل موقع الزبون.')],menu:[L('Menu & Prices','القائمة والأسعار'),L('Customer Web products, categories and prices.','منتجات وتصنيفات وأسعار موقع الزبون.')],modifiers:[L('Modifiers','الإضافات'),L('Customer Web choices, extras and additional prices.','خيارات وإضافات وأسعار موقع الزبون.')],history:[L('History','سجل التغييرات'),L('Customer Web configuration change history.','سجل تغييرات إعدادات موقع الزبون.')],providers:[L('Providers','شركات التوصيل'),L('Customer Web delivery providers and timing buffers.','شركات التوصيل والوقت الإضافي لموقع الزبون.')]};const current=headings[state.tab]||headings.overview;const title=document.getElementById('customerChannelPageTitle'),description=document.getElementById('customerChannelPageDescription');if(title)title.textContent=current[0];if(description)description.textContent=current[1]}
+  function renderPageHeading(){const headings={overview:[L('Ordering Rules','قواعد الطلب'),L('Customer Web channel rules and separation.','قواعد وإعدادات موقع الزبون المستقلة.')],branches:[L('Branches','الفروع'),L('Customer Web branch access, services and timing.','فروع وخدمات وأوقات موقع الزبون.')],delivery:[L('Delivery Areas','مناطق التوصيل'),L('Customer Web areas, fees, providers and delivery times.','مناطق ورسوم وشركات وأوقات توصيل موقع الزبون.')],menu:[L('Menu & Prices','القائمة والأسعار'),L('Customer Web products, categories and prices.','منتجات وتصنيفات وأسعار موقع الزبون.')],modifiers:[L('Modifiers','الإضافات'),L('Customer Web choices, extras and additional prices.','خيارات وإضافات وأسعار موقع الزبون.')],history:[L('Online settings history','سجل إعدادات الطلبات أونلاين'),L('Customer Web configuration change history.','سجل تغييرات إعدادات موقع الزبون.')],providers:[L('Providers','شركات التوصيل'),L('Customer Web delivery providers and timing buffers.','شركات التوصيل والوقت الإضافي لموقع الزبون.')]};const current=headings[state.tab]||headings.overview;const title=document.getElementById('customerChannelPageTitle'),description=document.getElementById('customerChannelPageDescription');if(title)title.textContent=current[0];if(description)description.textContent=current[1]}
   function renderShell(){
     const el=root();
     if(!rootVisible())return;

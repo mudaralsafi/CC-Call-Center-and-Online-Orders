@@ -570,6 +570,9 @@
 
   Object.assign(AR, {
     'Branch Change Reasons':'أسباب تغيير الفرع',
+    'Modification Rejection Reasons':'أسباب رفض التعديل',
+    'New modification rejection reason':'سبب جديد لرفض التعديل',
+    'The branch must select one active reason when rejecting a full order modification. Free-text reasons are not allowed.':'يجب على الفرع اختيار سبب فعّال عند رفض تعديل كامل على الطلب. لا يُسمح بكتابة سبب حر.',
     'Manual Branch Change Reasons':'أسباب تغيير الفرع يدوياً',
     'Manage the required reasons agents can select when they change the automatically assigned delivery branch.':'إدارة الأسباب الإلزامية التي يمكن للموظف اختيارها عند تغيير فرع التوصيل المعين تلقائياً.',
     'New branch change reason':'سبب جديد لتغيير الفرع',
