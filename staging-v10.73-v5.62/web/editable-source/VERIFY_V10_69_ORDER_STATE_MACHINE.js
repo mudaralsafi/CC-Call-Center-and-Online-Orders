@@ -37,7 +37,7 @@ requireText(web, "decision:'reject',reasonId,reason", 'web modification rejectio
 requireText(html, 'modificationRejectionReasonAdminList', 'Admin-managed modification rejection reasons');
 
 requireText(model, 'hasPendingBranchEvent()', 'unified Android pending-event gate');
-requireText(activity, 'target.hasPendingBranchEvent()', 'final Android transition guard');
+requireText(activity, 'latest.hasPendingBranchEvent()', 'final Android transition guard');
 requireText(activity, 'showModificationRejectionDialog', 'Android modification rejection UI');
 requireText(repository, 'void rejectRevision', 'Android modification rejection API path');
 

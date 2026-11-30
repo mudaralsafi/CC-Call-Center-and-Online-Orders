@@ -422,18 +422,22 @@ final class NativeRepository {
             s.user.optString("id",s.user.optString("userId","")),s.role(),
             order.id,action,order.status,order.contentVersion,reasonId,cancelReason,cancelDetails
         );
-        String commandId=secure.orderActionId(fingerprint);
-        if(commandId.isEmpty()){post(()->cb.done(false,"Could not save this action safely. Please try again.",null));return;}
         if(!transitionsInFlight.add(order.id)){post(()->cb.done(false,"This order is already updating.",null));return;}
-        final OrderModel[] optimisticHolder=new OrderModel[1];
-        if(!runIfCurrent(context,()->optimisticHolder[0]=state.beginOptimisticTransition(order.id,order.status,newStatus))){transitionsInFlight.remove(order.id);post(()->cb.done(false,"Session expired.",null));return;}
-        OrderModel optimistic=optimisticHolder[0];
-        if(optimistic==null){transitionsInFlight.remove(order.id);bootstrap();postIfCurrent(context,()->cb.done(false,"Order changed on another device. Refreshing.",null));return;}
-        // Immediate local render. The server remains authoritative; failures roll back this overlay.
-        changed(context,singleton("cc6_orders"));
         orderWorker.execute(() -> {
             try {
                 if(!isCurrent(context))return;
+                // Keystore encryption and a committed preferences write can block. Keep them off
+                // the interaction thread while saving the command before the first network request.
+                final String commandId=secure.orderActionId(fingerprint);
+                if(commandId.isEmpty()){postIfCurrent(context,()->cb.done(false,"Could not save this action safely. Please try again.",null));return;}
+                final OrderModel[] optimistic=new OrderModel[1];
+                if(!runIfCurrent(context,()->optimistic[0]=state.beginOptimisticTransition(order.id,order.status,newStatus)))return;
+                if(optimistic[0]==null){
+                    bootstrap();
+                    postIfCurrent(context,()->cb.done(false,"Order changed on another device. Refreshing.",null));
+                    return;
+                }
+                changed(context,singleton("cc6_orders"));
                 ApiClient.Result r;
                 try {
                     r=api.orderAction(s.token,commandId,order.id,action,order.status,order.contentVersion,reasonId,cancelReason,cancelDetails);
