@@ -589,7 +589,7 @@ try {
       const row=el('orders.div.005').filter({hasText:'CC-'+(13000+index)});
       const summary=row.locator('[data-cc-element="orders.div.009"]');
       await summary.getByRole('status').filter({ hasText: labels[column] }).waitFor();
-      await summary.getByText('Naseem',{exact:true}).waitFor();
+      assert.match(await summary.innerText(), /Naseem/);
     }
   }
   extraHistory=[];
