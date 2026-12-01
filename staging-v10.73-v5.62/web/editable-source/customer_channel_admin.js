@@ -132,18 +132,45 @@
     <div><b>${d.providers?.filter(x=>x.active).length||0}</b><span>Providers</span></div>
   </div>`}
 
-  function overview(){const s=state.data.settings||{};return `<div class="cc-channel-panel-grid">
-    <section class="cc-channel-card"><div class="cc-channel-card-head"><div><span class="cc-channel-kicker">CHANNEL SETTINGS</span><h2>Customer Web Rules</h2></div><span class="cc-channel-status ${s.active?'on':'off'}">${s.active?'ACTIVE':'PAUSED'}</span></div>
-      <div class="cc-channel-form two-col">
-        <label><span>English Name</span><input id="ccChannelNameEn" value="${esc(s.name_en||'Customer Web')}"></label>
-        <label><span>Arabic Name</span><input id="ccChannelNameAr" value="${esc(s.name_ar||'')}"></label>
-        <label class="cc-channel-check"><input id="ccChannelActive" type="checkbox" ${checked(s.active)}><span>Channel accepting customer orders</span></label>
-        <label class="cc-channel-check"><input id="ccChannelSchedule" type="checkbox" ${checked(s.allow_scheduled_orders)}><span>Allow scheduled delivery</span></label>
-        <label class="cc-channel-check"><input id="ccChannelPhysicalAvail" type="checkbox" ${checked(s.inherit_physical_item_availability)}><span>Also respect physical branch sold-out status</span></label>
-      </div><div class="cc-channel-card-actions"><span class="cc-channel-help">These settings apply only to Customer Web.</span><button class="cc-btn cc-btn-primary" data-cc-save-settings>Save Customer Settings</button></div>
-    </section>
-    <section class="cc-channel-card cc-channel-explainer"><span class="cc-channel-kicker">ISOLATION</span><h2>Call Center remains unchanged</h2><div class="cc-channel-flow"><span>Call Center Configuration</span><i>separate</i><span>Customer Web Configuration</span></div><p>Products, prices, areas, fees, ETA, providers and enabled branches on this page are stored independently. Orders still enter the shared branch order pipeline.</p></section>
-  </div>`}
+  function orderingRuleSwitch(id,title,description,enabled,detail=''){
+    return `<div class="cc-ordering-rule">
+      <label class="cc-switch-row">
+        <input id="${id}" type="checkbox" role="switch" aria-labelledby="${id}Label" aria-describedby="${id}Description" ${enabled?'checked':''}>
+        <span><strong id="${id}Label">${title}</strong><small id="${id}Description">${description}</small></span>
+      </label>
+      ${detail}
+    </div>`;
+  }
+  function orderingStatusLabel(active){
+    return active?L('Ordering is open','الطلبات مفتوحة'):L('Ordering is paused','الطلبات متوقفة');
+  }
+  function overview(){
+    const settings=state.data.settings||{};
+    const active=Boolean(settings.active);
+    return `<form class="cc-channel-card" id="ccOnlineOrderingRulesForm">
+      <fieldset>
+        <div class="cc-ordering-rules-list">
+          ${orderingRuleSwitch('ccChannelActive',L('Accept website orders','استقبال طلبات الموقع'),
+            L('Let customers place new orders on the website.','يتيح للزبائن إرسال طلبات جديدة من الموقع.'),active,
+            `<span id="ccOrderingRulesStatus" class="cc-channel-status ${active?'on':'off'}" aria-live="polite">${orderingStatusLabel(active)}</span>
+             <small class="cc-ordering-rule-draft" hidden>${L('This change takes effect after saving.','يُطبّق هذا التغيير بعد الحفظ.')}</small>`)}
+          ${orderingRuleSwitch('ccChannelSchedule',L('Allow delivery at a later time','السماح بالتوصيل لوقت لاحق'),
+            L('Let customers schedule a delivery when ordering.','يتيح للزبون تحديد موعد للتوصيل عند الطلب.'),yes(settings.allow_scheduled_orders))}
+          ${orderingRuleSwitch('ccChannelPhysicalAvail',L('Use the branch’s sold-out status','مراعاة نفاد الأصناف في الفرع'),
+            L('Use the branch’s availability when checking if a menu item can be ordered online.','تُراعى حالة توفر الصنف في الفرع عند التحقق من إمكانية طلبه من الموقع.'),yes(settings.inherit_physical_item_availability))}
+        </div>
+        <section class="cc-ordering-channel-name" aria-labelledby="ccOrderingChannelNameTitle">
+          <h2 id="ccOrderingChannelNameTitle">${L('Ordering channel name','اسم قناة الطلبات')}</h2>
+          <div class="cc-channel-form two-col">
+            ${recordField(L('Arabic name','الاسم العربي'),`<input id="ccChannelNameAr" dir="rtl" maxlength="120" value="${esc(settings.name_ar)}">`)}
+            ${recordField(L('English name','الاسم الإنجليزي'),`<input id="ccChannelNameEn" dir="ltr" maxlength="120" value="${esc(settings.name_en||'Customer Web')}">`)}
+          </div>
+        </section>
+        <div class="cc-channel-card-actions"><button class="cc-btn cc-btn-primary" type="submit">${L('Save Changes','حفظ التغييرات')}</button></div>
+      </fieldset>
+      <p class="cc-ordering-rule-feedback" role="status"></p>
+    </form>`;
+  }
 
   function inheritedModifierSummary(group,options){
     const summary=group.min_select===group.max_select
@@ -439,7 +466,16 @@
 
   function content(){return state.tab==='overview'?overview():state.tab==='modifiers'?modifiers():history()}
 
-  function renderPageHeading(){const headings={overview:[L('Ordering Rules','قواعد الطلب'),L('Customer Web channel rules and separation.','قواعد وإعدادات موقع الزبون المستقلة.')],branches:[L('Branches','الفروع'),L('Customer Web branch access, services and timing.','فروع وخدمات وأوقات موقع الزبون.')],delivery:[L('Delivery Areas','مناطق التوصيل'),L('Customer Web areas, fees, providers and delivery times.','مناطق ورسوم وشركات وأوقات توصيل موقع الزبون.')],menu:[L('Menu & Prices','القائمة والأسعار'),L('Customer Web products, categories and prices.','منتجات وتصنيفات وأسعار موقع الزبون.')],modifiers:[L('Modifiers','الإضافات'),L('Customer Web choices, extras and additional prices.','خيارات وإضافات وأسعار موقع الزبون.')],history:[L('Online settings history','سجل إعدادات الطلبات أونلاين'),L('Customer Web configuration change history.','سجل تغييرات إعدادات موقع الزبون.')],providers:[L('Providers','شركات التوصيل'),L('Customer Web delivery providers and timing buffers.','شركات التوصيل والوقت الإضافي لموقع الزبون.')]};const current=headings[state.tab]||headings.overview;const title=document.getElementById('customerChannelPageTitle'),description=document.getElementById('customerChannelPageDescription');if(title)title.textContent=current[0];if(description)description.textContent=current[1]}
+  function renderPageHeading(){
+    const isHistory=state.tab==='history';
+    document.getElementById('customerChannelPageTitle').textContent=isHistory
+      ? L('Online settings history','سجل إعدادات الطلبات أونلاين')
+      : L('Online Ordering Rules','قواعد الطلب أونلاين');
+    const description=document.getElementById('customerChannelPageDescription');
+    description.hidden=!isHistory;
+    description.textContent=isHistory?L('Customer Web configuration change history.','سجل تغييرات إعدادات موقع الزبون.'):'';
+    document.getElementById('customerChannelIsolationBadge').classList.toggle('hidden',!isHistory);
+  }
   function renderShell(){
     if(state.tab==='menu'){window.CCCategoryManager?.render();return;}
     const el=root();
@@ -470,7 +506,7 @@
       return;
     }
     if(!state.data){el.innerHTML='';return}
-    el.innerHTML=`${embedded||deliveryTabs.has(state.tab)?'':summary()}<div id="ccChannelMessage" class="cc-channel-message"></div>${content()}`;
+    el.innerHTML=`${state.tab==='history'?summary():''}<div id="ccChannelMessage" class="cc-channel-message"></div>${content()}`;
     bind();
   }
   function field(row,name){return row.querySelector(`[data-field="${name}"]`)}
@@ -488,12 +524,48 @@
       renderShell();
       root().querySelector('#ccModifierGroupSelect')?.focus();
     };
-    el.querySelector('[data-cc-save-settings]')?.addEventListener('click',event=>save('settings',{nameEn:document.getElementById('ccChannelNameEn').value,nameAr:document.getElementById('ccChannelNameAr').value,active:document.getElementById('ccChannelActive').checked,allowScheduledOrders:document.getElementById('ccChannelSchedule').checked,inheritPhysicalAvailability:document.getElementById('ccChannelPhysicalAvail').checked},event.currentTarget));
+    const orderingRulesForm=el.querySelector('#ccOnlineOrderingRulesForm');
+    if(orderingRulesForm)bindOrderingRules(orderingRulesForm);
     el.querySelectorAll('[data-cc-save-group]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-group-row]'),group=state.data.modifierGroups.find(x=>String(x.id)===button.dataset.ccSaveGroup);save('modifier-group',{id:group.id,itemId:group.item_id,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),selectionType:value(row,'selectionType'),required:group.required,minSelect:value(row,'minSelect'),maxSelect:value(row,'maxSelect'),sortOrder:group.sort_order,active:value(row,'active')},button)});
     el.querySelectorAll('[data-cc-save-option]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-option-row]'),option=state.data.modifierOptions.find(x=>String(x.id)===button.dataset.ccSaveOption);save('modifier-option',{id:option.id,groupId:option.group_id,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),priceDelta:value(row,'priceDelta'),sortOrder:option.sort_order,active:value(row,'active')},button)});
   }
 
-  async function saveDeliverySetting(form,action,payload,onSaved){
+  function bindOrderingRules(form){
+    const acceptOrders=form.querySelector('#ccChannelActive');
+    const scheduled=form.querySelector('#ccChannelSchedule');
+    const useBranchAvailability=form.querySelector('#ccChannelPhysicalAvail');
+    const nameEn=form.querySelector('#ccChannelNameEn');
+    const nameAr=form.querySelector('#ccChannelNameAr');
+    const status=form.querySelector('#ccOrderingRulesStatus');
+    const draftNotice=form.querySelector('.cc-ordering-rule-draft');
+    acceptOrders.onchange=()=>{
+      draftNotice.hidden=acceptOrders.checked===Boolean(state.data.settings?.active);
+    };
+    form.onsubmit=event=>{
+      event.preventDefault();
+      saveChannelForm(form,'settings',{
+        nameEn:nameEn.value,nameAr:nameAr.value,active:acceptOrders.checked,
+        allowScheduledOrders:scheduled.checked,inheritPhysicalAvailability:useBranchAvailability.checked
+      },({settings})=>{
+        if(!settings)throw new Error('Missing saved online ordering settings.');
+        state.data.settings=settings;
+        renderHomeStatus();
+        if(!form.isConnected){renderShell();return;}
+        acceptOrders.checked=Boolean(settings.active);
+        scheduled.checked=yes(settings.allow_scheduled_orders);
+        useBranchAvailability.checked=yes(settings.inherit_physical_item_availability);
+        nameEn.value=settings.name_en||'Customer Web';
+        nameAr.value=settings.name_ar||'';
+        status.classList.toggle('on',acceptOrders.checked);
+        status.classList.toggle('off',!acceptOrders.checked);
+        status.textContent=orderingStatusLabel(acceptOrders.checked);
+        draftNotice.hidden=true;
+        form.querySelector('[role="status"]').textContent=L('Changes saved.','تم حفظ التغييرات.');
+      });
+    };
+  }
+
+  async function saveChannelForm(form,action,payload,onSaved){
     const fieldset=form.querySelector('fieldset');
     if(fieldset.disabled)return;
     const status=form.querySelector('[role="status"]');
@@ -534,7 +606,7 @@
     const minimumForm=minimumHost.querySelector('form');
     minimumForm.onsubmit=event=>{
       event.preventDefault();
-      saveDeliverySetting(minimumForm,'delivery-minimum',{
+      saveChannelForm(minimumForm,'delivery-minimum',{
         defaultMinOrder:minimumForm.elements.minimum.value,updatedAt:minimumForm.dataset.revision
       },({settings})=>{
         state.data.settings=settings;
@@ -561,7 +633,7 @@
       const row=form.closest('[data-cc-provider-row]');
       const provider=row&&state.data.providers.find(item=>String(item.id)===row.dataset.ccProviderRow);
       const toggle=providerHost.querySelector(`[aria-controls="${CSS.escape(form.id)}"]`);
-      saveDeliverySetting(form,'provider',{
+      saveChannelForm(form,'provider',{
         id:provider?.id,code:provider?.code??value(form,'code'),
         nameEn:value(form,'nameEn'),nameAr:value(form,'nameAr'),providerType:value(form,'providerType'),
         etaBufferMinutes:value(form,'etaBufferMinutes'),active:provider?value(form,'active'):true,
