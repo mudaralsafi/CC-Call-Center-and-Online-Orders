@@ -15,10 +15,12 @@
   const parsePrice=v=>{const s=latinDigits(v).replace(/[٬،,\s]/g,'').replace(/[^0-9.\-]/g,'');return s===''?NaN:Number(s)};
   const esc=v=>String(v??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
   const roleOk=()=>typeof currentRole==='function'&&currentRole()==='Admin';
+  const tr=message=>window.CCI18N?.t(message)||message;
 
   let importedRows=[];
   let importFileName='';
   let bulkSelected=new Set();
+  let bulkReturnFocus=null;
 
   function getDraft(){try{return JSON.parse(localStorage.getItem(DRAFT_KEY)||'null')}catch{return null}}
   function setDraft(d){try{if(d)localStorage.setItem(DRAFT_KEY,JSON.stringify(d));else localStorage.removeItem(DRAFT_KEY);renderDraftStatus();return true}catch(e){console.error(e);alert('This menu draft is too large for local storage on this Windows device. Download a backup or clear old browser data, then try again.');return false}}
@@ -43,17 +45,19 @@
   function renderMenuSummary(){
     const root=byId('adminMenuBulkSummary');if(!root)return;
     const s=menuStats();
-    root.innerHTML=`<div><b>${s.active}</b><span>Active Items</span></div><div><b>${s.inactive}</b><span>Inactive All Branches</span></div><div><b>${s.total}</b><span>Live Menu Items</span></div><div><b>${s.archived}</b><span>Archived Items</span></div>`;
+    root.innerHTML=`<div><b>${s.active}</b><span>Active Items</span></div><div><b>${s.inactive}</b><span>Inactive All Branches</span></div><div><b>${s.total}</b><span>Call Center Menu Items</span></div><div><b>${s.archived}</b><span>Archived Items</span></div>`;
   }
 
   function renderDraftStatus(){
     const box=byId('menuDraftStatus');if(!box)return;
+    const details=byId('menuDraftDetails');
     const d=getDraft();
-    if(!d){box.className='menu-draft-status no-draft';box.innerHTML='<b>No Draft</b><span>Live menu is unchanged. Import an Excel or CSV file to create a draft.</span>';return}
+    byId('manageMenuDraftBtn').classList.toggle('hidden',!d);
+    if(!d){box.className='menu-draft-status no-draft';details.innerHTML='<div><b>No Draft</b><span>Import an Excel or CSV file to create a draft.</span></div>';return}
     const age=d.createdAt?new Date(d.createdAt).toLocaleString():'';
     const errs=(d.validation?.errors||[]).length,warns=(d.validation?.warnings||[]).length;
     box.className='menu-draft-status has-draft';
-    box.innerHTML=`<div><b>Draft Ready</b><span>${esc(d.sourceFile||'Menu draft')} · ${esc(d.modeLabel||d.mode||'')}</span></div><div class="draft-status-meta"><strong>${d.menu?.length||0} items</strong><span>${errs} errors · ${warns} warnings</span><small>${esc(age)}</small></div>`;
+    details.innerHTML=`<div><b>Draft Ready</b><span>${esc(d.sourceFile||'Menu draft')} · ${esc(d.modeLabel||d.mode||'')}</span></div><div class="draft-status-meta"><strong>${d.menu?.length||0} items</strong><span>${errs} errors · ${warns} warnings</span><small>${esc(age)}</small></div>`;
   }
 
   function matrixToObjects(matrix){
@@ -193,11 +197,16 @@
 
   function openImportModal(){
     if(!roleOk())return alert('Admin login required.');
+    byId('menuImportBtn').closest('details').open=false;
     importedRows=[];importFileName='';
     byId('menuImportFile').value='';byId('menuImportMode').value='replace';byId('menuImportMsg').textContent='';
     renderImportPreview();byId('menuImportModal').classList.remove('hidden');
+    byId('menuImportMode').focus();
   }
-  function closeImportModal(){byId('menuImportModal').classList.add('hidden')}
+  function closeImportModal(){
+    byId('menuImportModal').classList.add('hidden');
+    byId('menuImportBtn').closest('details').querySelector('summary').focus();
+  }
 
   async function onImportFile(){
     const file=byId('menuImportFile').files?.[0];if(!file)return;
@@ -242,7 +251,7 @@
   async function publishDraft(){
     if(!roleOk())return alert('Admin login required.');const d=getDraft();if(!d)return alert('There is no menu draft to publish.');
     if((d.validation?.errors||[]).length)return alert('This draft contains validation errors and cannot be published.');
-    if(!confirm(`Publish this draft to Live?\n\n${d.menu.length} menu items\n${d.summary?.archiveCount||0} old items will be archived\n\nCall Center agents and branch devices will receive the new menu.`))return;
+    if(!confirm(`Publish this Call Center menu draft?\n\n${d.menu.length} menu items\n${d.summary?.archiveCount||0} old items will be archived\n\nCall Center agents and branch devices will receive the new menu.`))return;
     const btn=byId('publishMenuDraftBtn');if(btn){btn.disabled=true;btn.textContent='Publishing…'}
     try{
       snapshotLive('before-publish');
@@ -262,7 +271,7 @@
       setDraft(null);renderCategories();renderPos();renderAdminPos();renderMenuSummary();closeBulkModal();
       alert(`Menu published successfully. ${MENU.length} items are now in the Live menu.`);
     }catch(e){console.error(e);alert(e.message||'Could not publish the menu draft.')}
-    finally{if(btn){btn.disabled=false;btn.textContent='PUBLISH DRAFT TO LIVE'}}
+    finally{if(btn){btn.disabled=false;btn.textContent=tr('Publish Draft')}}
   }
 
   function discardDraft(){const d=getDraft();if(!d)return;if(!confirm('Discard the current menu draft? The Live menu will not be changed.'))return;setDraft(null);renderBulkManager();}
@@ -278,7 +287,8 @@
     const modal=byId('bulkMenuModal');if(!modal||modal.classList.contains('hidden'))return;
     const scope=byId('bulkMenuScope').value||'live',draft=getDraft();
     const draftOption=byId('bulkDraftOption');if(draftOption)draftOption.disabled=!draft;
-    if(scope==='draft'&&!draft){byId('bulkMenuScope').value='live';return renderBulkManager()}
+    if(scope==='draft'&&!draft){closeBulkModal();return}
+    byId('bulkMenuHeading').textContent=tr({live:'Bulk Edit Items',draft:'Review Draft',archive:'Archived Items'}[scope]);
     const cats=getAllCategoriesFor(scope),catSel=byId('bulkCategoryFilter'),oldCat=catSel.value;catSel.innerHTML='<option value="">All Categories</option>'+cats.map(c=>`<option>${esc(c)}</option>`).join('');if([...catSel.options].some(o=>o.value===oldCat))catSel.value=oldCat;
     const moveSel=byId('bulkMoveCategory');const oldMove=moveSel.value;moveSel.innerHTML=cats.map(c=>`<option>${esc(c)}</option>`).join('');if([...moveSel.options].some(o=>o.value===oldMove))moveSel.value=oldMove;
     const q=safeText(byId('bulkMenuSearch').value).toLowerCase(),cat=catSel.value,status=byId('bulkStatusFilter').value;
@@ -296,13 +306,30 @@
     renderBulkSelectionCount();renderMenuSummary();
   }
   function renderBulkSelectionCount(){if(byId('bulkSelectedCount'))byId('bulkSelectedCount').textContent=`${bulkSelected.size} selected`}
-  function openBulkModal(scope='live'){if(!roleOk())return alert('Admin login required.');bulkSelected.clear();byId('bulkMenuScope').value=scope==='draft'&&getDraft()?'draft':scope;byId('bulkMenuSearch').value='';byId('bulkCategoryFilter').value='';byId('bulkStatusFilter').value='all';byId('bulkMenuModal').classList.remove('hidden');renderBulkManager()}
-  function closeBulkModal(){byId('bulkMenuModal')?.classList.add('hidden');bulkSelected.clear()}
+  function openBulkModal(scope, selected=[]){
+    if(!roleOk())return;
+    bulkSelected=new Set(selected);
+    bulkReturnFocus=document.activeElement;
+    byId('bulkMenuScope').value=scope;
+    byId('bulkMenuSearch').value='';
+    byId('bulkCategoryFilter').value='';
+    byId('bulkStatusFilter').value='all';
+    byId('bulkMenuModal').classList.remove('hidden');
+    renderBulkManager();
+    byId('closeBulkMenu').focus();
+  }
+  function closeBulkModal(){
+    byId('bulkMenuModal').classList.add('hidden');
+    bulkSelected.clear();
+    if(roleOk()) (bulkReturnFocus?.getClientRects().length?bulkReturnFocus:byId('adminProductSearch')).focus();
+    bulkReturnFocus=null;
+  }
   function selectVisibleBulk(){byId('bulkMenuList').querySelectorAll('[data-bulk-sku]').forEach(cb=>bulkSelected.add(cb.dataset.bulkSku));renderBulkManager()}
   function clearBulk(){bulkSelected.clear();renderBulkManager()}
 
   function draftModify(fn){const d=getDraft();if(!d)return alert('There is no draft.');fn(d);d.createdAt=d.createdAt||nowIso();if(setDraft(d))renderBulkManager()}
   async function bulkAction(action){
+    if(!roleOk())return;
     if(!bulkSelected.size)return alert('Select at least one menu item.');const scope=byId('bulkMenuScope').value,skus=new Set(bulkSelected);
     if(scope==='archive')return;
     if(scope==='draft'){
@@ -331,7 +358,7 @@
     }else if(action==='move'){
       const c=byId('bulkMoveCategory').value;if(!c)return alert('Choose a destination category.');for(const i of MENU)if(skus.has(i.sku))i.category=c;if(!CATEGORIES.includes(c))CATEGORIES.push(c);await Promise.all([save('cc74_menu',MENU),save('cc76_categories',CATEGORIES)]);audit('Menu items moved',`${skus.size} items → ${c}`);
     }
-    bulkSelected.clear();renderCategories();renderPos();renderAdminPos();renderBulkManager();renderMenuSummary();
+    bulkSelected.clear();window.CCMenuCatalogAdmin?.clearBulkSelection();renderCategories();renderPos();renderAdminPos();renderBulkManager();renderMenuSummary();
   }
 
   async function restoreArchived(){
@@ -347,10 +374,26 @@
   function init(){
     if(!byId('adminPos'))return;
     renderDraftStatus();renderMenuSummary();
-    byId('menuImportBtn').onclick=openImportModal;byId('bulkMenuManageBtn').onclick=()=>openBulkModal('live');byId('manageMenuDraftBtn').onclick=()=>openBulkModal('draft');
+    byId('menuImportBtn').onclick=openImportModal;
+    byId('openArchivedMenuItems').onclick=()=>openBulkModal('archive');
+    byId('manageMenuDraftBtn').onclick=()=>openBulkModal('draft');
     byId('downloadMenuTemplateBtn').onclick=downloadTemplate;byId('downloadLiveMenuBackupBtn').onclick=downloadLiveBackup;
     byId('closeMenuImport').onclick=closeImportModal;byId('cancelMenuImport').onclick=closeImportModal;byId('menuImportFile').onchange=onImportFile;byId('menuImportMode').onchange=renderImportPreview;byId('saveMenuDraftBtn').onclick=saveDraftFromImport;
     byId('closeBulkMenu').onclick=closeBulkModal;byId('bulkMenuScope').onchange=()=>{bulkSelected.clear();renderBulkManager()};byId('bulkMenuSearch').oninput=renderBulkManager;byId('bulkCategoryFilter').onchange=renderBulkManager;byId('bulkStatusFilter').onchange=renderBulkManager;
+    byId('bulkMenuModal').addEventListener('keydown',event=>{
+      if(event.key==='Escape'){
+        event.preventDefault();
+        event.stopPropagation();
+        closeBulkModal();
+      }
+      if(event.key!=='Tab')return;
+      const controls=[...event.currentTarget.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled)')].filter(control=>control.getClientRects().length);
+      const edge=event.shiftKey?controls[0]:controls.at(-1);
+      if(document.activeElement===edge){
+        event.preventDefault();
+        (event.shiftKey?controls.at(-1):controls[0])?.focus();
+      }
+    });
     const safeAsync=fn=>()=>Promise.resolve().then(fn).catch(e=>{console.error(e);alert(e?.message||'The menu action could not be completed.')});
     byId('bulkSelectVisible').onclick=selectVisibleBulk;byId('bulkClearSelection').onclick=clearBulk;byId('bulkActivate').onclick=safeAsync(()=>bulkAction('active'));byId('bulkDeactivate').onclick=safeAsync(()=>bulkAction('inactive'));byId('bulkArchive').onclick=safeAsync(()=>bulkAction('archive'));byId('bulkDelete').onclick=safeAsync(()=>bulkAction('delete'));byId('bulkMoveApply').onclick=safeAsync(()=>bulkAction('move'));byId('bulkRestore').onclick=safeAsync(restoreArchived);byId('bulkDeleteArchive').onclick=deleteArchivedPermanently;
     byId('publishMenuDraftBtn').onclick=publishDraft;byId('discardMenuDraftBtn').onclick=discardDraft;
@@ -359,5 +402,6 @@
     renderAdminPos();
   }
 
+  window.CCMenuBulk={openSelected:skus=>openBulkModal('live',skus),close:closeBulkModal};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();

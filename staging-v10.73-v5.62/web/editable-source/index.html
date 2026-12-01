@@ -5,7 +5,7 @@
 <link href="order_submission_ui.css?v=10.83.0-staging" rel="stylesheet"/>
 <link href="assets/city-center-logo.png" rel="icon" type="image/png"/>
 <link href="styles.css?v=10.83.0-staging-unified-menu" rel="stylesheet"/><link href="dashboard_v10_56.css?v=10.73.0-staging-2" rel="stylesheet"/><link href="agent_ui_v10_57.css?v=10.83.0-staging-rejected-edit-reason" rel="stylesheet"/><link rel="stylesheet" href="delivery_settings.css?v=20261130-boundary-route-preview">
-<link rel="stylesheet" href="admin-redesign.css?v=10.83.0-staging-categories-page">
+<link rel="stylesheet" href="admin-redesign.css?v=10.83.0-staging-menu-actions">
 </head><body data-admin-ui-version="10.83.0" class="login-view">
 <div class="topbar app-toolbar"><div class="topbar-brand-wrap"><button aria-label="Dashboard" class="brand-home-link" id="brandHomeButton" type="button"><img alt="City Center" class="topbar-logo" src="assets/city-center-logo.png"/></button><button aria-label="Device connection overview" class="session-chip brand-live-chip" id="liveChip" type="button">STAGING · offline</button><span class="global-last-update" id="globalLastUpdate">آخر تحديث: الآن</span></div>
 <nav aria-hidden="true" aria-label="Call center" class="call-center-nav hidden" id="callCenterNav">
@@ -382,11 +382,16 @@
         <div><span class="cc-admin-page-kicker">Menu</span><h1 id="adminMenuHeading">Menu &amp; Prices</h1></div>
         <div class="cc-page-actions admin-menu-actions" id="menuSharedActions">
           <details class="admin-action-menu"><summary>Import / Export</summary><div class="admin-action-menu-pop"><button id="menuImportBtn">Import Excel / CSV</button><button id="downloadLiveMenuBackupBtn">Download Backup</button></div></details>
-          <details class="admin-action-menu"><summary>More</summary><div class="admin-action-menu-pop"><button id="bulkMenuManageBtn">Bulk Manage</button><button id="bulkModifierAssignBtn">Assign Modifier Groups</button><button id="manageMenuDraftBtn">Manage Draft</button></div></details>
+          <button class="cc-btn cc-btn-quiet" id="openArchivedMenuItems" type="button">Archived Items</button>
           <button class="cc-btn cc-btn-primary" id="addMenuItemBtn">+ Add Menu Item</button>
         </div>
       </header>
-      <div id="menuSharedDraftStatus"><div class="menu-draft-status no-draft" id="menuDraftStatus"></div></div>
+      <div id="menuSharedDraftStatus">
+        <div class="menu-draft-status no-draft" id="menuDraftStatus">
+          <div id="menuDraftDetails" class="menu-draft-details" role="status"></div>
+          <button class="cc-btn cc-btn-secondary hidden" id="manageMenuDraftBtn" type="button">Review Draft</button>
+        </div>
+      </div>
       <div id="menuCatalog">
         <div class="admin-menu-bulk-summary" id="adminMenuBulkSummary"></div>
         <div class="cc-filterbar cc-menu-filterbar">
@@ -399,6 +404,11 @@
         </div>
         <div class="cc-category-chips" id="adminCategoryList"></div>
         <div id="menuCatalogStatus" class="cc-menu-catalog-status" hidden><span role="status"></span><button class="cc-btn cc-btn-quiet" id="menuOnlineRefresh" type="button">Retry</button></div>
+        <div class="cc-menu-selection hidden" id="menuBulkSelection">
+          <span id="menuBulkSelectionCount" role="status"></span>
+          <button class="cc-btn cc-btn-primary" id="bulkMenuManageBtn" type="button">Bulk Edit Items</button>
+          <button class="cc-btn cc-btn-quiet" id="clearMenuBulkSelection" type="button">Clear Selection</button>
+        </div>
         <div class="cc-table-surface"><div class="cc-table cc-menu-table">
           <div class="cc-table-head"><span>Item</span><span>Category</span><span>Call Center</span><span>Customer website</span><span>Modifiers</span><span>Actions</span></div>
           <div class="cc-table-body" id="adminProductGrid"></div>
@@ -493,6 +503,7 @@
       <div class="cc-segmented cc-settings-tabs" role="group" aria-labelledby="adminModifiersHeading">
         <button class="active" type="button" data-modifier-view="shared" aria-pressed="true" aria-controls="modifierSharedCatalog">Shared modifiers</button>
         <button type="button" data-modifier-view="online" aria-pressed="false" aria-controls="modifierOnlineCatalog">Online modifiers</button>
+        <button type="button" data-modifier-view="assignments" aria-pressed="false" aria-controls="modifierAssignmentsPanel">Assignments</button>
       </div>
       <div id="modifierSharedCatalog">
         <div class="modifier-admin-summary cc-summary-strip" id="modifierAdminSummary"></div>
@@ -502,6 +513,26 @@
         </div>
       </div>
       <div id="modifierOnlineCatalog" class="hidden"></div>
+      <section id="modifierAssignmentsPanel" class="cc-modifier-assignments hidden" aria-labelledby="modifierAssignmentsTitle">
+        <header><h2 id="modifierAssignmentsTitle">Modifier Group Assignments</h2><p>Choose a group to see which Call Center items use it.</p></header>
+        <button type="button" class="cc-btn cc-btn-quiet hidden" id="retryModifierAssignments">Retry</button>
+        <div class="cc-modifier-assignment-controls">
+          <label><span>Shared Modifier Group</span><select id="bulkModifierGroupSelect"></select></label>
+          <label><span>Assignment Status</span><select id="bulkModifierStatus"><option value="all">All</option><option value="assigned">Linked to group</option><option value="unassigned">Unlinked to group</option></select></label>
+          <label><span>Search</span><input id="bulkModifierItemSearch" type="search" placeholder="Search item, SKU or category..."/></label>
+          <label><span>Category</span><select id="bulkModifierCategory"></select></label>
+        </div>
+        <div class="bulk-select-bar">
+          <button type="button" class="secondary" id="bulkModifierSelectVisible">Select All Visible</button><button type="button" class="secondary" id="bulkModifierClear">Clear Selection</button>
+          <span class="helper" id="bulkModifierVisibleCount"></span><b id="bulkModifierSelectedCount" role="status"></b>
+        </div>
+        <div class="modifier-assignment-list bulk-modifier-item-list" id="bulkModifierItemList"></div>
+        <footer class="cc-modifier-assignment-footer">
+          <label><span>Action</span><select id="bulkModifierAction"><option value="add">Add Group</option><option value="remove">Remove Group</option><option value="replace">Replace All Groups</option></select></label>
+          <button type="button" class="cc-btn cc-btn-primary" id="applyBulkModifierAssign">Apply to Selected Items</button>
+          <p id="bulkModifierFeedback" role="status" hidden></p>
+        </footer>
+      </section>
     </section>
 
     <section class="hidden cc-admin-page customer-channel-admin" id="adminCustomerChannel">
@@ -723,35 +754,23 @@
 <div class="modifier-import-preview" id="modifierImportPreview"></div>
 <div class="menu-editor-footer"><button class="secondary" id="cancelModifierImport">Cancel</button><button class="primary" disabled="" id="applyModifierImport">IMPORT TO LIVE</button></div>
 </div></div>
-<div class="modal hidden cc-admin-modal" id="bulkModifierAssignModal"><div class="modal-card bulk-modifier-modal-card cc-admin-modal-card">
-<div class="section-head"><div><h2>Assign Modifier Groups</h2><p>Apply or remove a shared modifier group from any selected menu items.</p></div><button class="icon" id="closeBulkModifierAssign">×</button></div>
-<div class="bulk-modifier-controls">
-<div><label>Modifier Group</label><select id="bulkModifierGroupSelect"></select></div>
-<div><label>Action</label><select id="bulkModifierAction"><option value="add">Add Group</option><option value="remove">Remove Group</option><option value="replace">Replace All Groups</option></select></div>
-<div><label>Search</label><input id="bulkModifierItemSearch" placeholder="Search item, SKU or category..."/></div>
-<div><label>Category</label><select id="bulkModifierCategory"><option value="">All Categories</option></select></div>
-</div>
-<div class="bulk-select-bar"><button class="secondary" id="bulkModifierSelectVisible">Select All Visible</button><button class="secondary" id="bulkModifierClear">Clear Selection</button><span class="helper" id="bulkModifierVisibleCount"></span><b id="bulkModifierSelectedCount">0 selected</b></div>
-<div class="modifier-assignment-list bulk-modifier-item-list" id="bulkModifierItemList"></div>
-<div class="menu-editor-footer"><span></span><div class="menu-editor-footer-right"><button class="secondary" id="cancelBulkModifierAssign">Cancel</button><button class="primary" id="applyBulkModifierAssign">APPLY TO SELECTED ITEMS</button></div></div>
-</div></div>
-<div class="modal hidden cc-admin-modal" id="bulkMenuModal"><div class="modal-card bulk-menu-modal-card cc-admin-modal-card">
-<div class="section-head"><div><h2>Bulk Menu Manager</h2><p>Select many items and apply one action. Archive is safer than permanent delete.</p></div><button class="icon" id="closeBulkMenu">×</button></div>
+<div class="modal hidden cc-admin-modal" id="bulkMenuModal" role="dialog" aria-modal="true" aria-labelledby="bulkMenuHeading"><div class="modal-card bulk-menu-modal-card cc-admin-modal-card">
+<div class="section-head"><div><h2 id="bulkMenuHeading">Bulk Edit Items</h2></div><button class="icon" id="closeBulkMenu" type="button" aria-label="Close">×</button></div>
 <div class="bulk-menu-toolbar">
-<div><label>Work On</label><select id="bulkMenuScope"><option value="live">Live Menu</option><option id="bulkDraftOption" value="draft">Current Draft</option><option value="archive">Archived Items</option></select></div>
+<div><label for="bulkMenuScope">Work On</label><select id="bulkMenuScope"><option value="live">Call Center Menu</option><option id="bulkDraftOption" value="draft">Current Draft</option><option value="archive">Archived Items</option></select></div>
 <div><label>Search</label><input id="bulkMenuSearch" placeholder="Search item, SKU or category..."/></div>
 <div><label>Category</label><select id="bulkCategoryFilter"><option value="">All Categories</option></select></div>
 <div><label>Status</label><select id="bulkStatusFilter"><option value="all">All</option><option value="active">Active</option><option value="inactive">Inactive</option></select></div>
 </div>
 <div class="bulk-select-bar"><button class="secondary" id="bulkSelectVisible">Select All Visible</button><button class="secondary" id="bulkClearSelection">Clear Selection</button><span class="helper" id="bulkVisibleCount"></span><b id="bulkSelectedCount">0 selected</b></div>
-<div class="info-box hidden" id="bulkDraftHint">Draft changes stay on this Windows device until Publish Draft to Live is pressed.</div>
+<div class="info-box hidden" id="bulkDraftHint">Draft changes stay in this browser until you publish them to the Call Center menu.</div>
 <div class="bulk-menu-list" id="bulkMenuList"></div>
 <div class="bulk-action-panel" id="bulkLiveActions">
 <button class="secondary" id="bulkActivate">Activate — All Branches</button><button class="secondary" id="bulkDeactivate">Deactivate — All Branches</button><button class="secondary bulk-archive-btn" id="bulkArchive">Archive</button>
 <div class="bulk-move"><select id="bulkMoveCategory"></select><button class="secondary" id="bulkMoveApply">Change Category</button></div><button class="danger-btn" id="bulkDelete">Permanent Delete</button>
 </div>
-<div class="bulk-action-panel hidden" id="bulkRestoreActions"><button class="primary" id="bulkRestore">Restore Selected to Live</button><button class="danger-btn" id="bulkDeleteArchive">Delete Archive Permanently</button></div>
-<div class="menu-draft-publish-area hidden" id="bulkPublishArea"><button class="secondary" id="discardMenuDraftBtn">Discard Draft</button><button class="primary" id="publishMenuDraftBtn">PUBLISH DRAFT TO LIVE</button></div>
+<div class="bulk-action-panel hidden" id="bulkRestoreActions"><button class="primary" id="bulkRestore">Restore Selected Items</button><button class="danger-btn" id="bulkDeleteArchive">Delete Archive Permanently</button></div>
+<div class="menu-draft-publish-area hidden" id="bulkPublishArea"><button class="secondary" id="discardMenuDraftBtn">Discard Draft</button><button class="primary" id="publishMenuDraftBtn">Publish Draft</button></div>
 </div></div>
 <div class="drawer hidden legacy-ui-retired" id="customDrawer"><div class="drawer-panel"><div class="section-head"><div><h2>Admin POS Customization</h2><p>Change the selected item button. These settings apply to the Call Center POS.</p></div><button class="icon" id="closeCustom">×</button></div><div class="hidden" id="customSettings"><h3 id="customName"></h3><div class="sku" id="customSku"></div><label>Button Color</label><input id="customBg" type="color"/><label>Text Color</label><input id="customFg" type="color"/><label>Font Size</label><select id="customFont"><option>12</option><option selected="">14</option><option>16</option><option>18</option><option>20</option></select><label>Position</label><input id="customPos" min="1" type="number"/><button class="primary full" id="saveCustom">Save Button</button><button class="secondary full" id="resetCustom">Reset Button</button></div><button class="secondary full" id="resetAllCustom">Reset All Customization</button></div></div>
 <div aria-labelledby="selfPasswordTitle" aria-modal="true" class="modal hidden" id="selfPasswordModal" role="dialog"><div class="modal-card self-password-card">
@@ -786,5 +805,5 @@
 <div aria-labelledby="deviceOverviewTitle" aria-modal="true" class="modal hidden" id="deviceOverviewModal" role="dialog"><div class="modal-card dashboard-info-modal-card device-overview-modal-card"><div class="section-head"><div><h2 id="deviceOverviewTitle">Branch Device Connections</h2><p id="deviceOverviewSubtitle">Android heartbeat status for every branch.</p></div><button class="icon" id="closeDeviceOverview" type="button">×</button></div><div class="device-overview-grid" id="deviceOverviewBody"></div><div class="dashboard-info-actions"><button class="primary" id="doneDeviceOverview" type="button">Done</button></div></div></div>
 <div class="modal hidden" id="actionModal"><div class="modal-card"><div class="section-head"><h2 id="actionTitle">Order Action</h2><button class="icon" id="closeAction">×</button></div><div id="actionBody"></div></div></div>
 <div class="print-ticket" id="printTicket"></div>
-<script src="order_reads.js?v=10.83.0-staging-closed-order-refresh"></script><script src="durable_outbox.js?v=10.83.0-staging-acceptance-race"></script><script src="app.js?v=10.83.0-staging-categories-page"></script><script src="customer_theme_defaults.js?v=10.79.0-staging"></script><script src="customer_channel_admin.js?v=10.83.0-staging-categories-page"></script><script src="menu_catalog_admin.js?v=10.83.0-staging-channel-categories-and-names"></script><script src="category_manager.js?v=10.83.0-staging-categories-page"></script><script src="modifier_groups.js?v=10.83.0-staging-unified-menu"></script><script integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" src="vendor/xlsx-0.20.3.min.js"></script><script src="area_import.js?v=20261127-shared-delivery"></script><script src="menu_bulk.js?v=10.75.0-staging"></script><script src="i18n.js?v=10.83.0-staging-categories-page"></script><script src="v9_features.js?v=10.83.0-staging-ordering-fixes"></script><script src="agent_ui_v10_57.js?v=10.75.0-staging"></script><script src="order_submission_ui.js?v=10.83.0-staging-acceptance-race"></script><script src="delivery_boundary_admin.js?v=20261130-boundary-route-preview"></script>
+<script src="order_reads.js?v=10.83.0-staging-closed-order-refresh"></script><script src="durable_outbox.js?v=10.83.0-staging-acceptance-race"></script><script src="app.js?v=10.83.0-staging-menu-actions"></script><script src="customer_theme_defaults.js?v=10.79.0-staging"></script><script src="customer_channel_admin.js?v=10.83.0-staging-categories-page"></script><script src="menu_catalog_admin.js?v=10.83.0-staging-menu-actions"></script><script src="category_manager.js?v=10.83.0-staging-categories-page"></script><script src="modifier_groups.js?v=10.83.0-staging-menu-actions"></script><script integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" src="vendor/xlsx-0.20.3.min.js"></script><script src="area_import.js?v=20261127-shared-delivery"></script><script src="menu_bulk.js?v=10.83.0-staging-menu-actions"></script><script src="i18n.js?v=10.83.0-staging-menu-actions"></script><script src="v9_features.js?v=10.83.0-staging-ordering-fixes"></script><script src="agent_ui_v10_57.js?v=10.75.0-staging"></script><script src="order_submission_ui.js?v=10.83.0-staging-acceptance-race"></script><script src="delivery_boundary_admin.js?v=20261130-boundary-route-preview"></script>
 </body></html>

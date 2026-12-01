@@ -13,6 +13,7 @@
     { key: 'en', input: 'editItemWebsiteNameEn', inherit: 'useMainNameEn', stored: 'use_main_name_en', name: 'name_en' }
   ];
   let editor = null;
+  const bulkSkus = new Set();
 
   const isArabic = () => (window.CCI18N?.language || document.documentElement.lang) !== 'en';
   const tr = (en, ar) => isArabic() ? ar : en;
@@ -101,6 +102,18 @@
     return amount + '<small class="cc-menu-channel-' + tone + '">' + escapeHtml(detail) + '</small>';
   }
 
+  function renderBulkSelection() {
+    const count = bulkSkus.size;
+    $('menuBulkSelection').classList.toggle('hidden', count === 0);
+    $('menuBulkSelectionCount').textContent = tr(count + ' Call Center items selected', 'مواد مركز الاتصال المحددة: ' + count);
+  }
+
+  function clearBulkSelection() {
+    bulkSkus.clear();
+    $('adminProductGrid').querySelectorAll('[data-menu-bulk-sku]:checked').forEach(input => { input.checked = false; });
+    renderBulkSelection();
+  }
+
   function render() {
     if ($('adminPos').classList.contains('hidden') || currentRole() !== 'Admin') return;
     renderAdminCategories();
@@ -128,6 +141,9 @@
       : tr('Loading website items…', 'جارٍ تحميل مواد الموقع…');
     $('menuOnlineRefresh').hidden = !catalog.error;
     $('adminItemCount').textContent = tr(list.length + ' items', list.length + ' مادة');
+    const validSkus = new Set(MENU.map(item => item.sku));
+    for (const sku of bulkSkus) if (!validSkus.has(sku)) bulkSkus.delete(sku);
+    renderBulkSelection();
     const table = $('adminProductGrid');
     table.innerHTML = list.map((row,index) => {
       const {callItem,siteItem,name,sku}=row;
@@ -144,7 +160,11 @@
           : statusCell(siteItem?.price, siteItem ? tr('Hidden', 'مخفية') : '', 'muted')
             + '<button type="button" class="cc-btn cc-btn-quiet" data-list-channel="website">' + tr('List here', 'اعرض هنا') + '</button>';
       return '<div class="cc-table-row cc-menu-catalog-row" data-menu-row="' + index + '">'
-        + '<span class="cc-cell-primary"><b>' + escapeHtml(name) + '</b><small class="cc-ltr cc-code">' + escapeHtml(sku) + '</small></span>'
+        + '<div class="cc-menu-row-item">'
+        + (callItem ? '<input type="checkbox" data-menu-bulk-sku="' + escapeHtml(callItem.sku)
+          + '" aria-label="' + escapeHtml(tr('Select item', 'تحديد المادة') + ' ' + name)
+          + '"' + (bulkSkus.has(callItem.sku) ? ' checked' : '') + '>' : '')
+        + '<span class="cc-cell-primary"><b>' + escapeHtml(name) + '</b><small class="cc-ltr cc-code">' + escapeHtml(sku) + '</small></span></div>'
         + '<span class="cc-menu-catalog-category">' + categoryCell(row, channel) + '</span>'
         + '<span class="cc-menu-channel-cell" data-mobile-label="' + tr('Call Center', 'مركز الاتصال') + '">' + callCell + '</span>'
         + '<span class="cc-menu-channel-cell" data-mobile-label="' + tr('Customer website', 'موقع الزبون') + '">' + siteCell + '</span>'
@@ -344,5 +364,17 @@
   $('adminMenuChannelFilter').onchange = () => { state.adminCategoryFilter = ''; render(); };
   $('menuOnlineRefresh').onclick = () => customer.refresh();
   document.addEventListener('cc:languagechange', render);
-  window.CCMenuCatalogAdmin = { render, openEditor, saveEditor, categoryFilters, callCenterCategory, websiteName };
+  $('adminProductGrid').addEventListener('change', event => {
+    const input = event.target;
+    if (!input.matches('[data-menu-bulk-sku]')) return;
+    if (input.checked) bulkSkus.add(input.dataset.menuBulkSku);
+    else bulkSkus.delete(input.dataset.menuBulkSku);
+    renderBulkSelection();
+  });
+  $('bulkMenuManageBtn').onclick = () => window.CCMenuBulk?.openSelected(bulkSkus);
+  $('clearMenuBulkSelection').onclick = () => {
+    clearBulkSelection();
+    $('adminProductSearch').focus();
+  };
+  window.CCMenuCatalogAdmin = { render, openEditor, saveEditor, categoryFilters, callCenterCategory, websiteName, clearBulkSelection };
 })();

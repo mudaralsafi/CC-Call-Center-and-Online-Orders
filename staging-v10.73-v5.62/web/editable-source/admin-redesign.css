@@ -297,6 +297,33 @@ body:has(#adminApp.cc-admin-portal:not(.hidden)) .cc-menu-editor-tabs button.act
 }
 #adminApp.cc-admin-portal .menu-draft-status.has-draft { background: var(--admin-green-soft); border-color: #93c7ad; }
 #adminApp.cc-admin-portal .menu-draft-status span { color: var(--admin-muted); font-size: 14px; }
+.menu-draft-details { display: flex; flex: 1 1 240px; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-width: 0; overflow-wrap: anywhere; }
+.menu-draft-status { flex-wrap: wrap; }
+.cc-menu-selection { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; margin-block: 12px; padding: 10px 14px; border: 1px solid var(--admin-line); border-radius: 10px; background: var(--admin-blue-soft); }
+.cc-menu-selection span { margin-inline-end: auto; font-weight: 600; }
+.cc-menu-row-item { min-width: 0; display: flex; align-items: center; gap: 9px; }
+.cc-menu-row-item input[type="checkbox"] { margin: 0; }
+.cc-menu-row-item .cc-cell-primary { min-width: 0; overflow-wrap: anywhere; }
+.cc-modifier-assignments { padding: clamp(12px, 2vw, 20px); border: 1px solid var(--admin-line); border-radius: 14px; background: var(--admin-surface); }
+.cc-modifier-assignments h2 { margin: 0; font-size: 21px; }
+.cc-modifier-assignments p { margin-block: 4px 12px; color: var(--admin-muted); }
+.cc-modifier-assignment-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 12px; margin-block: 12px; }
+.cc-modifier-assignments label { margin: 0; text-transform: none; letter-spacing: normal; }
+.cc-modifier-assignment-controls label > span, .cc-modifier-assignment-footer label > span { display: block; margin-block-end: 4px; }
+.cc-modifier-assignments .bulk-select-bar { flex-wrap: wrap; }
+.cc-modifier-assignments .bulk-modifier-item-list { margin-block: 12px; max-height: min(56vh, 520px); padding: 0; }
+.cc-bulk-assignment-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; border-block-end: 1px solid var(--admin-line); cursor: pointer; }
+.cc-bulk-assignment-row.selected { background: var(--admin-blue-soft); }
+.cc-bulk-assignment-row input { margin: 0; }
+.cc-bulk-assignment-row span { overflow-wrap: anywhere; }
+.cc-bulk-assignment-row b, .cc-bulk-assignment-row small { display: block; }
+.cc-bulk-assignment-row b { color: var(--admin-ink); }
+.cc-bulk-assignment-row strong { color: var(--admin-muted); background: var(--admin-subtle); border-radius: 999px; padding: 3px 8px; font-size: 12px; text-align: center; }
+.cc-bulk-assignment-row strong[data-assigned="true"] { color: var(--admin-green); background: var(--admin-green-soft); }
+.cc-modifier-assignment-footer { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.cc-modifier-assignment-footer label { flex: 0 1 220px; }
+.cc-modifier-assignment-footer p { flex-basis: 100%; margin: 0; color: var(--admin-green); }
+.cc-modifier-assignment-footer p.error { color: var(--admin-red); }
 
 /* Existing admin components and the header dialogs shared by staff roles. */
 body:has(#adminApp.cc-admin-portal:not(.hidden)) :is(

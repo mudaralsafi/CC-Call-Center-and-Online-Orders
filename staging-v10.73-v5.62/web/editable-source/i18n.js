@@ -1363,6 +1363,17 @@
     'Draft changes stay on this Windows device until Publish Draft to Live is pressed.':'تبقى تغييرات المسودة على جهاز ويندوز هذا حتى الضغط على نشر المسودة إلى النظام المباشر.',
     'Search item, SKU or category...':'ابحث عن مادة أو رمز أو تصنيف...', 'No matching menu items.':'لا توجد مواد مطابقة.', 'visible':'ظاهر', 'selected':'محدد'
   });
+  Object.assign(AR, {
+    'Bulk Edit Items':'تعديل المواد جماعياً','Review Draft':'مراجعة المسودة','Publish Draft':'نشر المسودة',
+    'Call Center Menu':'قائمة مركز الاتصال','Call Center Menu Items':'مواد قائمة مركز الاتصال','Restore Selected Items':'استعادة المواد المحددة',
+    'Import an Excel or CSV file to create a draft.':'استورد ملف إكسل أو ملف بيانات لإنشاء مسودة.',
+    'Draft changes stay in this browser until you publish them to the Call Center menu.':'تبقى تغييرات المسودة في هذا المتصفح حتى تنشرها في قائمة مركز الاتصال.',
+    'Assignments':'ربط المجموعات','Modifier Group Assignments':'ربط مجموعات الإضافات','Shared Modifier Group':'مجموعة الإضافات',
+    'Choose a group to see which Call Center items use it.':'اختر مجموعة لمعرفة مواد مركز الاتصال المرتبطة بها.',
+    'Assignment Status':'حالة الربط','Linked to group':'مرتبطة بالمجموعة','Unlinked to group':'غير مرتبطة بالمجموعة',
+    'Apply to Selected Items':'تطبيق على المواد المحددة','Modifier assignments saved.':'تم حفظ ربط مجموعات الإضافات.',
+    'Loading modifier groups…':'جارٍ تحميل مجموعات الإضافات…','Could not load modifier groups.':'تعذر تحميل مجموعات الإضافات.'
+  });
 
 
 
@@ -1622,6 +1633,8 @@
     [/^Restore (\d+) archived item(?:s)? to the Live menu\?$/i, m => `استعادة ${m[1]} مادة مؤرشفة إلى القائمة المباشرة؟`],
     [/^Permanently delete (\d+) archived item(?:s)? from this Windows archive\?$/i, m => `حذف ${m[1]} مادة مؤرشفة نهائياً من أرشيف هذا الجهاز؟`],
     [/^Publish this draft to Live\?[\s\S]*$/i, m => 'نشر هذه المسودة إلى القائمة المباشرة؟ سيتم تطبيق القائمة الجديدة على موظفي مركز الاتصال وأجهزة الفروع.'],
+    [/^Publish this Call Center menu draft\?\s+(\d+) menu items\s+(\d+) old items will be archived[\s\S]*$/i,
+      m => `نشر هذه المسودة في قائمة مركز الاتصال؟\n\nعدد المواد: ${m[1]}\nعدد المواد التي ستؤرشف: ${m[2]}\n\nستصل القائمة الجديدة إلى موظفي مركز الاتصال وأجهزة الفروع.`],
     [/^(\d+) errors · (\d+) warnings$/i, m => `${m[1]} أخطاء · ${m[2]} تنبيهات`],
 
     [/^Last seen (\d+)m ago$/i, m => `آخر ظهور قبل ${m[1]} دقيقة`],

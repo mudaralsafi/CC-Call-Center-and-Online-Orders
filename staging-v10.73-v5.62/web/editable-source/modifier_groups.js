@@ -11,6 +11,7 @@
   const $m=id=>document.getElementById(id);
   const clone=v=>JSON.parse(JSON.stringify(v));
   const esc=v=>String(v??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
+  const tr=message=>window.CCI18N?.t(message)||message;
   const uid=prefix=>`${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2,8)}`;
   const isAr=()=>window.CCI18N?.language==='ar'||document.documentElement.lang==='ar';
   const groupLabel=g=>isAr()?(g.nameAr||g.nameEn||g.name||''):(g.nameEn||g.nameAr||g.name||'');
@@ -21,7 +22,8 @@
   let assignmentDraft=new Set();
   let assignmentDraftGroupId=null;
   let itemPickerSelection=new Set();
-  let bulkSelection=new Set();
+  const bulkSelection=new Set();
+  let bulkSaving=false;
   let editorDirty=false;
   let editorTab='details';
   let persistDepth=0;
@@ -96,8 +98,18 @@
   }
   async function loadBackendCatalog(force=false){
     if((backendLoaded&&!force)||backendLoading)return;backendLoading=true;
-    try{const snap=await modifierApi('GET');snapshotToRaw(snap);backendLoaded=true;}
-    catch(e){console.error('Modifier catalog load failed',e);if(force)alert(e.message)}finally{backendLoading=false}
+    const token=liveToken;
+    try{
+      const snap=await modifierApi('GET');
+      if(token!==liveToken)return;
+      snapshotToRaw(snap);
+      backendLoaded=true;
+    }
+    catch(e){console.error('Modifier catalog load failed',e);if(force)alert(e.message)}
+    finally{
+      backendLoading=false;
+      if(token===liveToken)renderBulkAssignments();
+    }
   }
   function sortedGroups(raw=ensureSystem()){return groups(raw).slice().sort((a,b)=>(Number(a.sort)||0)-(Number(b.sort)||0)||groupLabel(a).localeCompare(groupLabel(b)))}
   function usageCount(groupId,raw=ensureSystem()){
@@ -120,8 +132,10 @@
   }
   async function persist(raw,action='',detail=''){
     if(typeof currentRole==='function'&&currentRole()!=='Admin')throw new Error('Admin permission required.');
+    const token=liveToken;
     raw[VERSION_KEY]=SCHEMA_VERSION;
     const snap=await modifierApi('PUT',{groups:groups(raw),assignments:assignments(raw)});
+    if(token!==liveToken)return false;
     snapshotToRaw(snap);backendLoaded=true;
     window.CCCustomerChannelAdmin?.invalidateCatalog?.();
     if(action&&typeof audit==='function')audit(action,detail);
@@ -131,8 +145,8 @@
   }
 
   function renderAdmin(forceEditor=false){
-    if(!$m('adminModifiers'))return;
-    if(!backendLoaded&&!backendLoading)loadBackendCatalog().then(()=>renderAdmin());
+    if(!$m('adminModifiers')||currentRole()!=='Admin')return;
+    if(!backendLoaded&&!backendLoading)loadBackendCatalog().then(()=>{if(backendLoaded)renderAdmin();});
     const raw=ensureSystem(),list=sortedGroups(raw);
     const selectedStillExists=!!selectedGroupId&&list.some(g=>g.id===selectedGroupId);
     if(!selectedStillExists&&persistDepth===0&&!editorDirty&&!editorHasFocus()&&Date.now()>selectionGraceUntil)selectModifierGroup(list[0]?.id||null,raw);
@@ -144,6 +158,7 @@
     // Realtime/poll updates may arrive while an Admin is typing. Never rebuild the editor
     // while it contains unsaved input; doing so used to snap names/options back to server values.
     if(forceEditor||(!editorDirty&&!editorHasFocus()))renderGroupEditor();
+    renderBulkAssignments(raw);
   }
   function renderGroupList(){
     const raw=ensureSystem(),q=($m('modifierGroupSearch')?.value||'').trim().toLowerCase();
@@ -318,21 +333,119 @@
     const raw=ensureSystem(),a=assignments(raw);delete a[sku];delete raw[sku];raw[ASSIGN_KEY]=a;localStorage.setItem('cc74_item_mods',JSON.stringify(raw));setTimeout(()=>persistWithRetry(raw,'Modifier assignments removed for deleted item',sku),500);
   }
 
-  function openBulkAssign(){
-    if(currentRole()!=='Admin')return alert('Admin login required.');const raw=ensureSystem(),list=sortedGroups(raw);if(!list.length)return alert('Create a modifier group first.');bulkSelection=new Set();
-    $m('bulkModifierGroupSelect').innerHTML=list.map(g=>`<option value="${esc(g.id)}">${esc(groupLabel(g))}</option>`).join('');$m('bulkModifierAction').value='add';$m('bulkModifierItemSearch').value='';$m('bulkModifierCategory').innerHTML='<option value="">All Categories</option>'+CATEGORIES.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');$m('bulkModifierAssignModal').classList.remove('hidden');renderBulkAssignList();
+  function openBulkAssignments(){
+    if(currentRole()!=='Admin')return;
+    if(!backendLoaded)loadBackendCatalog();
+    renderBulkAssignments();
   }
-  function bulkVisibleItems(){const q=($m('bulkModifierItemSearch')?.value||'').trim().toLowerCase(),cat=$m('bulkModifierCategory')?.value||'';return MENU.filter(i=>(!cat||i.category===cat)&&(!q||i.name.toLowerCase().includes(q)||i.sku.toLowerCase().includes(q)||i.category.toLowerCase().includes(q))).slice().sort((a,b)=>a.category.localeCompare(b.category)||a.name.localeCompare(b.name))}
-  function renderBulkAssignList(){
-    const root=$m('bulkModifierItemList');if(!root)return;const items=bulkVisibleItems(),a=assignments(ensureSystem());root.innerHTML=items.length?items.map(i=>`<label class="modifier-assignment-row ${bulkSelection.has(i.sku)?'selected':''}"><input type="checkbox" data-bulk-mod-sku="${esc(i.sku)}" ${bulkSelection.has(i.sku)?'checked':''}><div><b>${esc(i.name)}</b><span>${esc(i.sku)} · ${esc(i.category)} · ${(a[i.sku]||[]).length} group${(a[i.sku]||[]).length===1?'':'s'}</span></div><strong>${moneyText(i.price)}</strong></label>`).join(''):'<div class="empty">No matching menu items.</div>';
-    root.querySelectorAll('[data-bulk-mod-sku]').forEach(cb=>cb.onchange=()=>{cb.checked?bulkSelection.add(cb.dataset.bulkModSku):bulkSelection.delete(cb.dataset.bulkModSku);cb.closest('.modifier-assignment-row').classList.toggle('selected',cb.checked);updateBulkCount()});$m('bulkModifierVisibleCount').textContent=`${items.length} visible`;updateBulkCount();
+
+  function renderBulkAssignments(raw=ensureSystem()){
+    const panel=$m('modifierAssignmentsPanel');
+    if(panel.classList.contains('hidden')||$m('adminModifiers').classList.contains('hidden')||currentRole()!=='Admin')return;
+    const groupSelect=$m('bulkModifierGroupSelect'),category=$m('bulkModifierCategory');
+    const groupId=groupSelect.value,categoryName=category.value,list=backendLoaded?sortedGroups(raw):[];
+    groupSelect.replaceChildren(...list.map(group=>new Option(groupLabel(group),group.id)));
+    if(list.some(group=>group.id===groupId))groupSelect.value=groupId;
+    else bulkSelection.clear();
+    groupSelect.disabled=!list.length||bulkSaving;
+    $m('retryModifierAssignments').classList.toggle('hidden',backendLoaded||backendLoading);
+    category.replaceChildren(new Option(tr('All Categories'),''),...CATEGORIES.map(name=>new Option(name,name)));
+    if(CATEGORIES.includes(categoryName))category.value=categoryName;
+    const currentSkus=new Set(MENU.map(item=>item.sku));
+    for(const sku of bulkSelection)if(!currentSkus.has(sku))bulkSelection.delete(sku);
+    renderBulkAssignList(raw);
   }
-  function updateBulkCount(){if($m('bulkModifierSelectedCount'))$m('bulkModifierSelectedCount').textContent=`${bulkSelection.size} selected`}
-  function closeBulkAssign(){$m('bulkModifierAssignModal')?.classList.add('hidden');bulkSelection=new Set()}
+
+  function bulkVisibleItems(raw){
+    const group=$m('bulkModifierGroupSelect').value;
+    if(!group)return [];
+    const query=$m('bulkModifierItemSearch').value.trim().toLowerCase();
+    const category=$m('bulkModifierCategory').value,filter=$m('bulkModifierStatus').value;
+    const assigned=assignments(raw);
+    return MENU.filter(item=>{
+      if(category&&item.category!==category)return false;
+      const linked=Boolean(assigned[item.sku]?.includes(group));
+      if(filter==='assigned'&&!linked||filter==='unassigned'&&linked)return false;
+      return !query||[item.name,item.sku,item.category].some(value=>String(value||'').toLowerCase().includes(query));
+    }).sort((a,b)=>a.category.localeCompare(b.category)||a.name.localeCompare(b.name));
+  }
+
+  function renderBulkAssignList(raw=ensureSystem()){
+    const root=$m('bulkModifierItemList'),group=$m('bulkModifierGroupSelect').value;
+    const items=bulkVisibleItems(raw),assigned=assignments(raw);
+    root.innerHTML=items.map(item=>{
+      const selected=bulkSelection.has(item.sku),linked=Boolean(assigned[item.sku]?.includes(group));
+      return `<label class="cc-bulk-assignment-row ${selected?'selected':''}">
+        <input type="checkbox" data-bulk-mod-sku="${esc(item.sku)}" ${selected?'checked':''} ${bulkSaving?'disabled':''}>
+        <span><b>${esc(item.name)}</b><small>${esc(item.sku)} · ${esc(item.category)}</small></span>
+        <strong data-assigned="${linked}">${esc(tr(linked?'Linked to group':'Unlinked to group'))}</strong>
+      </label>`;
+    }).join('');
+    if(!items.length){
+      const message=group?'No matching menu items.':backendLoaded?'Create a modifier group first.'
+        :backendLoading?'Loading modifier groups…':'Could not load modifier groups.';
+      root.innerHTML='<div class="cc-empty-state">'+esc(tr(message))+'</div>';
+    }
+    $m('bulkModifierVisibleCount').textContent=items.length+' '+tr('visible');
+    $m('bulkModifierSelectVisible').disabled=!items.length||bulkSaving;
+    updateBulkCount();
+  }
+
+  function updateBulkCount(){
+    const count=bulkSelection.size;
+    $m('bulkModifierSelectedCount').textContent=count+' '+tr('selected');
+    $m('bulkModifierClear').disabled=!count||bulkSaving;
+    $m('applyBulkModifierAssign').disabled=!count||bulkSaving;
+  }
+
+  function bulkFeedback(message='',error=false){
+    const feedback=$m('bulkModifierFeedback');
+    feedback.hidden=!message;
+    feedback.textContent=tr(message);
+    feedback.classList.toggle('error',error);
+  }
+
+  function resetBulkAssignments(){
+    backendLoaded=false;
+    bulkSelection.clear();
+    $m('bulkModifierGroupSelect').replaceChildren();
+    $m('bulkModifierCategory').replaceChildren();
+    $m('bulkModifierItemList').replaceChildren();
+    $m('bulkModifierItemSearch').value='';
+    $m('bulkModifierStatus').value='all';
+    $m('bulkModifierAction').value='add';
+    bulkFeedback();
+  }
+
   async function applyBulkAssign(){
-    if(!bulkSelection.size)return alert('Select at least one menu item.');const raw=ensureSystem(),a=assignments(raw),gid=$m('bulkModifierGroupSelect').value,action=$m('bulkModifierAction').value,g=groups(raw).find(x=>x.id===gid);if(!g)return alert('Choose a modifier group.');
-    for(const sku of bulkSelection){let ids=Array.isArray(a[sku])?a[sku].slice():[];if(action==='add'&&!ids.includes(gid))ids.push(gid);if(action==='remove')ids=ids.filter(id=>id!==gid);if(action==='replace')ids=[gid];a[sku]=ids;delete raw[sku]}
-    raw[ASSIGN_KEY]=a;try{await persist(raw,'Bulk modifier assignment',`${g.nameEn||g.nameAr} · ${action} · ${bulkSelection.size} items`);const n=bulkSelection.size;closeBulkAssign();alert(`Modifier groups updated for ${n} item${n===1?'':'s'}.`)}catch(e){alert(e.message)}
+    if(bulkSaving||!backendLoaded||!bulkSelection.size||currentRole()!=='Admin')return;
+    const raw=ensureSystem(),a=assignments(raw),groupId=$m('bulkModifierGroupSelect').value;
+    const action=$m('bulkModifierAction').value,group=groups(raw).find(entry=>entry.id===groupId);
+    if(!group)return;
+    const selected=MENU.filter(item=>bulkSelection.has(item.sku));
+    for(const {sku} of selected){
+      const ids=new Set(Array.isArray(a[sku])?a[sku]:[]);
+      if(action==='add')ids.add(groupId);
+      if(action==='remove')ids.delete(groupId);
+      a[sku]=action==='replace'?[groupId]:[...ids];
+      delete raw[sku];
+    }
+    raw[ASSIGN_KEY]=a;
+    bulkSaving=true;
+    bulkFeedback();
+    renderBulkAssignments();
+    const token=liveToken;
+    try{
+      if(await persist(raw,'Bulk modifier assignment',`${group.nameEn||group.nameAr} · ${action} · ${selected.length} items`)){
+        bulkSelection.clear();
+        bulkFeedback('Modifier assignments saved.');
+      }
+    }catch(error){
+      if(token===liveToken)bulkFeedback(error.message,true);
+    }finally{
+      bulkSaving=false;
+      renderBulkAssignments();
+    }
   }
 
   function normHeader(v){return String(v??'').trim().toLowerCase().replace(/[\s_\-\/()]+/g,'')}
@@ -383,13 +496,33 @@
     $m('importModifierExcelBtn')?.addEventListener('click',openModifierImport);$m('downloadModifierTemplateBtn')?.addEventListener('click',downloadModifierTemplate);$m('refreshModifierCatalogBtn')?.addEventListener('click',()=>{clearEditorDirty();loadBackendCatalog(true).then(()=>renderAdmin(true))});
     $m('closeModifierImport')?.addEventListener('click',closeModifierImport);$m('cancelModifierImport')?.addEventListener('click',closeModifierImport);$m('modifierImportFile')?.addEventListener('change',readModifierImport);$m('modifierImportMode')?.addEventListener('change',()=>{if($m('modifierImportFile')?.files?.length)readModifierImport()});$m('applyModifierImport')?.addEventListener('click',applyModifierImport);
     $m('modifierGroupSearch')?.addEventListener('input',renderGroupList);
-    $m('bulkModifierAssignBtn')?.addEventListener('click',openBulkAssign);
-    $m('closeBulkModifierAssign')?.addEventListener('click',closeBulkAssign);$m('cancelBulkModifierAssign')?.addEventListener('click',closeBulkAssign);
-    $m('bulkModifierItemSearch')?.addEventListener('input',renderBulkAssignList);$m('bulkModifierCategory')?.addEventListener('change',renderBulkAssignList);
-    $m('bulkModifierSelectVisible')?.addEventListener('click',()=>{bulkVisibleItems().forEach(i=>bulkSelection.add(i.sku));renderBulkAssignList()});$m('bulkModifierClear')?.addEventListener('click',()=>{bulkSelection.clear();renderBulkAssignList()});$m('applyBulkModifierAssign')?.addEventListener('click',applyBulkAssign);
+    $m('bulkModifierGroupSelect').addEventListener('change',()=>{
+      bulkSelection.clear();
+      bulkFeedback();
+      renderBulkAssignList();
+    });
+    $m('retryModifierAssignments').addEventListener('click',openBulkAssignments);
+    $m('bulkModifierItemSearch').addEventListener('input',()=>renderBulkAssignList());
+    for(const id of ['bulkModifierCategory','bulkModifierStatus']){
+      $m(id).addEventListener('change',()=>renderBulkAssignList());
+    }
+    $m('bulkModifierItemList').addEventListener('change',event=>{
+      const input=event.target;
+      if(!input.matches('[data-bulk-mod-sku]'))return;
+      if(input.checked)bulkSelection.add(input.dataset.bulkModSku);
+      else bulkSelection.delete(input.dataset.bulkModSku);
+      input.closest('label').classList.toggle('selected',input.checked);
+      updateBulkCount();
+    });
+    $m('bulkModifierSelectVisible').addEventListener('click',()=>{
+      for(const item of bulkVisibleItems(ensureSystem()))bulkSelection.add(item.sku);
+      renderBulkAssignList();
+    });
+    $m('bulkModifierClear').addEventListener('click',()=>{bulkSelection.clear();renderBulkAssignList();});
+    $m('applyBulkModifierAssign').addEventListener('click',applyBulkAssign);
     $m('openModifierGroupsFromItem')?.addEventListener('click',()=>{$m('menuEditorModal')?.classList.add('hidden');document.querySelector('[data-atab="modifiers"]')?.click()});
   }
 
-  window.CCModifierGroups={ensureSystem,resolveItemMods,renderAdmin,renderItemPicker,saveItemAssignments,migrateItemSku,removeItemRefs,removeItemRefsFromRaw,openBulkAssign,loadBackendCatalog};
+  window.CCModifierGroups={ensureSystem,resolveItemMods,renderAdmin,renderItemPicker,saveItemAssignments,migrateItemSku,removeItemRefs,removeItemRefsFromRaw,openBulkAssignments,resetBulkAssignments,loadBackendCatalog};
   bind();
 })();
