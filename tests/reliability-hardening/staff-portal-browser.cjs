@@ -103,7 +103,11 @@ async function main() {
       name_ar: 'منطقة تجريبية', primary_branch_id: 'qa-branch', delivery_fee: 2000, base_eta_minutes: 45,
       online_enabled: true, active: true, minimum_order: 0, updated_at: 'area-v1' };
     let onlineBranch = { id: 'qa-branch', branch_id: 'qa-branch', legacy_name: 'Naseem', name_en: 'Naseem', name_ar: 'النسيم',
-      active: true, accepting_orders: true, delivery_enabled: true, pickup_enabled: true };
+      active: true, accepting_orders: true, delivery_enabled: true, pickup_enabled: true, pickup_eta_minutes: 30, extra_delay_minutes: 0 };
+    const unassignedWebsiteBranch = {...onlineBranch,id:'qa-unassigned',branch_id:'qa-unassigned',legacy_name:'Saydia',name_en:'Saydia',name_ar:'السيدية'};
+    const branchOperations = {Naseem:{areaOverrides:{[testArea.id]:{closed:true}},manualBusy:false,autoBusy:true,maxActive:8,delayMinutes:0}};
+    const operationWrites=[];
+    const websiteBranchWrites=[];
     const inactiveArea = { ...onlineArea, id: 'qa-inactive-area', source_route_id: 'qa-inactive-uuid',
       shared_area_key: 'qa-inactive-route', area: 'Inactive Area', online_enabled: true, active: false };
     let boundary = { vertices: [], updatedAt: null, publishedVertices: null, publishedAt: null };
@@ -171,7 +175,7 @@ async function main() {
           unifiedMenuWrites: true,
           categoryManagement: true,
           settings: { active: onlineActive },
-          areas: [onlineArea, inactiveArea], branches: [onlineBranch],
+          areas: [onlineArea, inactiveArea], branches: [onlineBranch,unassignedWebsiteBranch],
           coreBranches: [
             ...branchNames.map(legacy_name=>({legacy_name,active:true})),
             ...inactiveBranches.map(legacy_name=>({legacy_name,active:false}))
@@ -208,9 +212,18 @@ async function main() {
         const body = req.postDataJSON();
         assert.equal(body.branchId, onlineBranch.id);
         assert.equal(body.deliveryEnabled, true);
-        assert.equal(body.pickupEnabled, false);
-        onlineBranch = { ...onlineBranch, pickup_enabled: body.pickupEnabled };
+        assert.equal('extraDelayMinutes' in body,false);
+        websiteBranchWrites.push([body.active,body.acceptingOrders,body.pickupEnabled]);
+        onlineBranch = { ...onlineBranch, active:body.active,accepting_orders:body.acceptingOrders,pickup_enabled:body.pickupEnabled };
         return route.fulfill({ json: { branch: onlineBranch } });
+      }
+      if (url.pathname.replace(/\/$/,'').endsWith('/city-center-branch-ops-api')) {
+        assert.equal(token,'qa-admin');
+        const {branch,...patch}=req.postDataJSON();
+        assert.equal(branch,'Naseem');
+        operationWrites.push(patch);
+        Object.assign(branchOperations[branch],patch);
+        return route.fulfill({json:{settings:branchOperations[branch],state:branchOperations,updatedAt:'2026-11-27T12:00:03Z'}});
       }
       if (url.pathname.includes('/city-center-customer-admin-api/') && endpoint === 'area') {
         assert.equal(token, 'qa-admin');
@@ -432,7 +445,7 @@ async function main() {
         state: { cc6_branches: branchNames, cc74_menu: staffMenu, cc76_categories: callCategories,
           cc74_item_mods: { __modifier_groups_version: 3, __modifier_groups: [sharedGroup], __modifier_assignments: sharedAssignments },
           ...(token === 'qa-agent' ? { cc6_orders: waitingOnline } : {}),
-          cc6_area_routes: [testArea], cc6_branch_load: { Naseem: { areaOverrides: { [testArea.id]: { closed: true } } } } },
+          cc6_area_routes: [testArea], cc6_branch_load: branchOperations },
         versions: {} } });
       return route.fulfill({ json: { state: {}, versions: {}, rows: [], orders: [], complaints: [], jobs: [] } });
     });
@@ -873,19 +886,84 @@ async function main() {
     await page.locator('#adminNavigation summary').filter({ hasText: 'Branches & Delivery' }).click();
     await page.locator('#adminNavigation [data-atab="branch"]').click();
     await page.locator('[data-open-branch="Naseem"]').click();
+    const operations=page.locator('#branchLoadAdmin');
+    const draftDelay=operations.locator('[data-delay-value]');
     const branchWebsite = page.locator('#branchWebsiteSettings');
-    const delivery = branchWebsite.getByRole('switch', {name:'Website Delivery'});
-    const pickup = branchWebsite.getByRole('switch', {name:'Pickup'});
-    assert(await delivery.isChecked());
-    assert.equal(await delivery.evaluate(input=>input.getBoundingClientRect().width),42);
-    await pickup.uncheck();
-    await branchWebsite.getByRole('button', {name:'Save Website Settings'}).click();
-    await branchWebsite.getByText('Website settings saved.').waitFor();
+    assert.equal(await branchWebsite.isVisible(),false);
+    await operations.locator('[data-admin-delay="30"]').click();
+    await operations.locator('[data-admin-delay="reset"]').click();
+    await operations.locator('[data-admin-delay="15"]').click();
+    await operations.locator('[name="maxActive"]').fill('11');
+    assert.equal(await draftDelay.textContent(),'15');
+    assert.deepEqual(operationWrites,[]);
     await page.locator('[data-bmstep="hours"]').click();
     await page.locator('#hoursTable .hours-row').first().waitFor();
+    await page.locator('[data-bmstep="load"]').click();
+    assert.equal(await draftDelay.textContent(),'15');
+    await operations.locator('[data-save-load]').click();
+    await operations.getByText('Operations saved.').waitFor();
+    assert.deepEqual(operationWrites,[{maxActive:11,delayMinutes:15}]);
+    assert.equal(await draftDelay.textContent(),'15');
+    const [capacityCard,delayCard]=await operations.locator('section').evaluateAll(cards=>cards.map(card=>card.getBoundingClientRect().top));
+    assert.equal(capacityCard,delayCard);
+    await page.evaluate(()=>CCI18N.setLanguage('ar'));
+    await operations.getByRole('button',{name:'تصفير التأخير'}).waitFor();
+    await page.locator('[data-bmstep="availability"]').getByText('توافر الأصناف').waitFor();
+    await page.evaluate(()=>CCI18N.setLanguage('en'));
+    await page.locator('[data-bmstep="website"]').click();
+    assert.equal(await operations.isVisible(),false);
+    const delivery = branchWebsite.getByRole('switch', {name:'Website Delivery'});
+    const pickup = branchWebsite.getByRole('switch', {name:'Pickup'});
+    const websiteStatus=branchWebsite.getByLabel('Website Status');
+    const saveWebsite=branchWebsite.getByRole('button',{name:'Save Website Settings'});
+    assert(await delivery.isChecked());
+    assert.equal(await delivery.evaluate(input=>input.getBoundingClientRect().width),42);
+    assert.equal(await branchWebsite.locator('[data-field="extraDelayMinutes"]').count(),0);
+    await branchWebsite.locator('[data-pickup-estimate] b').getByText('45',{exact:true}).waitFor();
+    assert.equal(await branchWebsite.locator('.cc-website-delivery-warning').count(),0);
+    const onColor=await pickup.evaluate(el=>getComputedStyle(el).backgroundColor);
+    await pickup.uncheck();
+    const offColor=await pickup.evaluate(el=>getComputedStyle(el).backgroundColor);
+    assert.notEqual(onColor,offColor);
+    await pickup.locator('xpath=following-sibling::*[1]').getByText('Off',{exact:true}).waitFor();
+    await websiteStatus.selectOption('paused');
+    await saveWebsite.click();
+    await branchWebsite.getByText('Website settings saved.').waitFor();
+    assert.deepEqual(websiteBranchWrites.at(-1),[true,false,false]);
+    await websiteStatus.selectOption('hidden');
+    await saveWebsite.click();
+    await branchWebsite.getByText('Website settings saved.').waitFor();
+    assert.deepEqual(websiteBranchWrites.at(-1),[false,false,false]);
+    await websiteStatus.selectOption('accepting');
+    await saveWebsite.click();
+    await branchWebsite.getByText('Website settings saved.').waitFor();
+    assert.deepEqual(websiteBranchWrites.at(-1),[true,true,false]);
+    await page.locator('[data-bmstep="hours"]').click();
+    await page.locator('#hoursTable .hours-row').first().waitFor();
+    assert.equal(await branchWebsite.isVisible(),false);
+    await page.locator('[data-bmstep="website"]').click();
     assert.equal(await pickup.isChecked(), false);
     assert(await delivery.isChecked());
+    await page.setViewportSize({width:390,height:844});
+    await page.evaluate(()=>CCI18N.setLanguage('ar'));
+    await branchWebsite.getByLabel('حالة الفرع على الموقع').waitFor();
+    assert(await page.locator('#branchSettingsRecord').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await page.evaluate(()=>CCI18N.setLanguage('en'));
+    await page.setViewportSize({width:1280,height:900});
     await page.locator('#backToBranchList').click();
+    await page.locator('[data-open-branch="Saydia"]').click();
+    await page.locator('[data-bmstep="website"]').click();
+    const deliveryWarning=branchWebsite.getByText('This branch has no active website delivery areas.');
+    await deliveryWarning.waitFor();
+    await delivery.uncheck();
+    await deliveryWarning.waitFor({state:'hidden'});
+    await delivery.check();
+    await branchWebsite.getByRole('button',{name:'Open Delivery'}).click();
+    await page.locator('#deliverySharedPanel').waitFor();
+    await page.locator('#adminNavigation [data-atab="branch"]').click();
+    await page.locator('[data-open-branch="Naseem"]').click();
+    await page.locator('#backToBranchList').click();
+    console.log('PASS one saved branch delay, full-width tabs, visible switch states, website status mapping, and the missing-area link');
     const branchRow = page.getByRole('row').filter({has:page.locator('[data-open-branch="Naseem"]')});
     assert.match(await branchRow.innerText(), /Enabled.*Disabled/s);
     assert.equal(await page.locator('#branchManagerModal,#manageBranchesBtn').count(),0);

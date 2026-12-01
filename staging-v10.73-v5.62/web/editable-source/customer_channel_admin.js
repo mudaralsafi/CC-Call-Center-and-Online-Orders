@@ -184,25 +184,59 @@
   const extraWebsiteAreas = activeRouteIds => (state.data?.areas || []).filter(area => !activeRouteIds.has(area.shared_area_key));
   const translation = (en, ar) => esc(L(en, ar));
   function onlineSwitch(name, en, ar, enabled) {
-    return `<label class="cc-switch-row"><span>${translation(en, ar)}</span><input data-field="${name}" type="checkbox" role="switch" ${enabled ? 'checked' : ''}></label>`;
+    return `<label class="cc-switch-row">
+      <span>${translation(en, ar)}</span>
+      <span class="cc-website-switch">
+        <input data-field="${name}" type="checkbox" role="switch" ${enabled ? 'checked' : ''}>
+        <span class="cc-website-switch-label" aria-hidden="true"><span class="cc-switch-on">${L('Enabled','مفعّل')}</span><span class="cc-switch-off">${L('Off','متوقف')}</span></span>
+      </span>
+    </label>`;
   }
   function websiteFields(body, buttonLabel = L('Save Website Settings', 'حفظ إعدادات الموقع')) {
     return `<form><fieldset class="cc-online-fields"><div class="cc-channel-record-grid">${body}</div>
       <footer class="cc-channel-card-actions"><button class="cc-btn cc-btn-primary" type="submit">${buttonLabel}</button></footer></fieldset>
       <p class="cc-website-record-message helper" role="status"></p></form>`;
   }
+  function branchHasOnlineDeliveryAreas(branch) {
+    const id=branchKey(branch);
+    const online=(state.data.areas||[]).filter(area=>area.active);
+    return online.some(area=>String(area.primary_branch_id)===id)
+      || (state.data.backups||[]).some(backup=>backup.active!==false&&String(backup.branch_id)===id&&online.some(area=>area.id===backup.area_id));
+  }
   function branchWebsiteFields(branch) {
+    const status=!branch.active?'hidden':branch.accepting_orders?'accepting':'paused';
+    const options=[
+      ['accepting',L('Accepting orders','يستقبل الطلبات')],
+      ['paused',L('Temporarily paused','متوقف مؤقتاً')],
+      ['hidden',L('Hidden from website','مخفي من الموقع')],
+    ];
+    const statusOptions=options.map(([key,label])=>`<option value="${key}" ${selected(key,status)}>${label}</option>`).join('');
+    const warning=branchHasOnlineDeliveryAreas(branch)?'':`<div class="cc-website-delivery-warning">
+      <span>${L('This branch has no active website delivery areas.','لا توجد مناطق توصيل مفعّلة على الموقع لهذا الفرع.')}</span>
+      <button class="cc-btn cc-btn-quiet" type="button" data-open-delivery-areas>${L('Open Delivery','فتح صفحة التوصيل')}</button>
+    </div>`;
     return websiteFields(`
-      ${onlineSwitch('active','Enabled on Customer Web','الفرع متاح في موقع الطلبات',branch.active)}
-      ${onlineSwitch('acceptingOrders','Accepting Website Orders','يستقبل طلبات الموقع',branch.accepting_orders)}
-      ${onlineSwitch('deliveryEnabled','Website Delivery','التوصيل من الموقع',branch.delivery_enabled)}
-      ${onlineSwitch('pickupEnabled','Pickup','الاستلام من الفرع',branch.pickup_enabled)}
+      <div class="cc-website-branch-services">
+        ${recordField(L('Website Status','حالة الفرع على الموقع'),`<select data-field="websiteStatus">${statusOptions}</select>`)}
+        <div class="cc-website-delivery-service">${onlineSwitch('deliveryEnabled','Website Delivery','التوصيل من الموقع',branch.delivery_enabled)}${warning}</div>
+        ${onlineSwitch('pickupEnabled','Pickup','الاستلام من الفرع',branch.pickup_enabled)}
+      </div>
       ${recordField(L('English branch name','اسم الفرع بالإنجليزية'),`<input data-field="nameEn" dir="ltr" required value="${esc(branch.name_en||branch.legacy_name)}">`)}
       ${recordField(L('Arabic branch name','اسم الفرع بالعربية'),`<input data-field="nameAr" dir="rtl" required value="${esc(branch.name_ar||'')}">`)}
       ${recordField(L('Provider','شركة التوصيل'),`<select data-field="providerId">${providerOptions(branch.provider_id)}</select>`)}
-      ${recordField(L('Pickup ETA (minutes)','وقت الاستلام المتوقع بالدقائق'),`<input data-field="pickupEtaMinutes" type="number" min="1" max="1440" required value="${Number(branch.pickup_eta_minutes||30)}">`)}
-      ${recordField(L('Extra delay (minutes)','التأخير الإضافي بالدقائق'),`<input data-field="extraDelayMinutes" type="number" min="0" max="1440" required value="${Number(branch.extra_delay_minutes||0)}">`)}
+      <div class="cc-website-pickup-estimate">
+        ${recordField(L('Base Pickup Time (minutes)','وقت الاستلام الأساسي بالدقائق'),`<input data-field="pickupEtaMinutes" type="number" min="1" max="1440" required value="${Number(branch.pickup_eta_minutes||30)}">`)}
+        <p class="helper" data-pickup-estimate>${L('Estimated pickup time with current delay','وقت الاستلام المتوقع مع التأخير الحالي')} <b></b> ${L('min','دقيقة')}</p>
+      </div>
     `);
+  }
+  function updateBranchPickupEstimate(form,branch) {
+    if(!form||!branch)return;
+    const base=field(form,'pickupEtaMinutes');
+    const preview=form.querySelector('[data-pickup-estimate]');
+    if(!base||!preview)return;
+    preview.hidden=!base.validity.valid||!field(form,'pickupEnabled').checked;
+    if(!preview.hidden)preview.querySelector('b').textContent=base.valueAsNumber+branchDelayMinutes(branch.legacy_name)+Number(branch.extra_delay_minutes||0);
   }
   function areaWebsiteFields(area, route) {
     const existing = Boolean(area);
@@ -231,7 +265,10 @@
       return;
     }
     if (host.dataset.settingsKey === key && host.dataset.settingsAction === action
-      && (host.querySelector('fieldset')?.disabled || host.dataset.dirty === 'true')) return;
+      && (host.querySelector('fieldset')?.disabled || host.dataset.dirty === 'true')) {
+      if(action==='branch')updateBranchPickupEstimate(host.querySelector('form'),onlineBranch(key));
+      return;
+    }
     host.dataset.settingsKey = key;
     host.dataset.settingsAction = action;
     delete host.dataset.dirty;
@@ -257,15 +294,34 @@
     if (!state.data && !state.error) void load();
     const form = host.querySelector('form');
     if (!form) return;
-    form.addEventListener('input', () => { host.dataset.dirty = 'true'; });
+    if(action==='branch'){
+      updateBranchPickupEstimate(form,record);
+      form.querySelector('[data-open-delivery-areas]')?.addEventListener('click',()=>{
+        activateAdminTab('areas');
+        const filter=document.getElementById('areaManagementBranchFilter');
+        const search=document.getElementById('areaManagementSearch');
+        if(filter)filter.value='';
+        if(search)search.value='';
+        renderAreaRoutes();
+        search?.focus();
+      });
+    }
+    form.addEventListener('input', () => {
+      host.dataset.dirty = 'true';
+      if(action==='branch'){
+        updateBranchPickupEstimate(form,record);
+        form.querySelector('.cc-website-record-message').textContent=L('Unsaved changes.','تغييرات غير محفوظة.');
+      }
+    });
     form.addEventListener('submit', async event => {
       event.preventDefault();
       const shared = Boolean(route || record?.source_route_id);
       const fields = action === 'branch'
-        ? ['active','acceptingOrders','deliveryEnabled','pickupEnabled','nameEn','nameAr','providerId','pickupEtaMinutes','extraDelayMinutes']
+        ? ['deliveryEnabled','pickupEnabled','nameEn','nameAr','providerId','pickupEtaMinutes']
         : ['active','nameEn','nameAr','providerId','minimumOrder',...(shared ? [] : ['area','primaryBranchId','deliveryFee','baseEtaMinutes'])];
       const values = Object.fromEntries(fields.map(name => [name,value(form,name)]));
-      const payload = action === 'branch' ? {branchId:branchKey(record),...values}
+      const statusValue = action==='branch'?value(form,'websiteStatus'):null;
+      const payload = action === 'branch' ? {branchId:branchKey(record),active:statusValue!=='hidden',acceptingOrders:statusValue==='accepting',...values}
         : shared ? {id:record?.id,updatedAt:record?.updated_at,sourceRouteId:sourceRoute?.id,...values}
           : {id:record.id,city:record.city,backupMode:record.backup_mode,...values};
       const status = form.querySelector('[role="status"]');
