@@ -13,6 +13,7 @@
   const tileUrl = window.CC_DELIVERY_MAP_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
   let leaflet;
   let editor;
+  let preview;
 
   function loadLeaflet() {
     if (window.L) return Promise.resolve(window.L);
@@ -141,9 +142,9 @@
     }
   }
 
-  function renderBranches(area) {
+  function renderBranches(area, container = el('Branches')) {
     const branches = [area.branch, ...(area.backups || []).map(backup => typeof backup === 'string' ? backup : backup.branch)];
-    el('Branches').replaceChildren(...[...new Set(branches.filter(Boolean))].map((branch, index) => {
+    container.replaceChildren(...[...new Set(branches.filter(Boolean))].map((branch, index) => {
       const closed = Boolean(branchAreaOverride(area, branch).closed);
       const badge = document.createElement('span');
       badge.dataset.closed = String(closed);
@@ -152,6 +153,50 @@
       badge.textContent = [branch, role, state].join(' · ');
       return badge;
     }));
+  }
+
+  function addBaseTiles(L, map) {
+    L.tileLayer(tileUrl, {
+      referrerPolicy: 'strict-origin-when-cross-origin',
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      maxZoom: 19,
+    }).addTo(map);
+  }
+
+  async function previewBoundary(area) {
+    const container = el('PreviewMap');
+    const statusLine = el('PreviewStatus');
+    const branches = el('PreviewBranches');
+    if (!container || !statusLine || !branches) return;
+    preview?.map?.stop().remove();
+    const current = {area};
+    preview = current;
+    container.classList.add('hidden');
+    branches.replaceChildren();
+    if (!area) { statusLine.textContent = ''; return; }
+    renderBranches(area, branches);
+    statusLine.textContent = text('Loading boundary…', 'جارٍ تحميل الحدود…');
+    try {
+      const [L, saved] = await Promise.all([loadLeaflet(), window.CCCustomerChannelAdmin.loadDeliveryBoundary(area.id)]);
+      if (preview !== current) return;
+      const published = Array.isArray(saved.publishedVertices) && saved.publishedVertices.length >= 3;
+      const points = published ? saved.publishedVertices : saved.vertices || [];
+      container.classList.remove('hidden');
+      const map = current.map = L.map(container, {
+        maxZoom: 19, zoomControl: false, dragging: false, scrollWheelZoom: false,
+        doubleClickZoom: false, touchZoom: false, boxZoom: false, keyboard: false,
+        zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false,
+      }).setView([33.3128, 44.3615], 12);
+      addBaseTiles(L, map);
+      if (points.length >= 3) {
+        const boundary = L.polygon(points.map(latLng), {color: published ? '#087643' : '#4f46a5', dashArray: published ? null : '6 4'}).addTo(map);
+        map.fitBounds(boundary.getBounds(), {maxZoom: 16, padding: [24, 24], animate: false});
+      }
+      statusLine.textContent = published ? text('Published boundary', 'الحدود المنشورة')
+        : points.length >= 3 ? text('Draft boundary', 'مسودة الحدود') : text('No boundary drawn yet.', 'لم تُرسم حدود لهذه المنطقة بعد.');
+    } catch {
+      if (preview === current) statusLine.textContent = text('Could not load the boundary preview.', 'تعذّر تحميل معاينة الحدود.');
+    }
   }
 
   function renderShape(current) {
@@ -232,11 +277,7 @@
       if (editor !== current || !dialog.open) return;
       const map = L.map(el('Map'), { maxZoom: 19, zoomAnimation: false, fadeAnimation: false })
         .setView([33.3128, 44.3615], 12);
-      L.tileLayer(tileUrl, {
-        referrerPolicy: 'strict-origin-when-cross-origin',
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-        maxZoom: 19,
-      }).addTo(map);
+      addBaseTiles(L, map);
       const vertices = Array.isArray(saved.vertices) ? saved.vertices : [];
       Object.assign(current, { L, map, vertices, updatedAt: saved.updatedAt, saved: JSON.stringify(vertices), layer: L.layerGroup().addTo(map) });
       current.publishedAt = saved.publishedAt || null;
@@ -295,6 +336,7 @@
         areaKey: current.area.id, vertices: current.vertices, updatedAt: current.updatedAt,
       });
       current.saved = JSON.stringify(result.vertices);
+      current.changed = true;
       current.updatedAt = result.updatedAt;
       current.validation = null;
       status(text('Boundary draft saved.', 'تم حفظ مسودة الحدود.'));
@@ -323,6 +365,7 @@
       });
       current.publishedAt = result.publishedAt;
       current.publishedVertices = result.publishedVertices;
+      current.changed = true;
       current.probe = null;
       clearRoutePreview();
       status(publishing ? text('Boundary published.', 'تم نشر الحدود.') : text('Boundary unpublished.', 'تم إلغاء نشر الحدود.'));
@@ -343,9 +386,17 @@
   document.getElementById('openDeliveryBoundary').onclick = () => open(zones().find(area => area.id === state.editingAreaRouteId));
   document.getElementById('closeDeliveryBoundary').onclick = requestClose;
   dialog.addEventListener('cancel', event => { event.preventDefault(); requestClose(); });
-  dialog.addEventListener('close', () => { editor?.map?.stop().remove(); editor = null; });
+  dialog.addEventListener('close', () => {
+    const finished = editor;
+    finished?.map?.stop().remove();
+    editor = null;
+    if (finished?.changed && preview?.area?.id === finished.area.id) void previewBoundary(preview.area);
+  });
   window.CCDeliveryBoundary = {
+    preview:previewBoundary,
     refreshBranches() {
+      const viewedArea = preview?.area && zones().find(zone => zone.id === preview.area.id);
+      if (viewedArea) renderBranches(viewedArea, el('PreviewBranches'));
       if (!editor || !dialog.open) return;
       const area = zones().find(zone => zone.id === editor.area.id);
       if (area) {

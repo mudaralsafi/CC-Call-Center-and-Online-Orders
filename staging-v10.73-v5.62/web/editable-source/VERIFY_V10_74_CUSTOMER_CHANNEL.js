@@ -40,8 +40,8 @@ for (const marker of ['id="menuCatalog"','id="editItemCallCenter"','id="editItem
 for (const panel of ['modifierChannelCatalog','modifierSharedCatalog','modifierOnlineCatalog','modifierWebsiteAssignments']) {
   requireText(html, `id="${panel}"`, 'Modifiers catalog workspace');
 }
-for (const view of ['shared','branches','delivery','providers']) {
-  requireText(html, `data-delivery-view="${view}"`, 'Delivery Settings view');
+for (const panel of ['branchSettingsList','branchWebsiteSettings','deliverySharedPanel','areaRoutingFields','areaWebsiteSettings','deliverySettingsPanel','deliveryChannelHost','branchResponseTimeoutPanel']) {
+  requireText(html, `id="${panel}"`, 'Branches and Delivery workspace');
 }
 
 for (const marker of [

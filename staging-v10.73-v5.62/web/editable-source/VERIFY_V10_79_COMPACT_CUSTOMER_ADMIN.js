@@ -14,13 +14,13 @@ assert.ok(html.includes('id="modifierOnlineCatalog"') && html.includes('id="modi
 for(const tab of ['history','overview']){
   assert.ok(html.includes('data-customer-channel-tab="'+tab+'"'),tab+' must remain available');
 }
-for(const tab of ['branches','delivery','providers']){
-  assert.ok(html.includes('data-delivery-view="'+tab+'"'),tab+' must remain available in Delivery Settings');
+for(const panel of ['branchWebsiteSettings','areaWebsiteSettings','deliveryChannelHost']){
+  assert.ok(html.includes('id="'+panel+'"'),panel+' must remain available under Branches & Delivery');
 }
-// Old callers cannot revive the retired editor; operational tabs still resolve.
+// Website editing stays on its own site and the remaining settings tabs still resolve.
 const context={window:{},document:{getElementById(){return null},addEventListener(){}},localStorage:{getItem(){return 'ar'}}};
 vm.createContext(context);vm.runInContext(admin,context);
-for(const tab of ['menu','modifiers','delivery','branches','providers','history']){
+for(const tab of ['menu','modifiers','providers','history']){
   context.window.CCCustomerChannelAdmin.setTab(tab);
   assert.equal(context.window.CCCustomerChannelAdmin.getTab(),tab);
 }

@@ -4,7 +4,7 @@
 <title>City Center Call Center — STAGING v10.83.0</title>
 <link href="order_submission_ui.css?v=10.83.0-staging" rel="stylesheet"/>
 <link href="assets/city-center-logo.png" rel="icon" type="image/png"/>
-<link href="styles.css?v=10.83.0-staging-unified-menu" rel="stylesheet"/><link href="dashboard_v10_56.css?v=10.73.0-staging-2" rel="stylesheet"/><link href="agent_ui_v10_57.css?v=10.83.0-staging-rejected-edit-reason" rel="stylesheet"/><link rel="stylesheet" href="delivery_settings.css?v=20261130-boundary-route-preview">
+<link href="styles.css?v=10.83.0-staging-unified-menu" rel="stylesheet"/><link href="dashboard_v10_56.css?v=10.73.0-staging-2" rel="stylesheet"/><link href="agent_ui_v10_57.css?v=10.83.0-staging-rejected-edit-reason" rel="stylesheet"/><link rel="stylesheet" href="delivery_settings.css?v=10.83.0-staging-branch-delivery">
 <link rel="stylesheet" href="admin-redesign.css?v=10.83.0-staging-modifier-channels">
 </head><body data-admin-ui-version="10.83.0" class="login-view">
 <div class="topbar app-toolbar"><div class="topbar-brand-wrap"><button aria-label="Dashboard" class="brand-home-link" id="brandHomeButton" type="button"><img alt="City Center" class="topbar-logo" src="assets/city-center-logo.png"/></button><button aria-label="Device connection overview" class="session-chip brand-live-chip" id="liveChip" type="button">STAGING · offline</button><span class="global-last-update" id="globalLastUpdate">آخر تحديث: الآن</span></div>
@@ -206,7 +206,7 @@
         <summary>Branches &amp; Delivery</summary>
         <div class="cc-admin-nav-group-list">
           <button type="button" data-atab="branch"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V6l8-3 8 3v15M8 10h2m4 0h2M8 14h2m4 0h2M9 21v-3h6v3"/></svg></span><span>Branches</span></button>
-          <button type="button" data-atab="areas"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-5.2 7-12A7 7 0 0 0 5 9c0 6.8 7 12 7 12Z"/><circle cx="12" cy="9" r="2.4"/></svg></span><span>Delivery Settings</span></button>
+          <button type="button" data-atab="areas"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-5.2 7-12A7 7 0 0 0 5 9c0 6.8 7 12 7 12Z"/><circle cx="12" cy="9" r="2.4"/></svg></span><span>Delivery</span></button>
         </div>
       </details>
       <details class="cc-admin-nav-group">
@@ -258,13 +258,22 @@
 
     <section class="cc-admin-page" id="adminBranch">
       <header class="cc-admin-page-head">
-        <div><h1>Branches</h1></div>
+        <div><h1>Branches</h1><p>Manage operating hours, capacity, and online ordering for each branch.</p></div>
         <button class="cc-btn cc-btn-secondary" id="manageBranchesBtn">Manage Branches</button>
       </header>
-      <div class="cc-context-bar">
-        <label class="cc-field compact"><span>Branch</span><select id="branchMgmtSelect"></select></label>
-        <div class="cc-summary-strip" id="branchMgmtSummary"></div>
+      <div class="cc-table-surface cc-operations-list" id="branchSettingsList">
+        <div class="cc-table cc-branch-settings-table" role="table" aria-label="Branch directory">
+          <div class="cc-table-head" role="row"><span role="columnheader">Branch</span><span role="columnheader">Current Status</span><span class="website-branch-column" role="columnheader">Website Delivery</span><span class="website-branch-column" role="columnheader">Branch Pickup</span><span role="columnheader">Actions</span></div>
+          <div class="cc-table-body" id="branchSettingsRows" role="rowgroup"></div>
+        </div>
       </div>
+      <div class="hidden" id="branchSettingsRecord">
+      <button class="cc-btn cc-btn-quiet cc-operations-back" id="backToBranchList" type="button">All Branches</button>
+      <h2 class="cc-operations-title" id="branchSettingsName" tabindex="-1"></h2>
+      <select class="hidden" id="branchMgmtSelect" aria-hidden="true"></select>
+      <div class="cc-context-bar"><div class="cc-summary-strip" id="branchMgmtSummary"></div></div>
+      <div class="cc-operations-branch-grid">
+      <div>
       <div class="cc-segmented admin-subtabs" role="tablist" aria-label="Branch settings">
         <button class="active" data-bmstep="load">Operations</button>
         <button data-bmstep="availability">Availability</button>
@@ -282,23 +291,21 @@
         <div class="weekly-hours cc-hours-table" id="hoursTable"></div>
         <div class="cc-sticky-savebar"><span class="helper" id="hoursSaveMsg"></span><button class="cc-btn cc-btn-primary" id="saveHours">Save Weekly Hours</button></div>
       </div>
+      </div>
+      <div id="branchWebsiteSettings"></div>
+      </div>
+      </div>
     </section>
 
     <section class="hidden cc-admin-page" id="adminAreas">
       <header class="cc-admin-page-head">
-        <div><h1>Delivery Settings</h1></div>
+        <div><h1>Delivery</h1><p>Manage delivery areas, routing, and online ordering.</p></div>
         <div class="cc-page-actions" id="deliverySharedActions">
+          <button class="cc-btn cc-btn-quiet" id="openDeliverySettings" type="button">Delivery Settings</button>
           <details class="admin-action-menu"><summary>Import / Export</summary><div class="admin-action-menu-pop"><button id="importAreasBtn">Import Areas</button><button id="downloadAreaTemplateBtn">Download Template</button></div></details>
           <button class="cc-btn cc-btn-primary" id="newAreaBtn">+ New Area</button>
         </div>
       </header>
-      <nav class="cc-segmented cc-settings-tabs delivery-settings-tabs" aria-label="Delivery Settings">
-        <button type="button" data-delivery-view="shared">Shared Areas &amp; Map</button>
-        <button type="button" data-delivery-view="delivery">Online Delivery Areas</button>
-        <button type="button" data-delivery-view="branches">Online Branch Hours</button>
-        <button type="button" data-delivery-view="providers">Delivery Providers</button>
-        <button type="button" data-delivery-view="response-timeout">Branch Response Timeout</button>
-      </nav>
       <div id="deliverySharedPanel">
       <div class="cc-filterbar">
         <div class="cc-searchbox"><span>⌕</span><input id="areaManagementSearch" placeholder="Search area or branch..."/></div>
@@ -307,33 +314,44 @@
         <span class="cc-result-count" id="areaManagementCount"></span>
       </div>
       <div id="adminZones" class="cc-table-surface">
-        <div class="cc-table cc-area-table">
-          <div class="cc-table-head"><span>Area</span><span>Primary Branch</span><span>Backups</span><span>Fee</span><span>ETA</span><span>Routing</span><span>Actions</span></div>
-          <div id="zoneList" class="cc-table-body"></div>
+        <div class="cc-table cc-delivery-area-table" role="table" aria-label="Delivery Areas">
+          <div class="cc-table-head" role="row"><span role="columnheader">Area</span><span role="columnheader">Primary Branch</span><span role="columnheader">Backups</span><span role="columnheader">Fee</span><span role="columnheader">Website Visibility</span><span role="columnheader">Actions</span></div>
+          <div id="zoneList" class="cc-table-body" role="rowgroup"></div>
         </div>
       </div>
-      <div aria-hidden="true" class="admin-side-drawer hidden" id="areaEditorDrawer">
-        <button aria-label="Close" class="admin-side-drawer-backdrop" id="areaDrawerBackdrop"></button>
-        <aside class="admin-side-drawer-panel">
-          <div class="admin-drawer-head"><div><span class="admin-card-kicker">DELIVERY AREA</span><h2 id="areaDrawerTitle">Area Details</h2></div><button class="icon" id="closeAreaDrawer" type="button">×</button></div>
-          <div class="cc-drawer-content" id="areaDrawerBody">
+      </div>
+      <div class="hidden" id="areaRoutingRecord">
+        <button class="cc-btn cc-btn-quiet cc-operations-back" id="backToDeliveryAreas" type="button">All Delivery Areas</button>
+        <h2 class="cc-operations-title" id="areaRecordTitle" tabindex="-1"></h2>
+        <div class="cc-operations-area-grid">
+          <section class="cc-channel-card hidden" id="deliveryBoundaryPreviewCard">
+            <div class="cc-channel-card-head"><h3>Area Boundary</h3><button class="cc-btn cc-btn-quiet" type="button" id="openDeliveryBoundary">Edit Boundary</button></div>
+            <div id="deliveryBoundaryPreviewMap" class="hidden" aria-label="Area Boundary"></div>
+            <p class="helper" id="deliveryBoundaryPreviewStatus" role="status"></p>
+            <div class="delivery-boundary-branch-states" id="deliveryBoundaryPreviewBranches"></div>
+          </section>
+          <div class="cc-operations-stack">
+          <section class="cc-channel-card hidden" id="areaRoutingFields">
+            <div class="cc-channel-card-head"><h3>Routing, Fees and ETA</h3></div>
             <label class="cc-field"><span>Area Name *</span><input id="zoneName" placeholder="e.g. Mansour"/></label>
             <label class="cc-field"><span>Primary Branch *</span><select id="zoneBranch"></select></label>
             <div class="cc-form-grid two"><label class="cc-field"><span>Delivery Fee IQD *</span><input id="zoneFee" type="number" value="2000"/></label><label class="cc-field"><span>ETA Minutes *</span><input id="zoneEta" type="number" value="45"/></label></div>
             <label class="cc-field"><span>Backup Routing</span><select id="zoneBackupMode"><option value="auto">Automatic — Least Busy Available Branch</option><option value="manual">Manual Priority</option></select></label>
-            <div class="cc-route-flow"><div class="cc-route-node primary">Primary</div><div class="cc-route-arrow">→</div><div class="cc-route-node">Backup 1</div><div class="cc-route-arrow">→</div><div class="cc-route-node">Backup 2+</div></div>
             <div class="backup-branch-config" id="backupBranchConfig"></div>
-            <div class="delivery-boundary-link">
-              <button class="cc-btn cc-btn-quiet hidden" type="button" id="openDeliveryBoundary">Draw Boundary</button>
+            <p class="helper" id="areaRouteMsg" role="status"></p>
+            <div class="cc-channel-card-actions">
+              <button class="cc-btn cc-btn-danger-quiet hidden" id="deleteAreaFromRecord" type="button">Delete Area</button>
+              <button class="cc-btn cc-btn-primary" id="saveAreaRoute" type="button">Save Area Routing</button>
             </div>
-            <div class="helper" id="areaRouteMsg"></div>
+          </section>
+          <div id="areaWebsiteSettings"></div>
           </div>
-          <div class="cc-drawer-footer"><button class="cc-btn cc-btn-quiet hidden" id="cancelAreaEdit">Cancel Edit</button><button class="cc-btn cc-btn-primary" id="saveAreaRoute">Save Area Routing</button></div>
-        </aside>
+        </div>
       </div>
-      </div>
-      <div class="customer-channel-admin hidden" id="deliveryChannelHost"></div>
-      <section class="card hidden" id="branchResponseTimeoutPanel" aria-labelledby="branchResponseTimeoutTitle">
+      <div class="hidden cc-operations-stack" id="deliverySettingsPanel">
+      <div><button class="cc-btn cc-btn-quiet cc-operations-back" id="backFromDeliverySettings" type="button">All Delivery Areas</button><h2 class="cc-operations-title">Delivery Settings</h2></div>
+      <div id="deliveryChannelHost" class="customer-channel-admin"></div>
+      <section class="card" id="branchResponseTimeoutPanel" aria-labelledby="branchResponseTimeoutTitle">
         <h2 id="branchResponseTimeoutTitle">Branch Response Timeout</h2>
         <p class="helper">Move unanswered immediate online delivery orders to an eligible backup after the wait time. If no backup qualifies, flag the order for the Call Center.</p>
         <form id="branchResponseTimeoutForm">
@@ -347,6 +365,7 @@
         <button class="cc-btn cc-btn-quiet" id="reloadBranchResponseTimeout" type="button" hidden>Reload Settings</button>
         <p id="branchResponseTimeoutStatus" class="helper" role="status"></p>
       </section>
+      </div>
       <dialog class="delivery-boundary-dialog" id="deliveryBoundaryDialog" aria-labelledby="deliveryBoundaryTitle">
         <header><h2 id="deliveryBoundaryTitle"></h2><button class="icon" type="button" id="closeDeliveryBoundary" aria-label="Close">×</button></header>
         <p id="deliveryBoundaryHint"></p>
@@ -841,5 +860,5 @@
 <div aria-labelledby="deviceOverviewTitle" aria-modal="true" class="modal hidden" id="deviceOverviewModal" role="dialog"><div class="modal-card dashboard-info-modal-card device-overview-modal-card"><div class="section-head"><div><h2 id="deviceOverviewTitle">Branch Device Connections</h2><p id="deviceOverviewSubtitle">Android heartbeat status for every branch.</p></div><button class="icon" id="closeDeviceOverview" type="button">×</button></div><div class="device-overview-grid" id="deviceOverviewBody"></div><div class="dashboard-info-actions"><button class="primary" id="doneDeviceOverview" type="button">Done</button></div></div></div>
 <div class="modal hidden" id="actionModal"><div class="modal-card"><div class="section-head"><h2 id="actionTitle">Order Action</h2><button class="icon" id="closeAction">×</button></div><div id="actionBody"></div></div></div>
 <div class="print-ticket" id="printTicket"></div>
-<script src="order_reads.js?v=10.83.0-staging-closed-order-refresh"></script><script src="durable_outbox.js?v=10.83.0-staging-acceptance-race"></script><script src="app.js?v=10.83.0-staging-modifier-channels"></script><script src="customer_theme_defaults.js?v=10.79.0-staging"></script><script src="customer_channel_admin.js?v=10.83.0-staging-modifier-channels"></script><script src="menu_catalog_admin.js?v=10.83.0-staging-modifier-channels"></script><script src="category_manager.js?v=10.83.0-staging-categories-page"></script><script src="modifier_groups.js?v=10.83.0-staging-modifier-channels"></script><script src="modifier_channel_admin.js?v=10.83.0-staging-modifier-channels"></script><script integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" src="vendor/xlsx-0.20.3.min.js"></script><script src="area_import.js?v=20261127-shared-delivery"></script><script src="menu_bulk.js?v=10.83.0-staging-menu-actions"></script><script src="i18n.js?v=10.83.0-staging-modifier-channels"></script><script src="v9_features.js?v=10.83.0-staging-ordering-fixes"></script><script src="agent_ui_v10_57.js?v=10.75.0-staging"></script><script src="order_submission_ui.js?v=10.83.0-staging-acceptance-race"></script><script src="delivery_boundary_admin.js?v=20261130-boundary-route-preview"></script>
+<script src="order_reads.js?v=10.83.0-staging-closed-order-refresh"></script><script src="durable_outbox.js?v=10.83.0-staging-acceptance-race"></script><script src="app.js?v=10.83.0-staging-branch-delivery"></script><script src="customer_theme_defaults.js?v=10.79.0-staging"></script><script src="customer_channel_admin.js?v=10.83.0-staging-branch-delivery"></script><script src="menu_catalog_admin.js?v=10.83.0-staging-modifier-channels"></script><script src="category_manager.js?v=10.83.0-staging-categories-page"></script><script src="modifier_groups.js?v=10.83.0-staging-modifier-channels"></script><script src="modifier_channel_admin.js?v=10.83.0-staging-modifier-channels"></script><script integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" src="vendor/xlsx-0.20.3.min.js"></script><script src="area_import.js?v=20261127-shared-delivery"></script><script src="menu_bulk.js?v=10.83.0-staging-menu-actions"></script><script src="i18n.js?v=10.83.0-staging-branch-delivery"></script><script src="v9_features.js?v=10.83.0-staging-ordering-fixes"></script><script src="agent_ui_v10_57.js?v=10.75.0-staging"></script><script src="order_submission_ui.js?v=10.83.0-staging-acceptance-race"></script><script src="delivery_boundary_admin.js?v=10.83.0-staging-branch-delivery"></script>
 </body></html>
