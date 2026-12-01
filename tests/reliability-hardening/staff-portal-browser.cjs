@@ -221,6 +221,14 @@ async function main() {
         const updated_at = new Date().toISOString();
         return route.fulfill({ json: { callCategories: { value: callCategories, updated_at }, callMenu: { value: staffMenu, updated_at } } });
       }
+      if (endpoint === 'category' && req.method() === 'POST') {
+        assert.equal(token, 'qa-admin');
+        const body = req.postDataJSON();
+        const category = siteCategories.find(entry => entry.id === body.id);
+        assert.ok(category);
+        Object.assign(category, { name_ar: body.nameAr, name_en: body.nameEn, is_active: body.active, updated_at: new Date().toISOString() });
+        return route.fulfill({ json: { category } });
+      }
       if (endpoint === 'item' && req.method() === 'POST') {
         assert.equal(token, 'qa-admin');
         if (failWebsiteSave) {
@@ -413,9 +421,26 @@ async function main() {
     await page.locator('#menuSharedActions summary').filter({ hasText: 'More' }).click();
     await page.locator('#manageCategoriesBtn').click();
     const categories = page.locator('#categoryManagerModal');
+    const categoryRows = categories.locator('[data-category-row]');
+    await page.getByRole('dialog', { name: 'Manage Categories' }).waitFor();
+    assert.equal(await categories.getAttribute('dir'), 'ltr');
+    const linkedCategory = categoryRows.filter({ has: page.getByRole('rowheader', { name: 'Burgers', exact: true }) });
+    assert.equal(await linkedCategory.count(), 1);
+    assert.equal(await linkedCategory.getByRole('button', { name: 'Edit website', exact: true }).count(), 1);
+    assert.equal(await categories.locator('#newCategoryName').isVisible(), false);
+    assert.equal(await categoryRows.filter({ hasText: 'Old burgers' }).count(), 0);
+    await categories.locator('[data-category-filter="inactive"]').click();
+    assert.equal(await categoryRows.count(), 1);
+    await categoryRows.getByText('Old burgers', { exact: true }).waitFor();
+    await categories.locator('[data-category-filter="all"]').click();
+    await categories.locator('#categoryManagerSearch').fill('Online specials');
+    assert.equal(await categoryRows.count(), 1);
+    assert.equal(await categoryRows.getByRole('rowheader').textContent(), 'Online specials');
+    await categories.locator('#categoryManagerSearch').fill('');
     const createCategory = async (name, channel) => {
+      await categories.locator('#openCategoryCreate').click();
       await categories.locator('#newCategoryName').fill(name);
-      await categories.locator('#newCategoryChannel').selectOption(channel);
+      await categories.locator('input[name="categoryChannel"][value="' + channel + '"]').check();
       await categories.locator('#addCategoryBtn').click();
       await categories.getByText('Category saved.', { exact: true }).waitFor();
     };
@@ -426,17 +451,42 @@ async function main() {
     await createCategory('مشاوي مشتركة', 'both');
     const pair = siteCategories.find(category => category.name_ar === 'مشاوي مشتركة');
     assert.equal(pair.source_category_id, coreCategories.find(category => category.legacy_name === 'مشاوي مشتركة').id);
-    const staffCategoryRow = categories.locator('[data-category="' + encodeURIComponent('مشاوي مشتركة') + '"]');
-    await staffCategoryRow.getByRole('button', { name: 'Edit', exact: true }).click();
-    await staffCategoryRow.locator('[data-role="category-edit-name"]').fill('مشاوي الموظفين');
-    await staffCategoryRow.getByRole('button', { name: 'Save', exact: true }).click();
+    const staffCategoryRow = categoryRows.filter({ hasText: 'مشاوي مشتركة' });
+    assert.equal(await staffCategoryRow.count(), 1);
+    await staffCategoryRow.getByRole('button', { name: 'Edit Call Center', exact: true }).click();
+    await categories.locator('#editCallCategoryName').fill('مشاوي الموظفين');
+    await categories.locator('#saveCategoryChanges').click();
     await categories.getByText('مشاوي الموظفين', { exact: true }).waitFor();
     assert.equal(pair.source_category_id, coreCategories.find(category => category.legacy_name === 'مشاوي الموظفين').id);
     assert.equal(pair.name_ar, 'مشاوي مشتركة');
-    await categories.getByText('Website categories', { exact: true }).click();
-    await categories.getByText('Inactive categories', { exact: true }).waitFor();
-    assert.equal(await categories.locator('[data-cc-category-row="qa-old-burgers"]').isVisible(), false);
-    await categories.locator('#doneCategoryManager').click();
+    await categoryRows.filter({ hasText: 'مشاوي الموظفين' }).getByRole('button', { name: 'Edit website', exact: true }).click();
+    await categories.locator('#editSiteCategoryEn').fill('Website grills');
+    await categories.locator('#saveCategoryChanges').click();
+    await categories.getByText('Website grills', { exact: true }).waitFor();
+    assert.equal(pair.name_en, 'Website grills');
+    assert.ok(callCategories.includes('مشاوي الموظفين'));
+    const renamedCategoryRow = categoryRows.filter({ hasText: 'مشاوي الموظفين' });
+    await renamedCategoryRow.getByRole('button', { name: 'Edit website', exact: true }).click();
+    await categories.locator('#editSiteCategoryActive').uncheck();
+    await categories.locator('#saveCategoryChanges').click();
+    await renamedCategoryRow.getByText('Hidden', { exact: true }).waitFor();
+    assert.equal(pair.is_active, false);
+    await renamedCategoryRow.getByRole('button', { name: 'Edit website', exact: true }).click();
+    await categories.locator('#editSiteCategoryActive').check();
+    await categories.locator('#saveCategoryChanges').click();
+    await renamedCategoryRow.getByText('Active', { exact: true }).last().waitFor();
+    assert.equal(pair.is_active, true);
+    assert.equal(await renamedCategoryRow.getByText('Hidden', { exact: true }).count(), 0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => CCI18N.setLanguage('ar'));
+    await categories.getByRole('heading', { name: 'إدارة التصنيفات', exact: true }).waitFor();
+    assert.equal(await categories.getAttribute('dir'), 'rtl');
+    await categories.getByRole('searchbox', { name: 'البحث في التصنيفات' }).waitFor();
+    assert(await categories.locator('.catalog-category-workspace').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await page.keyboard.press('Escape');
+    await categories.waitFor({ state: 'hidden' });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.evaluate(() => CCI18N.setLanguage('en'));
     await linked.getByRole('button', { name: 'Edit', exact: true }).click();
     const modal = page.locator('#menuEditorModal');
     const effective = modal.locator('#editItemWebsiteEffective');
