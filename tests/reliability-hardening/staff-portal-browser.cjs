@@ -1007,11 +1007,23 @@ async function main() {
     await page.evaluate(()=>CCI18N.setLanguage('en'));
     await page.setViewportSize({width:1280,height:900});
     console.log('PASS inline branch management, cancel and confirm, duplicate-name recovery, inactive status, and Arabic mobile layout');
-    await page.locator('#adminNavigation [data-atab="areas"]').click();
-    await page.locator('#openDeliverySettings').click();
+    const deliveryAreasNav=page.locator('#adminNavigation [data-atab="areas"]');
+    const deliverySettingsNav=page.locator('#adminNavigation [data-atab="delivery-settings"]');
+    const deliverySettingsPage=page.locator('#adminDeliverySettings');
+    await deliveryAreasNav.click();
+    await page.locator('#deliverySharedPanel').waitFor();
+    assert.equal(await page.locator('#adminAreas').getByRole('button',{name:'Delivery Settings',exact:true}).count(),0);
+    assert.equal(await deliverySettingsPage.isVisible(),false);
+    await deliverySettingsNav.click();
+    await deliverySettingsPage.getByRole('heading',{name:'Delivery Settings',level:1}).waitFor();
+    assert.equal(await page.locator('#adminAreas').isVisible(),false);
+    assert.equal(await deliverySettingsNav.getAttribute('aria-current'),'page');
+    assert.equal(await deliveryAreasNav.getAttribute('aria-current'),null);
+    assert.equal(await page.locator('dialog[open]').count(),0);
+    await deliverySettingsPage.locator('#ccChannelMinOrder').waitFor();
     const providerType = page.locator('#deliveryChannelHost article[data-cc-provider-row="qa-provider"]').getByRole('combobox', { name: 'Type' });
     assert.deepEqual(await providerType.locator('option').evaluateAll(options => options.map(option => option.value)), ['in_house', 'third_party', 'pickup']);
-    await page.locator('#backFromDeliverySettings').click();
+    await deliveryAreasNav.click();
     await page.locator('[data-website-area-edit="qa-inactive-area"]').click();
     await page.locator('#areaWebsiteSettings').getByText(/This shared route is inactive/).waitFor();
     assert.equal(await page.locator('#areaRoutingFields').isVisible(), false);
@@ -1116,12 +1128,10 @@ async function main() {
     await page.evaluate(() => CCI18N.setLanguage('en'));
     await page.setViewportSize({width:1280,height:900});
 
-    const timeoutTab = page.locator('#openDeliverySettings');
     const timeoutPanel = page.locator('#branchResponseTimeoutPanel');
     const timeoutEnabled = page.locator('#branchResponseTimeoutEnabled');
     const timeoutMinutes = page.locator('#branchResponseTimeoutMinutes');
-    await page.locator('#backToDeliveryAreas').click();
-    await timeoutTab.click();
+    await deliverySettingsNav.click();
     await timeoutEnabled.waitFor();
     await page.waitForFunction(() => document.getElementById('branchResponseTimeoutMinutes').value === '2');
     assert(await timeoutEnabled.isChecked());
@@ -1129,8 +1139,10 @@ async function main() {
     await timeoutMinutes.fill('4');
     await timeoutPanel.getByRole('button', { name: 'Save Settings' }).click();
     await timeoutPanel.getByRole('status').filter({ hasText: 'Settings saved.' }).waitFor();
-    await page.locator('#backFromDeliverySettings').click();
-    await timeoutTab.click();
+    await deliveryAreasNav.click();
+    await page.locator('#deliverySharedPanel').waitFor();
+    assert.equal(await page.locator('#areaRoutingRecord').isVisible(),false);
+    await deliverySettingsNav.click();
     await page.waitForFunction(() => !document.getElementById('branchResponseTimeoutEnabled').matches(':disabled'));
     assert.equal(await timeoutMinutes.inputValue(), '4');
     assert.equal(await timeoutEnabled.isChecked(), false);
@@ -1141,7 +1153,9 @@ async function main() {
     await page.waitForFunction(() => document.getElementById('branchResponseTimeoutMinutes').value === '5');
     assert(await timeoutEnabled.isChecked());
     await page.evaluate(() => CCI18N.setLanguage('ar'));
+    await deliverySettingsPage.getByRole('heading',{name:'إعدادات التوصيل',level:1}).waitFor();
     await timeoutPanel.getByRole('heading', { name: 'مهلة استجابة الفرع' }).waitFor();
+    assert.equal(await deliverySettingsNav.getAttribute('aria-current'),'page');
     await page.evaluate(() => CCI18N.setLanguage('en'));
     console.log('PASS Admin changes the duration, disables automatic reassignment, reloads stale settings, and sees Arabic labels');
 
