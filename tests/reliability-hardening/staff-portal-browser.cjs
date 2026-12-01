@@ -82,6 +82,9 @@ async function main() {
     context.setDefaultTimeout(12000);
     const errors = [];
     let homeRequests = 0;
+    let branchNames = ['Harithiya','Saydia','Naseem','Baghdad Mall','Babylon Mall','Jadriya Mall'];
+    const inactiveBranches = ['QA Inactive'];
+    const branchWrites = [];
     let onlineActive = true;
     let hasDraft = true;
     let timeoutSettings = { enabled: true, waitMinutes: 2, revision: 1 };
@@ -169,6 +172,10 @@ async function main() {
           categoryManagement: true,
           settings: { active: onlineActive },
           areas: [onlineArea, inactiveArea], branches: [onlineBranch],
+          coreBranches: [
+            ...branchNames.map(legacy_name=>({legacy_name,active:true})),
+            ...inactiveBranches.map(legacy_name=>({legacy_name,active:false}))
+          ],
           providers: [{ id: 'qa-provider', code: 'demo', name_en: 'Demo Provider', provider_type: 'in_house', active: true }],
           items: [item, ...onlineOnly], categories: siteCategories, coreCategories,
           modifierGroups: websiteAssignments.some(entry => entry.code === sharedGroup.id && entry.itemId === item.id && entry.mode === 'hide')
@@ -176,6 +183,25 @@ async function main() {
           theme: { draft_config: draft, published_config: published, published_at: '2026-11-26T12:00:00Z',
             draft_updated_at: hasDraft ? '2026-11-27T12:00:00Z' : '2026-11-26T12:00:00Z' }
         } });
+      }
+      if (endpoint === 'branches') {
+        assert.equal(token, 'qa-admin');
+        const body = req.postDataJSON(), method = req.method();
+        branchWrites.push(method);
+        if (method === 'POST') {
+          assert.equal(body.name, 'QA Temporary');
+          branchNames.push(body.name);
+        } else if (method === 'PUT') {
+          assert.equal(body.oldName, 'QA Temporary');
+          if(branchNames.includes(body.newName)) return route.fulfill({status:409,json:{error:'Another branch already uses that name'}});
+          branchNames = branchNames.map(name=>name===body.oldName?body.newName:name);
+        } else {
+          assert.equal(method,'DELETE');
+          assert.equal(body.name,'QA Renamed');
+          branchNames = branchNames.filter(name=>name!==body.name);
+          inactiveBranches.push(body.name);
+        }
+        return route.fulfill({json:{ok:true,branch:body.newName||body.name,branches:branchNames}});
       }
       if (url.pathname.includes('/city-center-customer-admin-api/') && endpoint === 'branch') {
         assert.equal(token, 'qa-admin');
@@ -403,7 +429,7 @@ async function main() {
         return route.fulfill({ json: result });
       }
       if (endpoint === 'bootstrap') return route.fulfill({ json: { user: users[token],
-        state: { cc74_menu: staffMenu, cc76_categories: callCategories,
+        state: { cc6_branches: branchNames, cc74_menu: staffMenu, cc76_categories: callCategories,
           cc74_item_mods: { __modifier_groups_version: 3, __modifier_groups: [sharedGroup], __modifier_assignments: sharedAssignments },
           ...(token === 'qa-agent' ? { cc6_orders: waitingOnline } : {}),
           cc6_area_routes: [testArea], cc6_branch_load: { Naseem: { areaOverrides: { [testArea.id]: { closed: true } } } } },
@@ -862,6 +888,47 @@ async function main() {
     await page.locator('#backToBranchList').click();
     const branchRow = page.getByRole('row').filter({has:page.locator('[data-open-branch="Naseem"]')});
     assert.match(await branchRow.innerText(), /Enabled.*Disabled/s);
+    assert.equal(await page.locator('#branchManagerModal,#manageBranchesBtn').count(),0);
+    const addBranch = page.locator('#startAddBranch');
+    const addForm = page.locator('#addBranchForm');
+    const inlineBranchForm = page.locator('#branchSettingsRows [data-branch-form]');
+    const showInactive = page.locator('#showInactiveBranches');
+    await showInactive.check();
+    const inactive = page.getByRole('row').filter({hasText:'QA Inactive'});
+    await inactive.getByText('Inactive',{exact:true}).waitFor();
+    assert.equal(await inactive.getByRole('button').count(),0);
+    await showInactive.uncheck();
+    await addBranch.click();
+    await addForm.locator('#newBranchName').press('Escape');
+    await addForm.waitFor({state:'hidden'});
+    assert(await addBranch.evaluate(el=>document.activeElement===el));
+    await addBranch.click();
+    await addForm.locator('#newBranchName').fill('QA Temporary');
+    await addForm.locator('#newBranchName').press('Enter');
+    const rowFor = name=>page.getByRole('row').filter({has:page.locator('[data-open-branch='+JSON.stringify(name)+']')});
+    await rowFor('QA Temporary').getByText('Active',{exact:true}).waitFor();
+    await rowFor('QA Temporary').getByRole('button',{name:'Rename'}).click();
+    await inlineBranchForm.locator('input[name="name"]').fill('Naseem');
+    await inlineBranchForm.getByRole('button',{name:'Save'}).click();
+    await inlineBranchForm.getByRole('alert').getByText('Another branch already uses that name').waitFor();
+    await inlineBranchForm.locator('input[name="name"]').fill('QA Renamed');
+    await inlineBranchForm.getByRole('button',{name:'Save'}).click();
+    await rowFor('QA Renamed').waitFor();
+    await rowFor('QA Renamed').getByRole('button',{name:'Delete Branch'}).click();
+    await inlineBranchForm.getByRole('button',{name:'Cancel'}).click();
+    assert.equal(branchWrites.includes('DELETE'),false);
+    await rowFor('QA Renamed').getByRole('button',{name:'Delete Branch'}).click();
+    await inlineBranchForm.getByRole('button',{name:'Confirm Deletion'}).click();
+    await rowFor('QA Renamed').waitFor({state:'detached'});
+    assert.deepEqual(branchWrites,['POST','PUT','PUT','DELETE']);
+    await page.setViewportSize({width:390,height:844});
+    await page.evaluate(()=>CCI18N.setLanguage('ar'));
+    await branchRow.getByText('مفعّل',{exact:true}).waitFor();
+    await branchRow.getByText('نشط',{exact:true}).waitFor();
+    assert(await page.locator('#branchSettingsList').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await page.evaluate(()=>CCI18N.setLanguage('en'));
+    await page.setViewportSize({width:1280,height:900});
+    console.log('PASS inline branch management, cancel and confirm, duplicate-name recovery, inactive status, and Arabic mobile layout');
     await page.locator('#adminNavigation [data-atab="areas"]').click();
     await page.locator('#openDeliverySettings').click();
     const providerType = page.locator('#deliveryChannelHost article[data-cc-provider-row="qa-provider"]').getByRole('combobox', { name: 'Type' });
