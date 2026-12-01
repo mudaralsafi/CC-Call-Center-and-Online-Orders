@@ -86,6 +86,66 @@ test('public online catalog inherits shared rules and fees without changing exis
   assert.deepEqual(line.modifiers.map(({ optionId, ...modifier }) => modifier), repeated);
 });
 
+test('hiding an inherited group is specific to the website and resetting restores the same IDs', async () => {
+  const edit = (mode, expected) => `public.cc_set_website_modifier_assignment('qa-portion-group',${listing},'${mode}','${expected}',null)`;
+  const phoneQuote = `public.cc_canonicalize_order_snapshot_v1(${lit(draft)},null,'create')`;
+  const result = await withModifiers(`
+    create temp table seen(key text, value jsonb);
+    insert into seen values ('inherited',to_jsonb(${option(salad)}));
+    select ${edit('hide', 'inherit')};
+    select ${edit('hide', 'inherit')};
+    do $case$ begin
+      perform ${edit('include', 'inherit')};
+      raise exception 'A stale editor must not overwrite a website assignment';
+    exception when serialization_failure then null; end $case$;
+    insert into seen values ('hidden',to_jsonb((select count(*) from cc_effective_channel_modifier_options
+      where channel_code='customer_web' and item_id=${listing} and shared_option_id=${lit(salad)})));
+    insert into seen values ('call',${phoneQuote}#>'{items,0,modifiers,0,quantity}');
+    ${expectRejection(`private.cc_customer_modifier_selection('customer_web',${listing},null,jsonb_build_array(${lit(saladAlias)}))`, 'no longer available')}
+    select ${edit('inherit', 'hide')};
+    insert into seen values ('reset',to_jsonb(${option(salad)}));
+    select jsonb_object_agg(key,value) from seen;
+  `);
+  assert.deepEqual(result, { inherited: saladAlias, hidden: 0, call: 3, reset: saladAlias });
+});
+
+test('website-only groups can be included explicitly and Call Center-only groups stay off the website', async () => {
+  const code = 'mg_' + randomUUID(), phoneCode = 'mg_' + randomUUID(), onlineOnlyItem = randomUUID();
+  const result = await withModifiers(`
+    set local role service_role;
+    select public.cc_create_scoped_modifier_group(${lit(code)},'Website sides','إضافات','website',null,'Synthetic');
+    select public.cc_create_scoped_modifier_group(${lit(code)},'Website sides','إضافات','website',null,'Synthetic');
+    select public.cc_create_scoped_modifier_group(${lit(phoneCode)},'Phone sides',null,'call',null,'Synthetic');
+    select public.cc_set_website_modifier_assignment(${lit(code)},${listing},'include','inherit',null);
+    insert into cc_channel_menu_items(channel_code,id,sku,name_en)
+      values('customer_web',${lit(onlineOnlyItem)},'QA-WEBSITE-MODIFIERS','Synthetic website item');
+    select public.cc_set_website_modifier_assignment(${lit(code)},${lit(onlineOnlyItem)},'include','inherit',null);
+    insert into cc_menu_item_modifier_groups_shared(item_id,group_id)
+      select i.id,g.id from cc_menu_items_core i cross join cc_modifier_groups_shared g
+      where i.sku=${lit(sku)} and g.code=${lit(phoneCode)};
+    do $case$ begin
+      insert into cc_menu_item_modifier_groups_shared(item_id,group_id)
+        select i.id,g.id from cc_menu_items_core i cross join cc_modifier_groups_shared g
+        where i.sku=${lit(sku)} and g.code=${lit(code)};
+      raise exception 'Website-only assignment unexpectedly reached the Call Center';
+    exception when raise_exception then
+      if position('Website-only modifier groups cannot be assigned' in sqlerrm)=0 then raise; end if;
+    end $case$;
+    select jsonb_build_object(
+      'scope', (select entry->>'salesChannels' from jsonb_array_elements(cc_modifier_channel_overview()->'groups') entry
+        where entry->>'id'=${lit(code)}),
+      'website', (select count(*) from cc_effective_channel_modifier_groups v join cc_modifier_groups_shared g on g.id=v.shared_group_id
+        where v.channel_code='customer_web' and v.item_id=${listing} and g.code=${lit(code)}),
+      'websiteOnlyItem', (select count(*) from cc_effective_channel_modifier_groups v join cc_modifier_groups_shared g on g.id=v.shared_group_id
+        where v.channel_code='customer_web' and v.item_id=${lit(onlineOnlyItem)} and g.code=${lit(code)}),
+      'phone', (select count(*) from cc_effective_channel_modifier_groups v join cc_modifier_groups_shared g on g.id=v.shared_group_id
+        where v.channel_code='customer_web' and v.item_id=${listing} and g.code=${lit(phoneCode)}),
+      'private', not has_function_privilege('authenticated','public.cc_set_website_modifier_assignment(text,uuid,text,text,uuid)','EXECUTE')
+    );
+  `);
+  assert.deepEqual(result, { scope: 'website', website: 1, websiteOnlyItem: 1, phone: 0, private: true });
+});
+
 test('both channels reject over-limit portions and honor the shared branch availability switch', async () => {
   const phoneQuote = items => `public.cc_canonicalize_order_snapshot_v1(${lit({ ...draft, items: [{ sku, qty: 1, modifiers: items }] })},null,'create')`;
   const result = await withModifiers(`

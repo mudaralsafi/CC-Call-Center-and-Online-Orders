@@ -281,8 +281,7 @@
   function bind(){const el=root();if(!el)return;
     const sharedLink=el.querySelector('[data-cc-open-shared-modifiers]');
     if(sharedLink)sharedLink.onclick=()=>{
-      setModifierSettingsView('shared');
-      document.querySelector('[data-modifier-view="shared"]')?.focus();
+      window.CCModifierChannelAdmin?.openCatalog();
     };
     el.querySelector('[data-cc-save-delivery-minimum]')?.addEventListener('click',event=>save('delivery-minimum',{
       defaultMinOrder:el.querySelector('#ccChannelMinOrder').value,updatedAt:state.data.settings?.updated_at
@@ -332,6 +331,7 @@
       renderAdminPos();
     },
     focusItemModifiers(itemId){state.modifierGroupId=state.data?.modifierGroups?.find(group=>group.item_id===itemId)?.id||''},
+    focusModifierGroup(groupId){state.modifierGroupId=groupId},
     loadDeliveryBoundary(areaKey){return request('delivery-boundary?areaKey='+encodeURIComponent(areaKey))},
     saveDeliveryBoundary(body){return request('delivery-boundary','POST',body)},
     checkDeliveryBoundary(body){return request('delivery-boundary-check','POST',body,AbortSignal.timeout(8000))},

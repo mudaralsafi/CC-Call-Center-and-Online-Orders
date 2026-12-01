@@ -1374,6 +1374,27 @@
     'Apply to Selected Items':'تطبيق على المواد المحددة','Modifier assignments saved.':'تم حفظ ربط مجموعات الإضافات.',
     'Loading modifier groups…':'جارٍ تحميل مجموعات الإضافات…','Could not load modifier groups.':'تعذر تحميل مجموعات الإضافات.'
   });
+  Object.assign(AR, {
+    'Back to modifier groups':'العودة إلى مجموعات الإضافات','Call Center Bulk Assignments':'ربط مواد مركز الاتصال جماعياً',
+    'Modifier group':'مجموعة الإضافات','New Modifier Group':'مجموعة إضافات جديدة','+ New Modifier Group':'+ مجموعة إضافات جديدة',
+    'Search modifier groups':'البحث في مجموعات الإضافات','Create group':'إنشاء المجموعة','Edit group':'تعديل المجموعة',
+    'Website items':'مواد الموقع','Call Center items':'مواد مركز الاتصال','Website item assignments':'ربط مواد الموقع',
+    'Linked website items inherit the Call Center assignment by default.':'تتبع مواد الموقع المرتبطة ربط مركز الاتصال تلقائياً.',
+    'Search website items':'البحث في مواد الموقع','All items':'كل المواد','Hidden on website':'مخفي في الموقع',
+    'Included on website':'مضاف إلى الموقع','Inherited from Call Center':'يُربط تلقائياً من مركز الاتصال',
+    'Not assigned':'غير مرتبط','Follow Call Center':'اتّباع مركز الاتصال','Include on website':'إضافة إلى الموقع',
+    'Hide on website':'إخفاء في الموقع','Default assignment':'الربط الافتراضي','Inactive item':'مادة غير فعالة',
+    'Website assignment':'ربط الموقع','Uses Call Center rules':'يستخدم قواعد مركز الاتصال','Own settings':'إعدادات خاصة',
+    'Call Center only':'مركز الاتصال فقط','Website only':'الموقع فقط',
+    'No matching modifier groups':'لا توجد مجموعات إضافات مطابقة','Website assignment saved.':'تم حفظ الربط في الموقع.',
+    'Could not load modifier channels.':'تعذر تحميل قنوات مجموعات الإضافات.',
+    'Choose a valid website assignment.':'اختر ربطاً صالحاً للموقع.',
+    'This modifier group is unavailable on the website.':'مجموعة الإضافات غير متاحة في الموقع.',
+    'Website item could not be found.':'لم يتم العثور على مادة الموقع.',
+    'This website assignment changed. Reload and try again.':'تغيّر ربط المادة في الموقع. أعد التحميل وحاول مرة أخرى.',
+    'Enter a valid modifier group name and sales channel.':'أدخل اسم مجموعة صالحاً واختر قناة البيع.',
+    'The modifier group changed. Reload the catalog and try again.':'تغيّرت مجموعة الإضافات. أعد تحميل القائمة وحاول مرة أخرى.'
+  });
 
 
 
