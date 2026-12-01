@@ -282,7 +282,7 @@
     'Modifier group':'مجموعة الإضافات',
     'Linked items use the shared price unless you set an online override. Enter a price here for online-only items.':'تستخدم الأصناف المرتبطة السعر المشترك ما لم تحدد سعراً خاصاً للطلبات أونلاين. أدخل السعر هنا للأصناف المتاحة أونلاين فقط.',
     'Online delivery areas':'مناطق التوصيل للطلبات أونلاين','Delivery providers':'مزودو التوصيل',
-    'Online branches':'فروع الطلبات أونلاين','Ordering Rules':'قواعد الطلب','Design & Content':'التصميم والمحتوى',
+    'Online branches':'فروع الطلبات أونلاين','Ordering Rules':'قواعد الطلب','Online Ordering Rules':'قواعد الطلب أونلاين','Design & Content':'التصميم والمحتوى',
     'Order rules and reason lists':'قواعد الطلب وقوائم الأسباب',
     'Call Center history':'سجل مركز الاتصال','Online settings history':'سجل إعدادات الطلبات أونلاين',
     'Checking Online Ordering…':'جارٍ التحقق من حالة الطلبات أونلاين…',

@@ -461,27 +461,70 @@ body:has(#adminApp.cc-admin-portal:not(.hidden)) :is(#adminApp.cc-admin-portal, 
 #adminApp.cc-admin-portal :is(.cc-empty-state, .cc-channel-empty, .cc-channel-loading) { color: var(--admin-muted); background: var(--admin-subtle); }
 #adminApp.cc-admin-portal .cc-empty-state span { font-size: 14px; }
 
-/* Online rules and delivery use the existing channel configuration and real map. */
-#adminApp.cc-admin-portal #adminCustomerChannel .cc-channel-panel-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-#adminApp.cc-admin-portal #adminCustomerChannel .cc-channel-form.two-col > .cc-channel-check {
-  grid-column: 1 / -1;
-  display: flex;
-  min-height: 48px;
-  align-items: center;
-  gap: 10px;
+/* Online Ordering Rules */
+#ccOnlineOrderingRulesForm { max-inline-size: 64rem; }
+#ccOnlineOrderingRulesForm fieldset {
+  min-inline-size: 0;
   margin: 0;
-  padding: 8px 12px;
+  padding: 0;
+  border: 0;
+}
+#ccOnlineOrderingRulesForm .cc-ordering-rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem 1rem;
+  padding: .7rem;
+  border-block-end: 1px solid var(--admin-line);
+}
+#ccOnlineOrderingRulesForm .cc-ordering-rule:first-child {
   border: 1px solid var(--admin-line);
-  border-radius: 12px;
+  border-radius: .65rem;
   background: var(--admin-subtle);
 }
-#adminApp.cc-admin-portal #adminCustomerChannel .cc-channel-form.two-col > .cc-channel-check:has(input:checked) { background: var(--admin-blue-soft); border-color: var(--admin-blue); }
+#ccOnlineOrderingRulesForm .cc-ordering-rule label.cc-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: .75rem;
+  flex: 1 1 17rem;
+  min-inline-size: 0;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+}
+#ccOnlineOrderingRulesForm .cc-ordering-rule:first-child label { flex: 0 1 auto; }
+#ccOnlineOrderingRulesForm .cc-ordering-rule strong {
+  display: block;
+  font-size: 1rem;
+  color: var(--admin-ink);
+}
+#ccOnlineOrderingRulesForm small {
+  display: block;
+  margin-block-start: .2rem;
+  color: var(--admin-muted);
+  font-size: .85rem;
+  font-weight: 400;
+}
+#ccOnlineOrderingRulesForm .cc-channel-status {
+  padding: .3rem .65rem;
+  font-size: .85rem;
+}
+#ccOnlineOrderingRulesForm .cc-ordering-rule-draft { flex: 1 0 100%; }
+#ccOnlineOrderingRulesForm .cc-ordering-rule-draft[hidden] { display: none; }
+#ccOnlineOrderingRulesForm .cc-ordering-channel-name { margin-block-start: 1.15rem; }
+#ccOnlineOrderingRulesForm .cc-ordering-channel-name h2 { margin: 0 0 .65rem; }
+#ccOnlineOrderingRulesForm .cc-ordering-rule-feedback { margin-block: .7rem 0; color: var(--admin-muted); }
+#ccOnlineOrderingRulesForm .cc-ordering-rule-feedback:empty { margin: 0; }
+#ccOnlineOrderingRulesForm .cc-ordering-rule-feedback.error { color: var(--admin-red); }
+@media (max-width: 660px) {
+  #ccOnlineOrderingRulesForm .cc-channel-form.two-col { grid-template-columns: minmax(0,1fr); }
+}
 #adminApp.cc-admin-portal #adminCustomerChannel .cc-channel-card-actions { justify-content: flex-start; border-block-start: 1px solid var(--admin-line); padding-block-start: 16px; }
-#adminApp.cc-admin-portal #adminCustomerChannel .cc-channel-card-actions .cc-btn-primary { order: -1; }
-#adminApp.cc-admin-portal #adminCustomerChannel .cc-channel-explainer { background: var(--admin-blue-soft) !important; border-color: #c8d0ee !important; }
 #adminApp.cc-admin-portal :is(.cc-channel-card, .cc-channel-table-row) > * { min-width: 0; }
 #adminApp.cc-admin-portal .cc-channel-card + .cc-channel-card { margin-block-start: 16px; }
-#adminApp.cc-admin-portal .cc-channel-panel-grid .cc-channel-card + .cc-channel-card { margin-block-start: 0; }
 #adminApp.cc-admin-portal :is(.cc-channel-new-item, .delivery-new-online-area, .cc-channel-new-provider) { grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); }
 #adminApp.cc-admin-portal .cc-channel-table :is(.cc-channel-table-head, .cc-channel-table-row) { display: grid; align-items: center; gap: 8px; padding: 10px; }
 #adminApp.cc-admin-portal .cc-channel-table > :not(:last-child) { border-block-end: 1px solid var(--admin-line); }

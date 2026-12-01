@@ -147,6 +147,12 @@ async function main() {
     let onlineOption = { id: 'qa-online-option', group_id: onlineGroup.id, name_en: 'Extra dip', name_ar: 'صلصة إضافية',
       price_delta: 1000, is_active: true };
     let deliveryMinimum=0, deliveryMinimumRevision='minimum-0', failProviderSave=false;
+    let failOrderingRulesSave=false;
+    const orderingRules={name_en:'Customer Web',name_ar:'طلبات الزبائن',
+      allow_scheduled_orders:false,inherit_physical_item_availability:true};
+    const channelSettings=()=>({...orderingRules,active:onlineActive,
+      default_min_order:deliveryMinimum,updated_at:deliveryMinimumRevision});
+    const orderingRulesWrites=[];
     const deliveryProviders=[{ id:'qa-provider', code:'demo', name_en:'Demo Provider', name_ar:'شركة تجريبية',
       provider_type:'in_house', eta_buffer_minutes:0, contact_label:'Existing contact', active:true }];
     const providerWrites=[];
@@ -178,7 +184,7 @@ async function main() {
         return route.fulfill({ json: {
           unifiedMenuWrites: true,
           categoryManagement: true,
-          settings: { active: onlineActive, default_min_order:deliveryMinimum, updated_at:deliveryMinimumRevision },
+          settings: channelSettings(),
           areas: [onlineArea, inactiveArea], branches: [onlineBranch,unassignedWebsiteBranch],
           coreBranches: [
             ...branchNames.map(legacy_name=>({legacy_name,active:true})),
@@ -198,7 +204,18 @@ async function main() {
         assert.equal(body.updatedAt,deliveryMinimumRevision);
         deliveryMinimum=Number(body.defaultMinOrder);
         deliveryMinimumRevision+= '-saved';
-        return route.fulfill({json:{settings:{active:onlineActive,default_min_order:deliveryMinimum,updated_at:deliveryMinimumRevision}}});
+        return route.fulfill({json:{settings:channelSettings()}});
+      }
+      if (url.pathname.includes('/city-center-customer-admin-api/') && endpoint === 'settings') {
+        assert.equal(token,'qa-admin');
+        assert.equal(req.method(),'POST');
+        if (failOrderingRulesSave) return route.fulfill({status:503,json:{error:'Temporary failure'}});
+        const body=req.postDataJSON();
+        orderingRulesWrites.push(body);
+        onlineActive=body.active;
+        Object.assign(orderingRules,{name_en:body.nameEn,name_ar:body.nameAr,
+          allow_scheduled_orders:body.allowScheduledOrders,inherit_physical_item_availability:body.inheritPhysicalAvailability});
+        return route.fulfill({json:{settings:channelSettings()}});
       }
       if (url.pathname.includes('/city-center-customer-admin-api/') && endpoint === 'provider') {
         assert.equal(token,'qa-admin');
@@ -1237,6 +1254,68 @@ async function main() {
     assert.equal(await deliverySettingsNav.getAttribute('aria-current'),'page');
     await page.evaluate(() => CCI18N.setLanguage('en'));
     console.log('PASS Admin changes the duration, disables automatic reassignment, reloads stale settings, and sees Arabic labels');
+
+    const rulesNav=page.locator('#adminNavigation [data-customer-channel-tab="overview"]');
+    const rulesPage=page.locator('#adminCustomerChannel');
+    await page.locator('#adminNavigation details:not([open]) summary').getByText('Online Ordering',{exact:true}).click();
+    await rulesNav.click();
+    await rulesPage.getByRole('heading',{name:'Online Ordering Rules',level:1}).waitFor();
+    assert.equal(await rulesNav.getAttribute('aria-current'),'page');
+    assert.equal(await rulesPage.locator('.cc-channel-summary').count(),0);
+    assert.equal(await rulesPage.locator('.cc-channel-explainer').count(),0);
+    assert.equal(await rulesPage.locator('#customerChannelIsolationBadge').isVisible(),false);
+    const rulesForm=rulesPage.locator('#ccOnlineOrderingRulesForm');
+    const ruleStatus=rulesForm.locator('#ccOrderingRulesStatus');
+    const acceptOnline=rulesForm.getByRole('switch',{name:'Accept website orders'});
+    const scheduleOnline=rulesForm.getByRole('switch',{name:'Allow delivery at a later time'});
+    const useBranchStock=rulesForm.getByRole('switch',{name:'Use the branch’s sold-out status'});
+    const saveRules=rulesForm.getByRole('button',{name:'Save Changes',exact:true});
+    const ruleDraft=rulesForm.getByText('This change takes effect after saving.',{exact:true});
+    await ruleStatus.filter({hasText:/^Ordering is open$/}).waitFor();
+    assert.equal(await acceptOnline.isChecked(),true);
+    assert.equal(await scheduleOnline.isChecked(),false);
+    assert.equal(await useBranchStock.isChecked(),true);
+    await acceptOnline.uncheck();
+    await ruleDraft.waitFor();
+    assert.equal(await ruleStatus.innerText(),'Ordering is open');
+    assert.equal(onlineActive,true);
+    await scheduleOnline.check();
+    await useBranchStock.uncheck();
+    await rulesForm.getByRole('textbox',{name:'English name'}).fill('QA Website');
+    await rulesForm.getByRole('textbox',{name:'Arabic name'}).fill('موقع تجريبي');
+    failOrderingRulesSave=true;
+    await saveRules.click();
+    await rulesForm.getByRole('status').filter({hasText:'Unable to save'}).waitFor();
+    assert.equal(await ruleStatus.innerText(),'Ordering is open');
+    assert.equal(await rulesForm.getByRole('textbox',{name:'Arabic name'}).inputValue(),'موقع تجريبي');
+    failOrderingRulesSave=false;
+    await saveRules.click();
+    await ruleStatus.filter({hasText:/^Ordering is paused$/}).waitFor();
+    assert.equal(await ruleDraft.isVisible(),false);
+    assert.deepEqual(orderingRulesWrites[0],{nameEn:'QA Website',nameAr:'موقع تجريبي',active:false,
+      allowScheduledOrders:true,inheritPhysicalAvailability:false});
+    await Promise.all([
+      page.waitForResponse(response=>response.url().endsWith('/city-center-customer-admin-api/bootstrap')&&response.ok()),
+      rulesPage.getByRole('button',{name:'Refresh',exact:true}).click()
+    ]);
+    await ruleStatus.filter({hasText:/^Ordering is paused$/}).waitFor();
+    assert.equal(await scheduleOnline.isChecked(),true);
+    assert.equal(await useBranchStock.isChecked(),false);
+    await acceptOnline.check();
+    await saveRules.click();
+    await ruleStatus.filter({hasText:/^Ordering is open$/}).waitFor();
+    assert.equal(onlineActive,true);
+    await page.setViewportSize({width:390,height:844});
+    await page.evaluate(()=>CCI18N.setLanguage('ar'));
+    await rulesPage.getByRole('heading',{name:'قواعد الطلب أونلاين',level:1}).waitFor();
+    await rulesForm.getByRole('switch',{name:'استقبال طلبات الموقع'}).waitFor();
+    await rulesForm.getByRole('heading',{name:'اسم قناة الطلبات'}).waitFor();
+    assert.equal(await ruleStatus.innerText(),'الطلبات مفتوحة');
+    assert.equal(await rulesForm.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+    assert.equal(await page.locator('dialog[open]').count(),0);
+    await page.evaluate(()=>CCI18N.setLanguage('en'));
+    await page.setViewportSize({width:1280,height:900});
+    console.log('PASS Online Ordering Rules saves pause/reopen, scheduling, branch availability, and names, with Arabic mobile and failed-save recovery');
 
     await page.locator('#adminNavigation [data-atab="home"]').click();
     await page.locator('#adminHome').waitFor();

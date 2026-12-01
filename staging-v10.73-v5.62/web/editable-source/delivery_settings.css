@@ -157,7 +157,7 @@
   min-block-size: 47px;
   background: var(--admin-subtle, #f7f8fb);
 }
-#adminApp :is(#branchSettingsRecord #branchWebsiteSettings,#areaRoutingRecord #areaWebsiteSettings,#branchResponseTimeoutPanel) .cc-switch-row input {
+#adminApp :is(#branchSettingsRecord #branchWebsiteSettings,#areaRoutingRecord #areaWebsiteSettings,#branchResponseTimeoutPanel,#ccOnlineOrderingRulesForm) .cc-switch-row input {
   appearance: none;
   display: flex;
   align-items: center;
@@ -170,22 +170,22 @@
   border-radius: 20px;
   background: #e9edf5;
 }
-#adminApp :is(#branchWebsiteSettings,#areaWebsiteSettings,#branchResponseTimeoutPanel) .cc-switch-row input::before {
+#adminApp :is(#branchWebsiteSettings,#areaWebsiteSettings,#branchResponseTimeoutPanel,#ccOnlineOrderingRulesForm) .cc-switch-row input::before {
   content: '';
   inline-size: 16px;
   block-size: 16px;
   border-radius: 50%;
   background: #68748b;
 }
-#adminApp :is(#branchSettingsRecord #branchWebsiteSettings,#areaRoutingRecord #areaWebsiteSettings,#branchResponseTimeoutPanel) .cc-switch-row input:checked {
+#adminApp :is(#branchSettingsRecord #branchWebsiteSettings,#areaRoutingRecord #areaWebsiteSettings,#branchResponseTimeoutPanel,#ccOnlineOrderingRulesForm) .cc-switch-row input:checked {
   justify-content: flex-end;
   border-color: var(--admin-blue,#464dc0);
   background: var(--admin-blue,#464dc0);
 }
-#adminApp :is(#branchWebsiteSettings,#areaWebsiteSettings,#branchResponseTimeoutPanel) .cc-switch-row input:checked::before { background: #fff; }
+#adminApp :is(#branchWebsiteSettings,#areaWebsiteSettings,#branchResponseTimeoutPanel,#ccOnlineOrderingRulesForm) .cc-switch-row input:checked::before { background: #fff; }
 @media (forced-colors: active) {
-  #adminApp :is(#branchSettingsRecord #branchWebsiteSettings,#areaRoutingRecord #areaWebsiteSettings,#branchResponseTimeoutPanel) .cc-switch-row input { appearance: auto; }
-  #adminApp :is(#branchWebsiteSettings,#areaWebsiteSettings,#branchResponseTimeoutPanel) .cc-switch-row input::before { display: none; }
+  #adminApp :is(#branchSettingsRecord #branchWebsiteSettings,#areaRoutingRecord #areaWebsiteSettings,#branchResponseTimeoutPanel,#ccOnlineOrderingRulesForm) .cc-switch-row input { appearance: auto; }
+  #adminApp :is(#branchWebsiteSettings,#areaWebsiteSettings,#branchResponseTimeoutPanel,#ccOnlineOrderingRulesForm) .cc-switch-row input::before { display: none; }
 }
 #adminApp .cc-online-fields {
   min-inline-size: 0;
