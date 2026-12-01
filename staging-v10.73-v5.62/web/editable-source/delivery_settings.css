@@ -157,7 +157,7 @@
   min-block-size: 47px;
   background: var(--admin-subtle, #f7f8fb);
 }
-#adminApp :is(#branchSettingsRecord #branchWebsiteSettings,#areaRoutingRecord #areaWebsiteSettings) .cc-switch-row input {
+#adminApp :is(#branchSettingsRecord #branchWebsiteSettings,#areaRoutingRecord #areaWebsiteSettings,#branchResponseTimeoutPanel) .cc-switch-row input {
   appearance: none;
   display: flex;
   align-items: center;
@@ -170,22 +170,22 @@
   border-radius: 20px;
   background: #e9edf5;
 }
-#adminApp :is(#branchWebsiteSettings,#areaWebsiteSettings) .cc-switch-row input::before {
+#adminApp :is(#branchWebsiteSettings,#areaWebsiteSettings,#branchResponseTimeoutPanel) .cc-switch-row input::before {
   content: '';
   inline-size: 16px;
   block-size: 16px;
   border-radius: 50%;
   background: #68748b;
 }
-#adminApp :is(#branchSettingsRecord #branchWebsiteSettings,#areaRoutingRecord #areaWebsiteSettings) .cc-switch-row input:checked {
+#adminApp :is(#branchSettingsRecord #branchWebsiteSettings,#areaRoutingRecord #areaWebsiteSettings,#branchResponseTimeoutPanel) .cc-switch-row input:checked {
   justify-content: flex-end;
   border-color: var(--admin-blue,#464dc0);
   background: var(--admin-blue,#464dc0);
 }
-#adminApp :is(#branchWebsiteSettings,#areaWebsiteSettings) .cc-switch-row input:checked::before { background: #fff; }
+#adminApp :is(#branchWebsiteSettings,#areaWebsiteSettings,#branchResponseTimeoutPanel) .cc-switch-row input:checked::before { background: #fff; }
 @media (forced-colors: active) {
-  #adminApp :is(#branchSettingsRecord #branchWebsiteSettings,#areaRoutingRecord #areaWebsiteSettings) .cc-switch-row input { appearance: auto; }
-  #adminApp :is(#branchWebsiteSettings,#areaWebsiteSettings) .cc-switch-row input::before { display: none; }
+  #adminApp :is(#branchSettingsRecord #branchWebsiteSettings,#areaRoutingRecord #areaWebsiteSettings,#branchResponseTimeoutPanel) .cc-switch-row input { appearance: auto; }
+  #adminApp :is(#branchWebsiteSettings,#areaWebsiteSettings,#branchResponseTimeoutPanel) .cc-switch-row input::before { display: none; }
 }
 #adminApp .cc-online-fields {
   min-inline-size: 0;
@@ -210,7 +210,82 @@
 }
 #adminApp :is(.cc-website-record-message,#areaRouteMsg):empty { display: none; }
 #adminApp :is(.cc-website-record-message,#areaRouteMsg) { margin-block: .65rem 0; }
-#adminApp #deliveryChannelHost > section + section { margin-block-start: 1rem; }
+#adminDeliverySettings .cc-delivery-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 1rem;
+}
+#adminDeliverySettings #deliveryMinimumHost > .cc-channel-card { block-size: 100%; }
+#adminDeliverySettings :is(h2,h3) { margin: 0; }
+#adminDeliverySettings .cc-delivery-helper {
+  margin: .45rem 0 0;
+  color: var(--admin-muted);
+}
+#adminDeliverySettings .cc-delivery-helper:empty { margin: 0; }
+#adminDeliverySettings .cc-delivery-helper.error { color: #a51d2d; }
+#adminDeliverySettings .cc-delivery-current {
+  margin: .75rem 0;
+  color: var(--admin-ink);
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+#adminDeliverySettings .cc-delivery-fields {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+#adminDeliverySettings .cc-delivery-controls {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: .6rem;
+}
+#adminDeliverySettings #branchResponseTimeoutForm { margin-block-start: .75rem; }
+#adminDeliverySettings #branchResponseTimeoutForm .cc-delivery-controls { margin-block-start: .6rem; }
+#adminDeliverySettings :is(#ccChannelMinOrder,#branchResponseTimeoutMinutes) { inline-size: min(100%,9rem); }
+#adminDeliverySettings .cc-delivery-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  min-block-size: var(--admin-control,40px);
+  margin: 0;
+}
+#adminDeliverySettings .cc-delivery-toggle input { margin: 0; }
+#adminDeliverySettings :is(.cc-provider-header,.cc-provider-summary) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .6rem 1rem;
+}
+#adminDeliverySettings :is(.cc-provider-header h2,.cc-provider-name) { flex: 1 1 8rem; min-inline-size: 0; }
+#adminDeliverySettings .cc-provider-name h3 { font-size: 1rem; overflow-wrap: anywhere; }
+#adminDeliverySettings .cc-provider-name span { color: var(--admin-muted); font-size: .9rem; }
+#adminDeliverySettings .cc-provider-status {
+  padding: .25rem .6rem;
+  border-radius: 999px;
+  background: var(--admin-subtle);
+  color: var(--admin-muted);
+  font-size: .85rem;
+  font-weight: 600;
+}
+#adminDeliverySettings .cc-provider-status[data-active="true"] { background: #e1f2e8; color: #12633f; }
+#adminDeliverySettings .cc-provider-row {
+  margin-block-start: .65rem;
+  padding-block-start: .65rem;
+  border-block-start: 1px solid var(--admin-line);
+}
+#adminDeliverySettings .cc-provider-editor {
+  margin-block-start: .75rem;
+  padding: .85rem;
+  border: 1px solid var(--admin-line);
+  border-radius: .65rem;
+  background: var(--admin-subtle);
+}
+#adminDeliverySettings .cc-provider-editor .cc-delivery-controls { margin-block-start: .7rem; }
+@media (max-width: 900px) {
+  #adminDeliverySettings .cc-delivery-settings-grid { grid-template-columns: minmax(0,1fr); }
+}
 #deliveryBoundaryPreviewMap {
   block-size: clamp(220px, 40vh, 380px);
   direction: ltr;
