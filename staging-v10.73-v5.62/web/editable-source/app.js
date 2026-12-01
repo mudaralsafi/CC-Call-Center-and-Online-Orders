@@ -457,12 +457,21 @@ function rerenderForRemote(keys){
   if(s.has('cc74_menu')||s.has('cc76_categories')||s.has('cc74_item_mods')||s.has('cc6_layout')){renderCategories();renderPos();renderAdminPos();renderComplaintTypeOptions();renderBranchOverrideReasonOptions();if(state.adminTab==='modifiers')window.CCModifierGroups?.renderAdmin();if(state.adminTab==='settings'){renderComplaintTypeAdmin();renderBranchOverrideReasonAdmin();renderOutcomeReasonAdmin('order-rejections');renderOutcomeReasonAdmin('failed-deliveries');renderOutcomeReasonAdmin('modification-rejections');}if(state.branchTab==='availability')renderAvailability()}
  if(s.has('cc6_orders')){
    window.CCOrderReads?.invalidate(orders());if(state.customer?.phone)updateMetrics(state.customer.phone);
+   if(state.adminTab==='branch'&&state.branchSettingsBranch&&!$('adminApp').classList.contains('hidden'))renderBranchMgmtSummary();
    materializeApprovedRevisions().catch(e=>console.warn('Approved revision materialization delayed',e));
    renderDashboard();renderCallCenterBranchStatus();renderLiveOrders();if(!$('branchApp').classList.contains('hidden'))renderBranch();
    if(state.sessionRole==='Branch Manager'&&orders().some(o=>o.branch===assignedBranch()&&o.status==='waiting'&&orderDueNow(o))&&Date.now()-state.lastAlertAt>3500){beepAlert();state.lastAlertAt=Date.now()}
  }
  if(s.has('cc6_avail')){renderPos();if(state.branchTab==='availability'&&!$('branchApp').classList.contains('hidden'))renderAvailability();if(!$('adminApp').classList.contains('hidden')&&state.adminTab==='branch'&&state.branchMgmtStep==='availability')renderAdminBranchAvailability()}
- if(s.has('cc6_branch_load')){if(state.page==='menu')renderPos();renderBranchLoadBar();renderCallCenterBranchStatus();if(!$('adminApp').classList.contains('hidden')&&state.adminTab==='branch'&&state.branchMgmtStep==='load')renderBranchLoadAdmin();if(state.page==='review')renderReview()}
+ if(s.has('cc6_branch_load')){
+  if(state.page==='menu')renderPos();
+  renderBranchLoadBar();renderCallCenterBranchStatus();
+  if(!$('adminApp').classList.contains('hidden')&&state.adminTab==='branch'&&state.branchSettingsBranch){
+   if(state.branchMgmtStep==='load')renderBranchLoadAdmin();
+   if(state.branchMgmtStep==='website')window.CCCustomerChannelAdmin?.renderWebsiteBranch(state.branchSettingsBranch);
+  }
+  if(state.page==='review')renderReview();
+ }
  if(s.has('cc6_area_routes')){if(state.page==='menu')renderPos();renderAreaOptions();if(!$('adminApp').classList.contains('hidden')&&state.adminTab==='areas')renderAreaManagement();if(!$('adminApp').classList.contains('hidden')&&state.adminTab==='branch')renderBranchMgmtSummary();if(state.page==='review')renderReview()}
  if(s.has('cc6_hours')){if(state.page==='menu')renderPos();renderCallCenterBranchStatus();if(!$('adminApp').classList.contains('hidden')&&state.adminTab==='branch'&&state.branchMgmtStep==='hours')renderHours()}
  if(s.has('cc6_branches')){refreshBranchSelectors();if(!$('adminApp').classList.contains('hidden')&&state.adminTab==='branch')renderBranchManagement();if(!$('adminApp').classList.contains('hidden')&&state.adminTab==='areas')renderAreaManagement();if(state.adminTab==='users')renderUsers()}
@@ -1999,6 +2008,7 @@ function renderBranchManagement(){
  if(!$('adminBranch'))return;
  const branch=state.branchSettingsBranch;
  const recordOpen=BRANCHES.includes(branch);
+ $('branchDirectoryHeading').classList.toggle('hidden',recordOpen);
  $('startAddBranch').classList.toggle('hidden',recordOpen||currentRole()!=='Admin');
  $('branchDirectoryNotice').classList.toggle('hidden',recordOpen);
  if(recordOpen){
@@ -2007,31 +2017,122 @@ function renderBranchManagement(){
  }
  $('branchSettingsList').classList.toggle('hidden',recordOpen);
  $('branchSettingsRecord').classList.toggle('hidden',!recordOpen);
- if(!recordOpen){renderBranchSettingsList();return;}
- state.branchMgmtStep=state.branchMgmtStep||'load';
- if(!['load','availability','hours'].includes(state.branchMgmtStep))state.branchMgmtStep='load';
+ if(!recordOpen){$('branchLoadAdmin').replaceChildren();renderBranchSettingsList();return;}
+ const admin=currentRole()==='Admin';
+ const tabs=admin?['load','hours','availability','website']:['load','hours','availability'];
+ if(!tabs.includes(state.branchMgmtStep))state.branchMgmtStep='load';
+ const step=state.branchMgmtStep;
  refreshBranchSelectors();
  $('branchMgmtSelect').value=branch;
  $('branchSettingsName').textContent=branch;
- document.querySelectorAll('[data-bmstep]').forEach(b=>b.classList.toggle('active',b.dataset.bmstep===state.branchMgmtStep));
- $('adminLoad').classList.toggle('hidden',state.branchMgmtStep!=='load');
- $('adminAvailability').classList.toggle('hidden',state.branchMgmtStep!=='availability');
- $('adminHours').classList.toggle('hidden',state.branchMgmtStep!=='hours');
+ document.querySelectorAll('[data-bmstep]').forEach(button=>{
+  const selected=button.dataset.bmstep===step;
+  button.classList.toggle('hidden',!tabs.includes(button.dataset.bmstep));
+  button.classList.toggle('active',selected);
+  button.setAttribute('aria-pressed',String(selected));
+  $(button.getAttribute('aria-controls')).classList.toggle('hidden',!selected);
+ });
  if($('hoursBranch'))$('hoursBranch').value=branch;
- if(state.branchMgmtStep==='load')renderBranchLoadAdmin();
- if(state.branchMgmtStep==='availability')renderAdminBranchAvailability();
- if(state.branchMgmtStep==='hours')renderHours();
+ if(step==='load')renderBranchLoadAdmin();
+ if(step==='availability')renderAdminBranchAvailability();
+ if(step==='hours')renderHours();
+ if(step==='website')window.CCCustomerChannelAdmin?.renderWebsiteBranch(branch);
  renderBranchMgmtSummary();
- window.CCCustomerChannelAdmin?.renderWebsiteBranch(branch);
 }
 function renderBranchMgmtSummary(){
  if(state.adminTab==='branch'&&!BRANCHES.includes(state.branchSettingsBranch)){renderBranchSettingsList();return;}
- if(!$('branchMgmtSummary'))return; const branch=selectedManagedBranch(); if(!branch){$('branchMgmtSummary').innerHTML='<div class="helper">No branches configured.</div>';return}
+ const summary=$('branchMgmtSummary'),branch=state.branchSettingsBranch;
+ if(!branch||!summary)return;
  const bi=branchBusyInfo(branch),open=isBranchOpenAt(branch,new Date());
- const areas=zones().filter(z=>z.branch===branch || (Array.isArray(z.backups)&&z.backups.some(x=>(typeof x==='string'?x:x.branch)===branch))).length;
- $('branchMgmtSummary').innerHTML=`<div><span>Current Status</span><b>${open?(bi.busy?'BUSY':'OPEN'):'CLOSED'}</b></div><div><span>Active Orders</span><b>${bi.count}</b></div><div><span>Extra ETA</span><b>${bi.delayMinutes?`+${bi.delayMinutes} min`:'None'}</b></div><div><span>Delivery Areas</span><b>${areas}</b></div>`;
+ const status=open?(bi.busy?'Busy':'Open'):'Closed';
+ const key=[branch,status,bi.count].join('|');
+ if(summary.dataset.snapshot===key)return;
+ summary.dataset.snapshot=key;
+ summary.innerHTML=`${operationsFlag(status,!open?'danger':bi.busy?'warning':'success')}<span><span>Active Orders</span> <b>${bi.count}</b></span>`;
 }
-function renderBranchLoadAdmin(){if(!$('branchLoadAdmin'))return;const settings=branchLoadSettings();const branch=selectedManagedBranch();const s=settings[branch],bi=branchBusyInfo(branch),open=isBranchOpenAt(branch,new Date());const stateLabel=open?(bi.busy?'Busy':'Available'):'Closed';$('branchLoadAdmin').innerHTML=`<div class="cc-branch-ops"><div class="cc-branch-status-card"><div><span>Current Status</span><strong>${escapeHtml(stateLabel)}</strong><small>${bi.count} active orders${bi.delayMinutes?` · ETA +${bi.delayMinutes} min`:''}</small></div><span class="cc-status-orb ${open?(bi.busy?'busy':'ready'):'closed'}"></span></div><div class="cc-form-grid three"><label class="cc-field"><span>Branch Status</span><select data-kind="status"><option value="available" ${s.manualBusy?'':'selected'}>Available</option><option value="busy" ${s.manualBusy?'selected':''}>Busy</option></select></label><label class="cc-field"><span>Max Active Orders</span><input type="number" min="1" max="99" data-kind="max" value="${s.maxActive}"></label><label class="cc-switch-row"><span><b>Automatic Busy</b><small>Mark busy automatically at capacity</small></span><input type="checkbox" data-kind="auto" ${s.autoBusy?'checked':''}></label></div><div class="cc-inline-toolbar"><span class="cc-toolbar-label">Extra ETA</span><button class="cc-btn cc-btn-quiet" data-admin-delay="15">+15 min</button><button class="cc-btn cc-btn-quiet" data-admin-delay="30">+30 min</button><button class="cc-btn cc-btn-quiet" data-admin-delay="reset" ${bi.delayMinutes?'':'disabled'}>Reset</button><span class="cc-badge neutral">${bi.delayMinutes?`+${bi.delayMinutes} min`:'No extra time'}</span></div><div class="cc-sticky-savebar"><span></span><button class="cc-btn cc-btn-primary" data-save-load>Save Branch Status</button></div></div>`;const root=$('branchLoadAdmin');root.querySelector('[data-save-load]').onclick=async()=>{const manualBusy=root.querySelector('[data-kind="status"]').value==='busy',autoBusy=root.querySelector('[data-kind="auto"]').checked,maxActive=Math.max(1,+root.querySelector('[data-kind="max"]').value||8),btn=root.querySelector('[data-save-load]');btn.disabled=true;btn.textContent='Saving…';try{await updateBranchOperationsAtomic(branch,{manualBusy,autoBusy,maxActive});audit('Admin branch status changed',`${branch} → ${manualBusy?'BUSY':'AVAILABLE'} · max ${maxActive}`);renderBranchLoadAdmin();renderBranchMgmtSummary();autoRerouteWaitingOrders()}catch(e){console.error(e);alert(e?.message||'Could not save branch status.');await livePoll()}finally{if(document.body.contains(btn)){btn.disabled=false;btn.textContent='Save Branch Status'}}};root.querySelectorAll('[data-admin-delay]').forEach(btn=>btn.onclick=async()=>{const v=btn.dataset.adminDelay;btn.disabled=true;try{if(v==='reset')await updateBranchOperationsAtomic(branch,{delayMinutes:0});else await updateBranchOperationsAtomic(branch,{delayMinutes:Math.min(180,Math.max(0,Number(branchLoadSettings()[branch]?.delayMinutes||0))+Number(v))});audit('Admin branch ETA changed',`${branch} · ${v==='reset'?'reset':`+${v} min`}`);renderBranchLoadAdmin();renderBranchMgmtSummary()}catch(e){alert(e?.message||'Could not change extra ETA.')}finally{if(document.body.contains(btn))btn.disabled=false}})}
+function renderBranchLoadAdmin(){
+ const root=$('branchLoadAdmin'),branch=selectedManagedBranch();
+ if(!root||!branch)return;
+ const previousForm=root.querySelector('form');
+ if(previousForm?.dataset.branch===branch&&previousForm.dataset.dirty==='true')return;
+ const settings=branchLoadSettings()[branch];
+ const initial={
+  manualBusy:!!settings.manualBusy,autoBusy:!!settings.autoBusy,
+  maxActive:Number(settings.maxActive)||8,delayMinutes:branchDelayMinutes(branch),
+ };
+ root.innerHTML=`<form class="cc-branch-operations-form" data-branch="${escapeHtml(branch)}">
+  <fieldset class="cc-branch-operations-fields">
+   <section class="cc-channel-card">
+    <div class="cc-channel-card-head"><h2>Order Capacity</h2></div>
+    <div class="cc-form-grid two">
+     <label class="cc-field"><span>Manual Busy Status</span><select name="manualBusy"><option value="available">Available</option><option value="busy" ${initial.manualBusy?'selected':''}>Busy</option></select></label>
+     <label class="cc-field"><span>Max Active Orders</span><input name="maxActive" type="number" min="1" max="99" value="${initial.maxActive}" required></label>
+     <label class="cc-switch-row cc-branch-auto"><span><b>Automatic Busy</b><small>Mark busy automatically at capacity</small></span><input name="autoBusy" type="checkbox" ${initial.autoBusy?'checked':''}></label>
+    </div>
+   </section>
+   <section class="cc-channel-card">
+    <div class="cc-channel-card-head"><h2>Current Delay</h2></div>
+    <p class="helper cc-branch-delay-help">Adds time to this branch’s order estimates.</p>
+    <output class="cc-branch-delay-value" aria-live="polite"><strong data-delay-value>${initial.delayMinutes}</strong> <span>Minutes</span></output>
+    <div class="cc-branch-form-actions">
+     <button class="cc-btn cc-btn-quiet" type="button" data-admin-delay="15">+15 min</button>
+     <button class="cc-btn cc-btn-quiet" type="button" data-admin-delay="30">+30 min</button>
+     <button class="cc-btn cc-btn-quiet" type="button" data-admin-delay="reset">Reset Branch Delay</button>
+    </div>
+   </section>
+   <footer class="cc-branch-operations-footer"><p class="helper" role="status"></p><button class="cc-btn cc-btn-primary" type="submit" data-save-load disabled>Save Operations</button></footer>
+  </fieldset>
+ </form>`;
+ const form=root.querySelector('form'),fields=form.querySelector('fieldset'),saveButton=form.querySelector('[data-save-load]');
+ const status=form.querySelector('[role="status"]'),delayButtons=[...form.querySelectorAll('[data-admin-delay]')];
+ let delay=initial.delayMinutes;
+ function changes(){
+  const next={manualBusy:form.elements.manualBusy.value==='busy',autoBusy:form.elements.autoBusy.checked,maxActive:form.elements.maxActive.valueAsNumber,delayMinutes:delay};
+  return Object.fromEntries(Object.entries(next).filter(([key,value])=>value!==initial[key]));
+ }
+ function updateDraft(){
+  const unsaved=Object.keys(changes()).length>0;
+  form.dataset.dirty=String(unsaved);
+  saveButton.disabled=!unsaved;
+  status.textContent=unsaved?'Unsaved changes.':'';
+  form.querySelector('[data-delay-value]').textContent=delay;
+  delayButtons.forEach(button=>{button.disabled=button.dataset.adminDelay==='reset'?delay===0:delay>=180});
+ }
+ form.addEventListener('input',updateDraft);
+ delayButtons.forEach(button=>button.addEventListener('click',()=>{
+  const change=button.dataset.adminDelay;
+  delay=change==='reset'?0:Math.min(180,delay+Number(change));
+  updateDraft();
+ }));
+ updateDraft();
+ form.addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(fields.disabled||!liveToken)return;
+  const patch=changes();
+  if(!Object.keys(patch).length)return;
+  const token=liveToken;
+  fields.disabled=true;
+  status.textContent='Saving…';
+  try{
+   await updateBranchOperationsAtomic(branch,patch);
+   if(token!==liveToken)return;
+   audit('Admin branch operations changed',branch);
+   if(form.isConnected&&state.branchSettingsBranch===branch){
+    const hadFocus=form.contains(document.activeElement);
+    delete form.dataset.dirty;
+    renderBranchLoadAdmin();
+    root.querySelector('[role="status"]').textContent='Operations saved.';
+    if(hadFocus)$('branchSettingsRecord').querySelector('[data-bmstep="load"]').focus({preventScroll:true});
+   }
+   autoRerouteWaitingOrders();
+  }catch(error){
+   if(token===liveToken&&form.isConnected){
+    status.textContent='Could not save operations. Your changes are still here.';
+    console.error(error);
+   }
+  }finally{fields.disabled=false;}
+ });
+}
 
 function renderAdminBranchAvailability(){const root=$('adminAvailabilityContent');if(!root)return;const branch=selectedManagedBranch(),av=availability()[branch]||{},q=String(root.querySelector('#adminAvailabilitySearch')?.value||'').trim().toLowerCase(),cat=String(root.querySelector('#adminAvailabilityCategoryFilter')?.value||'');const allItems=MENU.filter(i=>(!cat||i.category===cat)&&(!q||[i.name,i.sku,i.category].join(' ').toLowerCase().includes(q)));const unavailable=MENU.filter(i=>av[i.sku]===false).length;root.innerHTML=`<div class="cc-filterbar"><div class="cc-searchbox"><span>⌕</span><input id="adminAvailabilitySearch" value="${escapeHtml(q)}" placeholder="Search items..."/></div><select id="adminAvailabilityCategoryFilter"><option value="">All Categories</option>${CATEGORIES.map(c=>`<option value="${escapeHtml(c)}" ${cat===c?'selected':''}>${escapeHtml(c)}</option>`).join('')}</select><button class="cc-btn cc-btn-quiet" data-av-bulk="on">Mark Visible Available</button><button class="cc-btn cc-btn-quiet" data-av-bulk="off">Mark Visible Unavailable</button><span class="cc-result-count">${unavailable} unavailable</span></div><div class="cc-table-surface"><div class="cc-table cc-availability-table"><div class="cc-table-head"><span>Item</span><span>Category</span><span>SKU</span><span>Status</span></div><div class="cc-table-body">${allItems.length?allItems.map(i=>{const on=av[i.sku]!==false;return `<label class="cc-table-row admin-av-item ${on?'':'off'}"><span class="cc-cell-primary"><b>${escapeHtml(i.name)}</b></span><span>${escapeHtml(i.category)}</span><span class="cc-ltr cc-code">${escapeHtml(i.sku)}</span><span><input type="checkbox" data-admin-av-sku="${escapeHtml(i.sku)}" ${on?'checked':''}><span class="cc-badge ${on?'success':'danger'}">${on?'Available':'Unavailable'}</span></span></label>`}).join(''):'<div class="cc-empty-state">No items match your filters.</div>'}</div></div></div>`;root.querySelector('#adminAvailabilitySearch').oninput=e=>{const pos=e.target.selectionStart;renderAdminBranchAvailability();const n=$('adminAvailabilityContent').querySelector('#adminAvailabilitySearch');n.focus();n.setSelectionRange(pos,pos)};root.querySelector('#adminAvailabilityCategoryFilter').onchange=renderAdminBranchAvailability;root.querySelectorAll('[data-admin-av-sku]').forEach(cb=>cb.onchange=()=>{if(currentRole()!=='Admin')return;const all=availability();all[branch]=all[branch]||{};all[branch][cb.dataset.adminAvSku]=cb.checked;save('cc6_avail',all);audit('Admin item availability changed',`${branch} · ${cb.dataset.adminAvSku} → ${cb.checked?'AVAILABLE':'UNAVAILABLE'}`);renderAdminBranchAvailability();renderBranchMgmtSummary()});root.querySelectorAll('[data-av-bulk]').forEach(btn=>btn.onclick=()=>{if(currentRole()!=='Admin')return;const value=btn.dataset.avBulk==='on',all=availability();all[branch]=all[branch]||{};allItems.forEach(i=>all[branch][i.sku]=value);save('cc6_avail',all);audit('Admin availability bulk change',`${branch} · ${allItems.length} visible items → ${value?'AVAILABLE':'UNAVAILABLE'}`);renderAdminBranchAvailability();renderBranchMgmtSummary()})}
 
@@ -3402,7 +3503,7 @@ document.addEventListener('cc:delivery-list-changed',renderDeliveryLists);
 document.addEventListener('cc:delivery-settings-loaded',()=>{
  renderDeliveryLists();
  if($('adminApp').classList.contains('hidden'))return;
- if(state.adminTab==='branch'&&state.branchSettingsBranch)window.CCCustomerChannelAdmin?.renderWebsiteBranch(state.branchSettingsBranch);
+ if(state.adminTab==='branch'&&state.branchMgmtStep==='website'&&state.branchSettingsBranch)window.CCCustomerChannelAdmin?.renderWebsiteBranch(state.branchSettingsBranch);
  if(state.adminTab==='areas'&&!$('areaRoutingRecord').classList.contains('hidden'))renderAreaWebsiteSettings();
 });
 function rerenderForLanguageChange(){
