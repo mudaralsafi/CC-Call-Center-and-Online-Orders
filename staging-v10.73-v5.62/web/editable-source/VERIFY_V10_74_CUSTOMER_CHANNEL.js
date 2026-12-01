@@ -37,8 +37,8 @@ if (sidebar.includes('data-customer-channel-tab="modifiers"')) throw new Error('
 for (const marker of ['id="menuCatalog"','id="editItemCallCenter"','id="editItemWebsite"']) {
   requireText(html, marker, 'Unified Menu & Prices catalog');
 }
-for (const view of ['shared','online']) {
-  requireText(html, `data-modifier-view="${view}"`, 'Modifiers catalog view');
+for (const panel of ['modifierChannelCatalog','modifierSharedCatalog','modifierOnlineCatalog','modifierWebsiteAssignments']) {
+  requireText(html, `id="${panel}"`, 'Modifiers catalog workspace');
 }
 for (const view of ['shared','branches','delivery','providers']) {
   requireText(html, `data-delivery-view="${view}"`, 'Delivery Settings view');

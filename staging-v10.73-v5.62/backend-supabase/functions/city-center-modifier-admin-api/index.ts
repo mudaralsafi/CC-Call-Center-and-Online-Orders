@@ -4,7 +4,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 const SUPABASE_URL=Deno.env.get("SUPABASE_URL")!;
 const SECRET_KEYS=(()=>{try{return JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")||"{}")}catch{return{}}})();
 const SERVICE_KEY=SECRET_KEYS.default||Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, content-type, x-client-info, apikey","Access-Control-Allow-Methods":"GET,PUT,OPTIONS","Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"};
+const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, content-type, x-client-info, apikey","Access-Control-Allow-Methods":"GET,PUT,POST,OPTIONS","Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"};
 const json=(d:unknown,s=200)=>new Response(JSON.stringify(d),{status:s,headers:cors});
 function bytesToHex(b:Uint8Array){return[...b].map(x=>x.toString(16).padStart(2,"0")).join("")}
 async function sha256Hex(s:string){return bytesToHex(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))))}
@@ -22,11 +22,30 @@ async function rpc(name:string,body:unknown){const r=await rest(`rpc/${name}`,{m
 
 Deno.serve(async(req)=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
- if(req.method==="GET"&&new URL(req.url).searchParams.get("health")==="1")return json({ok:true,service:"city-center-modifier-admin-api",version:1});
+ const params=new URL(req.url).searchParams;
+ if(req.method==="GET"&&params.get("health")==="1")return json({ok:true,service:"city-center-modifier-admin-api",version:2});
  try{
   const user=await adminSession(req);if(!user)return json({error:"Admin permission required"},403);
   if(req.method==="GET"){
-   const {r,data}=await rpc("cc_shared_modifier_catalog_snapshot",{});if(!r.ok)return json({error:data?.message||data?.error||"Could not load modifier catalog"},500);return json(data);
+   const name=params.get("view")==="channels"?"cc_modifier_channel_overview":"cc_shared_modifier_catalog_snapshot";
+   const {r,data}=await rpc(name,{});if(!r.ok)return json({error:data?.message||data?.error||"Could not load modifier catalog"},500);return json(data);
+  }
+  if(req.method==="POST"){
+   const body=await req.json().catch(()=>null);
+   if(!body||typeof body.code!=="string")return json({error:"Modifier group code is required."},400);
+   let result;
+   if(body.action==="create-group"){
+    result=await rpc("cc_create_scoped_modifier_group",{
+     p_code:body.code,p_name_en:body.nameEn,p_name_ar:body.nameAr,p_channels:body.channels,
+     p_actor_user_id:user.id,p_actor_label:user.full_name||user.username
+    });
+   }else if(body.action==="website-assignment"){
+    result=await rpc("cc_set_website_modifier_assignment",{
+     p_code:body.code,p_item_id:body.itemId,p_mode:body.mode,p_expected:body.expected,p_actor_user_id:user.id
+    });
+   }else return json({error:"Unknown modifier action."},400);
+   if(!result.r.ok)return json({error:result.data?.message||"Could not save modifier changes."},result.data?.code==="40001"?409:400);
+   return json(result.data);
   }
   if(req.method==="PUT"){
    const body=await req.json().catch(()=>({}));

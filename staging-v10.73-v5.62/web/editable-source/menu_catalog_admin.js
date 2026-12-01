@@ -145,10 +145,17 @@
     for (const sku of bulkSkus) if (!validSkus.has(sku)) bulkSkus.delete(sku);
     renderBulkSelection();
     const table = $('adminProductGrid');
+    const websiteModifiers = new Map();
+    for (const group of catalog.modifierGroups) {
+      if (group.is_active) websiteModifiers.set(group.item_id, (websiteModifiers.get(group.item_id) || 0) + 1);
+    }
     table.innerHTML = list.map((row,index) => {
       const {callItem,siteItem,name,sku}=row;
       const soldOut = callItem ? BRANCHES.filter(branch => stock[branch]?.[callItem.sku] === false).length : 0;
-      const modifiers = callItem ? itemMods(callItem).length : catalog.modifierGroups.filter(group => group.item_id === siteItem?.id && group.is_active).length;
+      const modifierCounts = [
+        callItem && tr('Call Center', 'مركز الاتصال') + ' · ' + itemMods(callItem).length,
+        siteItem && catalog.ready && tr('Customer website', 'موقع الزبون') + ' · ' + (websiteModifiers.get(siteItem.id) || 0)
+      ].filter(Boolean);
       const linkedPrice = callItem && siteItem && siteItem.price_override == null && key(siteItem.base_sku) === key(callItem.sku);
       const callCell = callItem
         ? statusCell(callItem.price, soldOut ? tr(soldOut + ' branches unavailable', 'غير متوفرة في ' + soldOut + ' فرع') : tr('Listed', 'معروضة'), soldOut ? 'muted' : 'active')
@@ -168,7 +175,8 @@
         + '<span class="cc-menu-catalog-category">' + categoryCell(row, channel) + '</span>'
         + '<span class="cc-menu-channel-cell" data-mobile-label="' + tr('Call Center', 'مركز الاتصال') + '">' + callCell + '</span>'
         + '<span class="cc-menu-channel-cell" data-mobile-label="' + tr('Customer website', 'موقع الزبون') + '">' + siteCell + '</span>'
-        + '<span class="cc-menu-catalog-modifiers" data-mobile-label="' + tr('Modifiers', 'الإضافات') + '">' + (modifiers || '—') + '</span>'
+        + '<span class="cc-menu-catalog-modifiers" data-mobile-label="' + tr('Modifiers', 'الإضافات') + '">'
+        + (modifierCounts.length ? modifierCounts.map(count => '<small>' + escapeHtml(count) + '</small>').join('') : '—') + '</span>'
         + '<span class="cc-row-actions"><button type="button" class="cc-btn cc-btn-quiet" data-edit-menu>' + tr('Edit','تعديل') + '</button></span></div>';
     }).join('') || '<div class="cc-empty-state">' + tr('No menu items match your filters.', 'لا توجد مواد مطابقة للفلاتر.') + '</div>';
     table.querySelectorAll('[data-menu-row] button').forEach(action => {

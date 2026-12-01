@@ -91,10 +91,16 @@
     const raw=rawState();raw[VERSION_KEY]=SCHEMA_VERSION;raw[GROUPS_KEY]=clone(snapshot?.groups||[]);raw[ASSIGN_KEY]=clone(snapshot?.assignments||{});raw.__modifier_backend='normalized_shared_v1';
     localStorage.setItem('cc74_item_mods',JSON.stringify(raw));return raw;
   }
-  async function modifierApi(method='GET',body=null){
+  async function modifierApi(method='GET',body=null,view=''){
     const headers={'Content-Type':'application/json'};if(typeof liveToken!=='undefined'&&liveToken)headers.Authorization='Bearer '+liveToken;
-    const r=await fetch(MODIFIER_API,{method,headers,body:body==null?undefined:JSON.stringify(body)});let data={};try{data=await r.json()}catch{}
-    if(r.status===401||r.status===403)throw new Error(data.error||'Admin permission required.');if(!r.ok)throw new Error(data.error||'Modifier server request failed.');return data;
+    const url=view?MODIFIER_API+'?view='+encodeURIComponent(view):MODIFIER_API;
+    const r=await fetch(url,{method,headers,body:body==null?undefined:JSON.stringify(body)});let data={};try{data=await r.json()}catch{}
+    if(!r.ok){
+      const error=new Error(data.error||(r.status===401||r.status===403?'Admin permission required.':'Modifier server request failed.'));
+      error.status=r.status;
+      throw error;
+    }
+    return data;
   }
   async function loadBackendCatalog(force=false){
     if((backendLoaded&&!force)||backendLoading)return;backendLoading=true;
@@ -146,27 +152,24 @@
 
   function renderAdmin(forceEditor=false){
     if(!$m('adminModifiers')||currentRole()!=='Admin')return;
+    if($m('modifierSharedCatalog').classList.contains('hidden')){
+      renderBulkAssignments();
+      return;
+    }
     if(!backendLoaded&&!backendLoading)loadBackendCatalog().then(()=>{if(backendLoaded)renderAdmin();});
     const raw=ensureSystem(),list=sortedGroups(raw);
     const selectedStillExists=!!selectedGroupId&&list.some(g=>g.id===selectedGroupId);
     if(!selectedStillExists&&persistDepth===0&&!editorDirty&&!editorHasFocus()&&Date.now()>selectionGraceUntil)selectModifierGroup(list[0]?.id||null,raw);
     else if(selectedStillExists&&assignmentDraftGroupId!==selectedGroupId){assignmentDraft=new Set(currentAssignedSkus(selectedGroupId,raw));assignmentDraftGroupId=selectedGroupId}
-    const totalOpts=list.reduce((n,g)=>n+(g.options||[]).length,0),usedItems=new Set();
-    const a=assignments(raw);Object.entries(a).forEach(([sku,ids])=>{if(Array.isArray(ids)&&ids.length)usedItems.add(sku)});
-    $m('modifierAdminSummary').innerHTML=`<div><b>${list.length}</b><span>Groups</span></div><div><b>${totalOpts}</b><span>Options</span></div><div><b>${usedItems.size}</b><span>Menu Items Using Groups</span></div><div><b>${list.filter(g=>g.active!==false).length}</b><span>Active Groups</span></div>`;
-    renderGroupList();
     // Realtime/poll updates may arrive while an Admin is typing. Never rebuild the editor
     // while it contains unsaved input; doing so used to snap names/options back to server values.
     if(forceEditor||(!editorDirty&&!editorHasFocus()))renderGroupEditor();
     renderBulkAssignments(raw);
   }
-  function renderGroupList(){
-    const raw=ensureSystem(),q=($m('modifierGroupSearch')?.value||'').trim().toLowerCase();
-    const list=sortedGroups(raw).filter(g=>!q||groupLabel(g).toLowerCase().includes(q)||(g.options||[]).some(o=>optionLabel(o).toLowerCase().includes(q)));
-    const root=$m('modifierGroupList');if(!root)return;
-    const t=(en,ar)=>isAr()?ar:en;
-    root.innerHTML=list.length?list.map(g=>`<button class="modifier-group-card ${g.id===selectedGroupId?'selected':''} ${g.active===false?'inactive':''}" data-mod-group="${esc(g.id)}"><div class="modifier-card-main"><b>${esc(groupLabel(g))}</b><span>${(g.options||[]).length} ${t('options','خيارات')} · ${usageCount(g.id,raw)} ${t('items','مواد')}</span></div><em>${g.type==='single'?t('Single','اختيار واحد'):t('Multiple','اختيارات متعددة')}${g.required?' · '+t('Required','إجباري'):''}</em></button>`).join(''):`<div class="cc-empty-state"><b>${t('No modifier groups found','لا توجد مجموعات تعديلات')}</b><span>${t('Create a group or change your search.','أنشئ مجموعة جديدة أو غيّر البحث.')}</span></div>`;
-    root.querySelectorAll('[data-mod-group]').forEach(b=>b.onclick=()=>{selectModifierGroup(b.dataset.modGroup);renderGroupList();renderGroupEditor()});
+  function openGroup(code,tab='details'){
+    selectModifierGroup(code);
+    editorTab=tab;
+    setModifierSettingsView('shared');
   }
   function currentAssignedSkus(groupId,raw=ensureSystem()){
     const a=assignments(raw);return (typeof MENU!=='undefined'?MENU:[]).filter(i=>(a[i.sku]||[]).includes(groupId)).map(i=>i.sku);
@@ -179,13 +182,13 @@
     const useCount=usageCount(g.id,raw);
     root.innerHTML=`
       <div class="modifier-editor-toolbar">
-        <div class="modifier-editor-heading"><span class="modifier-editor-eyebrow">${t('MODIFIER GROUP','مجموعة تعديلات')}</span><h2>${esc(groupLabel(g))}</h2><p>${useCount} ${t(useCount===1?'menu item uses this group':'menu items use this group','مادة مرتبطة بهذه المجموعة')}</p></div>
+        <div class="modifier-editor-heading"><span class="modifier-editor-eyebrow">${esc(tr(g.salesChannels==='call'?'Call Center only':g.salesChannels==='website'?'Website only':'Both channels'))}</span><h2>${esc(groupLabel(g))}</h2>${g.salesChannels!=='website'?'<p>'+useCount+' '+esc(tr('Call Center items'))+'</p>':''}</div>
         <button id="duplicateModifierGroupBtn" class="cc-btn cc-btn-quiet">${t('Duplicate','نسخ')}</button>
       </div>
       <div class="modifier-editor-tabs" role="tablist">
         <button type="button" data-mod-editor-tab="details" class="${editorTab==='details'?'active':''}">${t('Details','التفاصيل')}</button>
         <button type="button" data-mod-editor-tab="options" class="${editorTab==='options'?'active':''}">${t('Options','الخيارات')} <span>${(g.options||[]).length}</span></button>
-        <button type="button" data-mod-editor-tab="assign" class="${editorTab==='assign'?'active':''}">${t('Assigned Items','المواد المرتبطة')} <span>${assignmentDraft.size}</span></button>
+        ${g.salesChannels==='website'?'':`<button type="button" data-mod-editor-tab="assign" class="${editorTab==='assign'?'active':''}">${esc(tr('Call Center items'))} <span>${assignmentDraft.size}</span></button>`}
       </div>
       <div class="modifier-editor-scroll">
         <section class="modifier-tab-panel ${editorTab==='details'?'active':''}" data-mod-panel="details">
@@ -276,16 +279,11 @@
   async function deleteCurrentGroup(){
     const raw=ensureSystem(),g=groups(raw).find(x=>x.id===selectedGroupId);if(!g)return;const used=usageCount(g.id,raw);if(!confirm(`Delete modifier group "${groupLabel(g)}"?${used?` It is currently applied to ${used} menu item${used===1?'':'s'} and will be removed from all of them.`:''}`))return;
     raw[GROUPS_KEY]=groups(raw).filter(x=>x.id!==g.id);const a=assignments(raw);for(const sku of Object.keys(a))a[sku]=(a[sku]||[]).filter(id=>id!==g.id);raw[ASSIGN_KEY]=a;
-    try{persistDepth++;await persist(raw,'Modifier group deleted',`${g.nameEn||g.nameAr} · removed from ${used} items`);selectModifierGroup(sortedGroups(ensureSystem())[0]?.id||null);renderAdmin(true)}catch(e){alert(e.message)}finally{persistDepth=Math.max(0,persistDepth-1)}
+    try{persistDepth++;await persist(raw,'Modifier group deleted',`${g.nameEn||g.nameAr} · removed from ${used} items`);window.CCModifierChannelAdmin?.openCatalog()}catch(e){alert(e.message)}finally{persistDepth=Math.max(0,persistDepth-1)}
   }
   async function duplicateCurrentGroup(){
     const raw=ensureSystem(),g=groups(raw).find(x=>x.id===selectedGroupId);if(!g)return;const ng=clone(g);ng.id=uid('mg');ng.nameEn=(g.nameEn||g.nameAr||'Modifier Group')+' Copy';ng.nameAr=g.nameAr?g.nameAr+' - نسخة':'';ng.sort=groups(raw).length;ng.options=(g.options||[]).map((o,i)=>({...o,id:uid('mo'),sort:i}));raw[GROUPS_KEY]=[...groups(raw),ng];
     try{persistDepth++;await persist(raw,'Modifier group duplicated',`${g.nameEn||g.nameAr} → ${ng.nameEn}`);selectModifierGroup(ng.id);selectionGraceUntil=Date.now()+3000;renderAdmin(true)}catch(e){alert(e.message)}finally{persistDepth=Math.max(0,persistDepth-1)}
-  }
-  async function createGroup(){
-    if(currentRole()!=='Admin')return alert('Admin login required.');const raw=ensureSystem(),g={id:uid('mg'),nameEn:'New Modifier Group',nameAr:'',type:'multi',required:false,minSelect:0,maxSelect:5,active:true,sort:groups(raw).length,options:[{id:uid('mo'),nameEn:'Option',nameAr:'',price:0,repeatable:false,maxQuantity:1,active:true,sort:0}]};raw[GROUPS_KEY]=[...groups(raw),g];
-    const b=$m('newModifierGroupBtn');if(b)b.disabled=true;
-    try{persistDepth++;await persist(raw,'Modifier group created',g.nameEn);selectModifierGroup(g.id);selectionGraceUntil=Date.now()+3000;renderAdmin(true);setTimeout(()=>$m('modGroupNameEn')?.select(),20)}catch(e){alert(e.message)}finally{persistDepth=Math.max(0,persistDepth-1);if(b)b.disabled=false}
   }
   function visibleAssignmentItems(){
     const q=($m('modifierAssignSearch')?.value||'').trim().toLowerCase(),cat=$m('modifierAssignCategory')?.value||'';
@@ -310,7 +308,7 @@
     if(sku&&Object.prototype.hasOwnProperty.call(a,sku))ids=(a[sku]||[]).slice();
     else if(useCategoryDefaults){const ref=(typeof MENU!=='undefined'?MENU:[]).find(i=>i.category===category&&Object.prototype.hasOwnProperty.call(a,i.sku));if(ref)ids=(a[ref.sku]||[]).slice()}
     itemPickerSelection=new Set(ids);
-    const list=sortedGroups(raw).filter(g=>g.active!==false);
+    const list=sortedGroups(raw).filter(g=>g.active!==false&&g.salesChannels!=='website');
     root.innerHTML=list.length?`<div class="item-modifier-picker-summary"><b>${itemPickerSelection.size} group${itemPickerSelection.size===1?'':'s'} attached</b><span>Check or uncheck groups. Prices and options remain centrally managed.</span></div><div class="item-modifier-picker-list">${list.map(g=>`<label class="item-modifier-picker-row ${itemPickerSelection.has(g.id)?'selected':''}"><input type="checkbox" data-item-group="${esc(g.id)}" ${itemPickerSelection.has(g.id)?'checked':''}><div><b>${esc(groupLabel(g))}</b><span>${(g.options||[]).filter(o=>o.active!==false).map(o=>`${esc(optionLabel(o))}${Number(o.price)>0?' +'+moneyText(o.price):''}`).join(' · ')||'No options yet'}</span></div><em>${g.type==='single'?'Single':'Multiple'}${g.required?' · Required':''}</em></label>`).join('')}</div>`:'<div class="info-box">No shared modifier groups exist yet. Create one from the Modifier Groups tab.</div>';
     root.querySelectorAll('[data-item-group]').forEach(cb=>cb.onchange=()=>{cb.checked?itemPickerSelection.add(cb.dataset.itemGroup):itemPickerSelection.delete(cb.dataset.itemGroup);renderItemPickerSelectionClasses()});
   }
@@ -321,7 +319,7 @@
     persist(raw,action,detail).catch(e=>{if(tries>0&&/Unknown menu SKU/i.test(e.message||''))setTimeout(()=>persistWithRetry(raw,action,detail,tries-1),700);else alert(e.message)});
   }
   async function saveItemAssignments(oldSku,newSku){
-    const raw=ensureSystem(),a=assignments(raw),ids=[...itemPickerSelection].filter(id=>groups(raw).some(g=>g.id===id));
+    const raw=ensureSystem(),a=assignments(raw),ids=[...itemPickerSelection].filter(id=>groups(raw).some(g=>g.id===id&&g.salesChannels!=='website'));
     if(oldSku&&oldSku!==newSku){delete a[oldSku];delete raw[oldSku]}
     a[newSku]=ids;delete raw[newSku];raw[ASSIGN_KEY]=a;
     await persist(raw,'Menu item modifier assignments updated',`${newSku} · ${ids.length} groups`);
@@ -343,7 +341,7 @@
     const panel=$m('modifierAssignmentsPanel');
     if(panel.classList.contains('hidden')||$m('adminModifiers').classList.contains('hidden')||currentRole()!=='Admin')return;
     const groupSelect=$m('bulkModifierGroupSelect'),category=$m('bulkModifierCategory');
-    const groupId=groupSelect.value,categoryName=category.value,list=backendLoaded?sortedGroups(raw):[];
+    const groupId=groupSelect.value,categoryName=category.value,list=backendLoaded?sortedGroups(raw).filter(group=>group.salesChannels!=='website'):[];
     groupSelect.replaceChildren(...list.map(group=>new Option(groupLabel(group),group.id)));
     if(list.some(group=>group.id===groupId))groupSelect.value=groupId;
     else bulkSelection.clear();
@@ -492,10 +490,8 @@
   function removeItemRefsFromRaw(raw,sku){if(!raw||typeof raw!=='object')return raw;const a=raw[ASSIGN_KEY];if(a&&typeof a==='object')delete a[sku];delete raw[sku];return raw}
 
   function bind(){
-    $m('newModifierGroupBtn')?.addEventListener('click',createGroup);
-    $m('importModifierExcelBtn')?.addEventListener('click',openModifierImport);$m('downloadModifierTemplateBtn')?.addEventListener('click',downloadModifierTemplate);$m('refreshModifierCatalogBtn')?.addEventListener('click',()=>{clearEditorDirty();loadBackendCatalog(true).then(()=>renderAdmin(true))});
+    $m('importModifierExcelBtn')?.addEventListener('click',openModifierImport);$m('downloadModifierTemplateBtn')?.addEventListener('click',downloadModifierTemplate);
     $m('closeModifierImport')?.addEventListener('click',closeModifierImport);$m('cancelModifierImport')?.addEventListener('click',closeModifierImport);$m('modifierImportFile')?.addEventListener('change',readModifierImport);$m('modifierImportMode')?.addEventListener('change',()=>{if($m('modifierImportFile')?.files?.length)readModifierImport()});$m('applyModifierImport')?.addEventListener('click',applyModifierImport);
-    $m('modifierGroupSearch')?.addEventListener('input',renderGroupList);
     $m('bulkModifierGroupSelect').addEventListener('change',()=>{
       bulkSelection.clear();
       bulkFeedback();
@@ -523,6 +519,8 @@
     $m('openModifierGroupsFromItem')?.addEventListener('click',()=>{$m('menuEditorModal')?.classList.add('hidden');document.querySelector('[data-atab="modifiers"]')?.click()});
   }
 
-  window.CCModifierGroups={ensureSystem,resolveItemMods,renderAdmin,renderItemPicker,saveItemAssignments,migrateItemSku,removeItemRefs,removeItemRefsFromRaw,openBulkAssignments,resetBulkAssignments,loadBackendCatalog};
+  window.CCModifierGroups={ensureSystem,resolveItemMods,renderAdmin,renderItemPicker,saveItemAssignments,migrateItemSku,removeItemRefs,removeItemRefsFromRaw,openBulkAssignments,resetBulkAssignments,loadBackendCatalog,openGroup,
+    readChannels:()=>modifierApi('GET',null,'channels'),writeChannel:body=>modifierApi('POST',body),
+    acceptChannelSnapshot(snapshot){snapshotToRaw(snapshot);backendLoaded=true}};
   bind();
 })();

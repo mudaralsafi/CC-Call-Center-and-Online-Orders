@@ -127,6 +127,8 @@ async function main() {
       options: [{ id: 'qa-shared-choice', nameEn: 'Cabbage salad', nameAr: 'سلطة لهانة',
         price: 250, repeatable: true, maxQuantity: 3, active: true }] };
     const sharedAssignments = { 'CC-1001': [sharedGroup.id] };
+    const scopedGroups = [];
+    const websiteAssignments = [];
     const expectedAssignmentWrites = [];
     const availabilityWrites = [];
     let onlineGroup = { id: 'qa-online-group', item_id: item.id, name_en: 'Online extras', name_ar: 'إضافات أونلاين',
@@ -165,22 +167,45 @@ async function main() {
           areas: [onlineArea], branches: [{ id: 'qa-branch', legacy_name: 'Naseem' }],
           providers: [{ id: 'qa-provider', code: 'demo', name_en: 'Demo Provider', provider_type: 'in_house', active: true }],
           items: [item, ...onlineOnly], categories: siteCategories, coreCategories,
-          modifierGroups: [shared, onlineGroup], modifierOptions: [sharedOption, onlineOption],
+          modifierGroups: websiteAssignments.some(entry => entry.code === sharedGroup.id && entry.itemId === item.id && entry.mode === 'hide')
+            ? [onlineGroup] : [shared, onlineGroup], modifierOptions: [sharedOption, onlineOption],
           theme: { draft_config: draft, published_config: published, published_at: '2026-11-26T12:00:00Z',
             draft_updated_at: hasDraft ? '2026-11-27T12:00:00Z' : '2026-11-26T12:00:00Z' }
         } });
       }
       if (endpoint === 'city-center-modifier-admin-api') {
         assert.equal(token, 'qa-admin');
+        if (req.method() === 'POST') {
+          const body = req.postDataJSON();
+          if (body.action === 'create-group') {
+            assert.equal(body.channels, 'website');
+            scopedGroups.push({ id: body.code, nameEn: body.nameEn, nameAr: body.nameAr, salesChannels: body.channels,
+              type: 'multi', minSelect: 0, maxSelect: 99, active: true, options: [] });
+            return route.fulfill({ json: { code: body.code } });
+          }
+          assert.equal(body.action, 'website-assignment');
+          const index = websiteAssignments.findIndex(entry => entry.code === body.code && entry.itemId === body.itemId);
+          assert.equal(body.expected, websiteAssignments[index]?.mode || 'inherit');
+          if (index >= 0) websiteAssignments.splice(index, 1);
+          if (body.mode !== 'inherit') websiteAssignments.push({ code: body.code, itemId: body.itemId, mode: body.mode });
+          return route.fulfill({ json: { mode: body.mode } });
+        }
         if (req.method() === 'PUT') {
           const body = req.postDataJSON();
           const expected = expectedAssignmentWrites.length ? expectedAssignmentWrites.shift() : sharedAssignments['CC-1001'];
           assert.deepEqual(body.assignments['CC-1001'], expected);
           Object.assign(sharedAssignments, body.assignments);
-          assert.equal(body.groups.length, 1);
+          assert.equal(body.groups.length, 1 + scopedGroups.length);
           sharedGroup = body.groups[0];
         }
-        return route.fulfill({ json: { groups: [sharedGroup], assignments: sharedAssignments } });
+        const snapshot = { groups: [sharedGroup, ...scopedGroups], assignments: sharedAssignments };
+        if (url.searchParams.get('view') === 'channels') Object.assign(snapshot, {
+          websiteItems: [item, ...onlineOnly].map(siteItem => ({ id: siteItem.id, sku: siteItem.sku,
+            nameEn: siteItem.name_en, nameAr: siteItem.name_ar, callSku: siteItem.base_sku, active: siteItem.is_active })),
+          websiteAssignments, legacyWebsiteGroups: [{ id: onlineGroup.id, itemId: item.id,
+            nameEn: onlineGroup.name_en, nameAr: onlineGroup.name_ar, active: true }]
+        });
+        return route.fulfill({ json: snapshot });
       }
       if (endpoint === 'modifier-group' && req.method() === 'POST') {
         assert.equal(token, 'qa-admin');
@@ -410,6 +435,9 @@ async function main() {
       throw new Error(`${error.message}\nCatalog: ${await catalog.innerText()}\nPage errors: ${errors.join('; ')}`);
     });
     assert.equal(await linked.count(), 1);
+    assert.deepEqual(await linked.locator('.cc-menu-catalog-modifiers small').allTextContents(), [
+      'Call Center · 1', 'Customer website · 2'
+    ]);
     assert.equal(await page.locator('#menuSharedActions summary').getByText('More', { exact: true }).count(), 0);
     const bulkEdit = catalog.getByRole('button', { name: 'Bulk Edit Items' });
     const bulkMenu = page.locator('#bulkMenuModal');
@@ -676,10 +704,16 @@ async function main() {
     assert.equal(await page.locator('#adminNavigation [data-customer-channel-tab="modifiers"]').count(), 0);
     const sharedModifiers = page.locator('#modifierSharedCatalog');
     const onlineModifiers = page.locator('#modifierOnlineCatalog');
-    const sharedModifierView = page.getByRole('button', { name: 'Shared modifiers', exact: true });
-    const onlineModifierView = page.getByRole('button', { name: 'Online modifiers', exact: true });
-    assert.equal(await sharedModifierView.getAttribute('aria-pressed'), 'true');
-    await sharedModifiers.locator('[data-mod-group="qa-shared-group"]').click();
+    const modifierCatalog = page.locator('#modifierChannelCatalog');
+    const modifierRow = title => modifierCatalog.locator('[data-modifier-row]').filter({ has: page.getByText(title, { exact: true }) });
+    const sharedRow = modifierRow('Shared sides');
+    const websiteOnlyRow = modifierRow('Online extras');
+    const backToModifiers = page.getByRole('button', { name: 'Back to modifier groups', exact: true });
+    await sharedRow.getByText('2 items · Uses Call Center rules', { exact: true }).waitFor().catch(async error => {
+      throw new Error(`${error.message}\nModifier catalog: ${await modifierCatalog.innerText()}\nPage errors: ${errors.join('; ')}`);
+    });
+    await websiteOnlyRow.getByText('1 item · Own settings', { exact: true }).waitFor();
+    await sharedRow.getByRole('button', { name: 'Edit group' }).click();
     const sharedChoice = sharedModifiers.locator('[data-option-id="qa-shared-choice"]');
     await sharedModifiers.locator('#modGroupMin').fill('2');
     await sharedModifiers.locator('#modGroupMax').fill('4');
@@ -691,7 +725,8 @@ async function main() {
     await page.locator('#appNoticeOk').click();
     assert.equal(sharedGroup.options[0].repeatable, true);
     assert.equal(sharedGroup.options[0].maxQuantity, 2);
-    const assignmentsView = page.getByRole('button', { name: 'Assignments', exact: true });
+    await backToModifiers.click();
+    const assignmentsView = page.getByRole('button', { name: 'Call Center Bulk Assignments', exact: true });
     await assignmentsView.click();
     const assignmentsPanel = page.locator('#modifierAssignmentsPanel');
     await assignmentsPanel.getByRole('heading', { name: 'Modifier Group Assignments', exact: true }).waitFor();
@@ -721,11 +756,29 @@ async function main() {
     assert(await assignmentsPanel.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.evaluate(() => CCI18N.setLanguage('en'));
-    await onlineModifierView.click();
-    assert.equal(await onlineModifierView.getAttribute('aria-pressed'), 'true');
+    await backToModifiers.click();
+    await sharedRow.getByRole('button', { name: 'Website items', exact: true }).click();
+    const websiteAssignment = page.locator('#modifierWebsiteAssignments [data-website-item="qa-online-item"]');
+    await websiteAssignment.getByText('Inherited from Call Center').waitFor();
+    await websiteAssignment.getByRole('combobox').selectOption('hide');
+    await websiteAssignment.getByRole('button', { name: 'Save', exact: true }).click();
+    await websiteAssignment.getByText('Hidden on website').waitFor();
+    assert.equal(websiteAssignments[0].mode, 'hide');
+    assert.deepEqual(sharedAssignments['CC-1001'], [sharedGroup.id]);
+    await backToModifiers.click();
+    const stillVisible = onlineOnly.filter(listing => listing.is_active && sharedAssignments[listing.base_sku]?.includes(sharedGroup.id)).length;
+    await sharedRow.getByText(stillVisible + (stillVisible === 1 ? ' item' : ' items') + ' · Uses Call Center rules', { exact: true }).waitFor();
+    await sharedRow.getByRole('button', { name: 'Website items', exact: true }).click();
+    await websiteAssignment.getByRole('combobox').selectOption('inherit');
+    await websiteAssignment.getByRole('button', { name: 'Save', exact: true }).click();
+    await websiteAssignment.getByText('Inherited from Call Center').waitFor();
+    assert.equal(websiteAssignments.length, 0);
+    await backToModifiers.click();
+    await websiteOnlyRow.getByRole('button', { name: 'Edit group' }).click();
     assert.equal(await modifiersNav.getAttribute('aria-current'), 'page');
     assert.equal(await page.locator('#newModifierGroupBtn').isVisible(), false);
     const groupSelector = onlineModifiers.getByRole('combobox', { name: 'Modifier group', exact: true });
+    await groupSelector.selectOption('qa-online-shared-alias');
     await onlineModifiers.getByText('Choose 2 to 4', { exact: true }).waitFor();
     const inheritedChoice = onlineModifiers.locator('.cc-channel-table-row').filter({ hasText: 'Cabbage salad' });
     assert.match(await inheritedChoice.innerText(), /500 IQD/);
@@ -734,9 +787,9 @@ async function main() {
     await page.keyboard.press('Control+k');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'ccModifierGroupSelect');
     await onlineModifiers.getByRole('button', { name: 'Open shared Modifiers' }).click();
-    assert.equal(await sharedModifierView.getAttribute('aria-pressed'), 'true');
+    await modifierCatalog.waitFor();
     assert.equal(await onlineModifiers.isVisible(), false);
-    await onlineModifierView.click();
+    await websiteOnlyRow.getByRole('button', { name: 'Edit group' }).click();
     await groupSelector.selectOption(onlineGroup.id);
     assert.equal(await groupSelector.locator('optgroup[label="Online-only groups"] option').count(), 1);
     await onlineModifiers.getByRole('spinbutton', { name: 'Maximum Selections' }).fill('3');
@@ -749,12 +802,23 @@ async function main() {
     assert.equal(sharedGroup.maxSelect, 4);
     assert.equal(sharedGroup.options[0].price, 500);
     await page.evaluate(() => CCI18N.setLanguage('ar'));
-    await page.getByRole('button', { name: 'إضافات الطلبات أونلاين', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'الإضافات', exact: true, level: 1 }).waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
     assert(await onlineModifiers.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.evaluate(() => CCI18N.setLanguage('en'));
-    console.log('PASS one Modifiers section supports shared limits, repeat quantities, shared prices, and online-only edits');
+    await backToModifiers.click();
+    await page.locator('#newModifierGroupBtn').click();
+    await page.locator('#modifierCreateForm input[value="website"]').check();
+    await page.locator('#newModifierNameEn').fill('Website-only test group');
+    await page.locator('#newModifierNameAr').fill('مجموعة الموقع التجريبية');
+    await page.locator('#modifierCreateForm button[type="submit"]').click();
+    await sharedModifiers.getByRole('heading', { name: 'Website-only test group', exact: true }).waitFor();
+    assert.equal(await sharedModifiers.locator('[data-mod-editor-tab="assign"]').count(), 0);
+    await backToModifiers.click();
+    await modifierRow('Website-only test group').getByRole('button', { name: 'Website items', exact: true }).waitFor();
+    assert.equal(await modifierRow('Website-only test group').getByRole('button', { name: 'Call Center items', exact: true }).count(), 0);
+    console.log('PASS one modifier catalog supports scoped creation, shared rules, and website assignment overrides');
 
     await page.locator('#adminNavigation summary').filter({ hasText: 'Branches & Delivery' }).click();
     await page.locator('#adminNavigation [data-atab="areas"]').click();
