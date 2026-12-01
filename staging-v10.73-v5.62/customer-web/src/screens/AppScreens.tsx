@@ -1,6 +1,6 @@
 import React from 'react';
 import { sx } from '../lib/sx';
-import { fill, formatIraqiPhone } from '../lib/format';
+import { fill, formatIraqiPhone, PHONE_CODE_LENGTH } from '../lib/format';
 import { orderProgress } from '../app/orderStatus';
 import { ImageArea } from '../components/ImageArea';
 import { DeliveryNotice, Storefront } from './Storefront';
@@ -570,15 +570,17 @@ export function AppScreens(v: ViewModel) {
     {v.profileEdit && <main className="cc-profile-edit" data-screen-label="Edit profile">
       <header className="cc-action-page-header">
         <button type="button" className="cc-round-back" onClick={v.closeProfile} aria-label={T['common.back']}><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="m12 19 7-7-7-7M5 12h14" /></svg></button>
-        <h1>{T['profile.edit']}</h1>
+        <h1>{T[v.accountSetup ? 'auth.completeAccount' : 'profile.edit']}</h1>
       </header>
       <span className="cc-profile-edit-avatar" aria-hidden="true">{v.profileName.slice(0, 1)}</span>
-      <form onSubmit={(event) => { event.preventDefault(); v.saveProfile(); }}>
+      {v.accountSetup && !v.addrPhone ? <div className="cc-account-setup-status">
+        {v.loadingAccountSetup ? <p role="status">{T['auth.loadingAccount']}</p> :
+          <button type="button" className="cc-handoff-primary" onClick={v.retryAccountSetup}>{T['auth.retryAccount']}</button>}
+      </div> : <form onSubmit={(event) => { event.preventDefault(); v.saveProfile(); }}>
         <label>{T['profile.name']}<input value={v.profileEditName} onChange={v.onProfileName} autoComplete="name" maxLength={160} /></label>
         <label>{T['common.phoneLabel']}<input value={formatIraqiPhone(v.addrPhone)} dir="ltr" readOnly /> <small>{T['profile.phoneHint']}</small></label>
-        <label>{T['profile.optionalEmail']}<input type="email" value={v.profileEmail} dir="ltr" readOnly /></label>
-        <button className="cc-handoff-primary" type="submit" disabled={!v.canSaveProfile}>{T['profile.save']}</button>
-      </form>
+        <button className="cc-handoff-primary" type="submit" disabled={!v.canSaveProfile}>{T[v.accountSetup ? 'auth.finishAccount' : 'profile.save']}</button>
+      </form>}
     </main>}
 
     {v.isAccount ? (<>
@@ -636,30 +638,56 @@ export function AppScreens(v: ViewModel) {
     <h1 data-cc-element="sign-in.h1.006">{T['signin.line1']}<br />{T['signin.line2']}</h1>
     <div data-cc-element="sign-in.div.005">{T['signin.kicker']}</div>
     </div>
-    <div data-cc-element="sign-in.div.007" style={sx("padding:20px 16px 0")}>
-    <h6 data-cc-element="sign-in.h6.008" style={sx("margin:0 0 7px;font-size:11px;color:var(--color-neutral-600)")}>{T['auth.email']}</h6>
-    <input data-cc-element="sign-in.input.009" type="email" inputMode="email" autoComplete="email" dir="ltr" value={v.email} onChange={v.onEmail} placeholder="name@example.com" style={sx("width:100%;box-sizing:border-box;border:1px solid var(--color-divider);background:#fff;padding:14px;font-size:15px;font-weight:600")} />
-    {v.authError ? <p data-cc-element="sign-in.p.010" role="alert" style={sx("margin:12px 0 0;font-size:11.5px;color:var(--color-accent-700);font-weight:700")}>{v.authError}</p> : null}
-    <p data-cc-element="sign-in.p.011" style={sx("margin:12px 0 0;font-size:11.5px;color:var(--color-neutral-700);line-height:1.7")}>{T['signin.legal']}</p>
+    <form onSubmit={event => { event.preventDefault(); v.sendOtp(); }}>
+    <div data-cc-element="sign-in.div.007" className="cc-signin-form">
+    <h6 data-cc-element="sign-in.h6.008" id="customer-sign-in-phone-label">{T['common.phoneLabel']}</h6>
+    <div className="cc-signin-phone" dir="ltr">
+      <span aria-hidden="true">🇮🇶 <b>+964</b></span>
+      <input data-cc-element="sign-in.input.009" type="tel" inputMode="tel" autoComplete="tel-national" aria-labelledby="customer-sign-in-phone-label" dir="ltr"
+        value={v.phoneInput} onChange={v.onPhone} placeholder="770 123 4567" maxLength={28} disabled={v.busy} />
     </div>
-    <div data-cc-element="sign-in.div.012" style={sx("padding:20px 16px 24px")}><button data-cc-element="sign-in.button.013" disabled={v.busy} onClick={v.sendOtp} style={sx(`display:flex;align-items:center;justify-content:center;width:100%;border:0;cursor:pointer;font:800 13px var(--font-heading);padding:16px 14px;background:${v.otpSendBg};color:${v.otpSendFg}`)}>{T['auth.continue']}<svg data-cc-element="sign-in.svg.014" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="m15 18-6-6 6-6"></path></svg></button></div>
+    {v.authError ? <p data-cc-element="sign-in.p.010" role="alert" style={sx("margin:12px 0 0;font-size:11.5px;color:var(--color-accent-700);font-weight:700")}>{v.authError}</p> : null}
+    </div>
+    <div data-cc-element="sign-in.div.012" className="cc-auth-submit">
+      <button data-cc-element="sign-in.button.013" type="submit" disabled={!v.canSendCode} style={{background:v.otpSendBg,color:v.otpSendFg}}>{T[v.busy ? 'otp.sending' : 'signin.sendCode']}<svg data-cc-element="sign-in.svg.014" aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="m15 18-6-6 6-6"></path></svg></button>
+      <p data-cc-element="sign-in.p.011" className="cc-signin-legal">{T['signin.legal']}</p>
+    </div>
+    </form>
     </div>
     </>) : null}
     
     {v.isOtp ? (<>
-    <div data-cc-element="password.div.001" data-cc-section="auth.password" data-screen-label="Password" style={sx("flex:1;display:flex;flex-direction:column")}>
-    <div data-cc-element="password.div.002" data-cc-section="header" style={sx("display:flex;align-items:center;justify-content:space-between;padding:11px 16px;border-bottom:1px solid var(--cc-line)")}>
-    <button data-cc-element="password.button.003" onClick={v.goSignin} style={sx("background:none;border:0;padding:0;cursor:pointer;display:flex")}><svg data-cc-element="password.svg.004" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#201e1d" strokeWidth="2.4" strokeLinecap="round"><path d="m12 19 7-7-7-7"></path><path d="M5 12h14"></path></svg></button>
-    <span data-cc-element="password.span.005" style={sx("font:800 12px var(--font-heading)")}>{T['auth.password']}</span>
-    <span data-cc-element="password.span.006" style={sx("width:20px")}></span>
+    <div data-cc-element="password.div.001" data-cc-section="auth.password" data-screen-label="Verification code" className="cc-phone-code-page">
+    <div data-cc-element="password.div.002" data-cc-section="header" className="cc-phone-code-header">
+    <button data-cc-element="password.button.003" type="button" className="cc-round-back" onClick={v.changeSignInPhone} disabled={v.busy} aria-label={T['otp.changePhone']}><svg data-cc-element="password.svg.004" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="m12 19 7-7-7-7M5 12h14"></path></svg></button>
+    <span data-cc-element="password.span.005">{T['otp.title']}</span>
+    <span data-cc-element="password.span.006" aria-hidden="true"></span>
     </div>
-    <div data-cc-element="password.div.007" style={sx("padding:24px 16px 0")}>
-    <h3 data-cc-element="password.h3.008" style={sx("margin:0;font-size:22px;line-height:1.3")}>{T['auth.enterPassword']}</h3>
-    <p data-cc-element="password.p.009" style={sx("margin:9px 0 0;font-size:12.5px;color:var(--color-neutral-700);line-height:1.7;direction:ltr;text-align:start")}>{v.email}</p>
-    <input data-cc-element="password.input.010" type="password" autoComplete="current-password" dir="ltr" value={v.password} onChange={v.onPassword} style={sx("width:100%;box-sizing:border-box;border:1px solid var(--color-divider);background:#fff;padding:15px;font-size:16px;font-weight:600;margin-top:20px")} />
-    {v.authError ? <p data-cc-element="password.p.011" role="alert" style={sx("margin:12px 0 0;font-size:11.5px;color:var(--color-accent-700);font-weight:700")}>{v.authError}</p> : null}
+    <form onSubmit={event => { event.preventDefault(); v.verifyOtp(); }}>
+    <div data-cc-element="password.div.007" className="cc-phone-code-content">
+    <h3 data-cc-element="password.h3.008">{T['otp.heading']}</h3>
+    <p data-cc-element="password.p.009">{T['otp.sentTo']} <bdi dir="ltr">{v.sentPhone}</bdi></p>
+    <label className="cc-phone-code-field" dir="ltr">
+      {Array.from({ length: PHONE_CODE_LENGTH }, (_, index) => <span key={index} aria-hidden="true"
+        data-current={index === v.code.length}>{v.code[index] || ''}</span>)}
+      <input data-cc-element="password.input.010" type="text" inputMode="numeric" autoComplete="one-time-code" aria-label={T['otp.title']}
+        value={v.code} onChange={v.onCode} disabled={v.busy} />
+    </label>
+    <div className="cc-phone-code-keypad">
+      {['1','2','3','4','5','6','7','8','9','0',''].map(digit => <button type="button" key={digit} onClick={()=>v.pressCodeKey(digit)}
+        aria-label={digit || T['otp.eraseDigit']} disabled={v.busy}>{digit || '⌫'}</button>)}
     </div>
-    <div data-cc-element="password.div.012" style={sx("padding:20px 16px 24px;margin-top:auto")}><button data-cc-element="password.button.013" disabled={v.busy} onClick={v.verifyOtp} style={sx(`display:flex;align-items:center;justify-content:space-between;width:100%;border:0;cursor:pointer;font:800 13px var(--font-heading);padding:16px 14px;background:${v.verifyBg};color:${v.verifyFg}`)}>{v.busy ? T['auth.signingIn'] : T['auth.signIn']}<svg data-cc-element="password.svg.014" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="m15 18-6-6 6-6"></path></svg></button></div>
+    <div className="cc-phone-code-resend">
+      {T['otp.noCode']} <button type="button" disabled={v.resendIn > 0 || v.busy} onClick={v.sendOtp}>
+        {v.resendIn ? fill(T['otp.resendCountdown'], { seconds: v.resendIn }) : T['otp.resend']}
+      </button>
+    </div>
+    {v.authError ? <p data-cc-element="password.p.011" className="cc-phone-code-error" role="alert">{v.authError}</p> : null}
+    </div>
+    <div data-cc-element="password.div.012" className="cc-auth-submit"><button data-cc-element="password.button.013" type="submit" disabled={!v.canVerifyCode} style={{background:v.verifyBg,color:v.verifyFg}}>
+      {T[v.busy ? 'otp.checking' : 'otp.verify']}<svg data-cc-element="password.svg.014" aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="m15 18-6-6 6-6"></path></svg>
+    </button></div>
+    </form>
     </div>
     </>) : null}
     

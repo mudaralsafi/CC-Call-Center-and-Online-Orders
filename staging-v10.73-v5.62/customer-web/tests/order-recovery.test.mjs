@@ -6,7 +6,7 @@ globalThis.localStorage = storage(); globalThis.sessionStorage = storage();
 globalThis.document = { hidden: false };
 globalThis.window = {
   location: { pathname: '/' },
-  history: { state: null, pushState() {}, replaceState(value) { this.state = value; } },
+  history: { state: null, pushState(value) { this.state = value; }, replaceState(value) { this.state = value; } },
   scrollTo() {},
   setTimeout, clearTimeout,
   CC_CONFIG: { supabaseUrl: 'https://fixture.invalid' },
@@ -43,8 +43,8 @@ test('refresh restores cart quantities, repeat modifiers, item and order notes; 
   localStorage.setItem('cc.customer.cart.v1:broken','bad json'); assert.deepEqual(readDraft('broken'),emptyDraft());
   saveDraft('other-user',{cart:[],orderNote:'',promo:''}); session('other-user'); assert.deepEqual(app().state.cart,[]);
 });
-test('cart storage excludes other React state fields, including sign-in password', () => {
-  saveDraft('qa-user',{cart:[line],orderNote:'QA',promo:'',password:'do-not-persist',profile:{private:'test'},history:[{}]});
+test('cart storage excludes other React state fields, including the verification code', () => {
+  saveDraft('qa-user',{cart:[line],orderNote:'QA',promo:'',code:'do-not-persist',profile:{private:'test'},history:[{}]});
   assert.deepEqual(Object.keys(JSON.parse(localStorage.getItem('cc.customer.cart.v1:qa-user'))).sort(),['cart','orderNote','promo']);
 });
 test('partial reorder persists valid review entries without affecting another account or discarding the cart', () => {
@@ -81,10 +81,14 @@ test('reorder requires a new selection when saved choices exceed the current com
 });
 test('guest cart is persisted under the signed-in account before guest storage is removed', async () => {
   localStorage.removeItem('cc.customer.session.v1'); saveDraft('guest',{cart:[line],orderNote:'guest note',promo:''});
-  const a=app();a.state.email='qa@example.invalid';a.state.password='fixture-only-password';a.loadAccount=async()=>({id:'qa-customer'});
-  globalThis.fetch=async()=>new Response(JSON.stringify({access_token:'fixture-only',expires_in:3600,user:{id:'first-sign-in'}}));
-  await a.submitPassword();assert.deepEqual(readDraft('first-sign-in').cart,[line]);assert.deepEqual(readDraft('guest'),emptyDraft());
-  assert.equal(localStorage.getItem('cc.customer.cart.v1:first-sign-in').includes('fixture-only-password'),false);
+  const a=app();a.state.sentPhone='+9647701234567';a.state.code='314159';a.loadAccount=async()=>({id:'qa-customer',phone:'+9647701234567',firstName:'Test',lastName:'Customer'});
+  globalThis.fetch=async (url,init)=>{
+    assert.equal(url,'https://fixture.invalid/auth/v1/verify');
+    assert.deepEqual(JSON.parse(init.body),{phone:'+9647701234567',token:'314159',type:'sms'});
+    return new Response(JSON.stringify({access_token:'fixture-only',refresh_token:'fixture-refresh',expires_in:3600,user:{id:'first-sign-in'}}));
+  };
+  await a.submitPhoneCode();assert.deepEqual(readDraft('first-sign-in').cart,[line]);assert.deepEqual(readDraft('guest'),emptyDraft());
+  assert.equal(localStorage.getItem('cc.customer.cart.v1:first-sign-in').includes('314159'),false);
 });
 test('lost create response survives refresh and resends exactly the same payload and id', async () => {
   session(); journal(); saveDraft('qa-user',{cart:[line],orderNote:'original note',promo:''});

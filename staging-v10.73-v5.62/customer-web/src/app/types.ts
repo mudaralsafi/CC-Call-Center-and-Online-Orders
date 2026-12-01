@@ -106,8 +106,6 @@ export interface HistoryRowVM {
   status: string; needsSupport: boolean; overdue: boolean; eta: number | null; reorder: Handler;
   detailsHref: string | null; detailsLabel: string;
 }
-export interface OtpBoxVM { ch: string; bc: string; bg: string }
-export interface KeypadKeyVM { label: string; bg: string; fg: string; press: Handler }
 
 /**
  * Every named value the approved design's markup reads, in the order AppScreens uses
@@ -245,15 +243,18 @@ export interface ViewModel {
   notificationsEnabled: boolean; notifBg: string; notifKnob: string; notifJustify: string; toggleNotif: Handler;
 
   /* auth */
-  email: string; password: string; onEmail: InputHandler; onPassword: InputHandler;
+  phoneInput: string; code: string; onPhone: InputHandler; onCode: InputHandler;
+  sentPhone: string; canSendCode: boolean; canVerifyCode: boolean; resendIn: number;
+  accountSetup: boolean; retryAccountSetup: Handler; loadingAccountSetup: boolean;
+  changeSignInPhone: Handler;
+  pressCodeKey: (digit: string) => void;
   authError: string; accountActionLabel: string; isSignedIn: boolean; profileName: string;
-  profileEdit: boolean; profileEditName: string; profileEmail: string;
+  profileEdit: boolean; profileEditName: string;
   accountLanguage: boolean;
   complaintOpen: boolean; complaintOrderNo: string | null; goComplaint: Handler;
   goOrderComplaint: (orderNo: string) => void;
   openProfile: Handler; closeProfile: Handler; onProfileName: InputHandler; saveProfile: Handler; canSaveProfile: boolean;
   otpSendBg: string; otpSendFg: string; sendOtp: Handler;
-  otpBoxes: OtpBoxVM[]; keys: KeypadKeyVM[];
   verifyBg: string; verifyFg: string; verifyOtp: Handler;
 
   busy: boolean; error: string; dismissError: Handler; toggleLanguage: Handler;

@@ -47,3 +47,6 @@ verify_jwt = false
 
 [functions.city-center-user-delete]
 verify_jwt = false
+
+[functions.city-center-whatsapp-auth-hook]
+verify_jwt = false
