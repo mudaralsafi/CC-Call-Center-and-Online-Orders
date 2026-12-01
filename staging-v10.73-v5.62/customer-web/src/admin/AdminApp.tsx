@@ -284,7 +284,7 @@ function SectionsEditor({ draft, lang, edit }: { draft: CCConfig; lang: Locale; 
     'cart.lines':['أصناف السلة','Cart items'], 'cart.orderNote':['ملاحظة الطلب','Order note'], 'cart.upsell':['أكمل وجبتك','Upsell'], 'cart.promo':['رمز الخصم','Promo code'], 'cart.summary':['ملخص السلة','Cart summary'], 'cart.actionBar':['زر إتمام الطلب','Checkout bar'],
     'checkout.eta':['وقت الوصول','ETA'], 'checkout.address':['عنوان التوصيل','Delivery address'], 'checkout.time':['موعد التوصيل','Delivery time'], 'checkout.payment':['طريقة الدفع','Payment method'], 'checkout.lines':['أصناف الطلب','Order items'], 'checkout.totals':['إجمالي الطلب','Order totals'],
     'confirm.page':['صفحة التأكيد','Confirmation'], 'area.saved':['العناوين المحفوظة','Saved addresses'], 'area.picker':['اختيار المنطقة','Area picker'], 'address.map':['خريطة العنوان','Address map'], 'address.form':['حقول العنوان','Address form'],
-    'orders.page':['صفحة الطلبات','Orders page'], 'account.page':['صفحة الحساب','Account page'], 'auth.signin':['تسجيل الدخول','Sign in'], 'auth.password':['كلمة المرور','Password'], bottomNav:['التنقل السفلي','Bottom navigation'],cartBar:['شريط السلة','Cart bar'],
+    'orders.page':['صفحة الطلبات','Orders page'], 'account.page':['صفحة الحساب','Account page'], 'auth.signin':['تسجيل الدخول','Sign in'], 'auth.password':['رمز التحقق','Verification code'], bottomNav:['التنقل السفلي','Bottom navigation'],cartBar:['شريط السلة','Cart bar'],
     splash:['شاشة البداية','Splash'], orderTracking:['التتبع الموسع','Extended tracking'], hamburgerMenu:['القائمة الجانبية','Side menu'],footer:['تذييل الصفحة','Footer'],
   };
   const keys = Object.keys(defaultConfig.sections).sort((a, b) => draft.sections[a].order - draft.sections[b].order);

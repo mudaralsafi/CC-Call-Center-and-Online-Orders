@@ -116,12 +116,13 @@ test('early delivery lookup is read-only, scoped to an owned address, and return
   assert.equal((await request()).status, 503);
 });
 
-test('customer authentication is real email and password authentication', () => {
-  assert.match(gateway, /token\?grant_type=password/);
-  assert.match(gateway, /signInCustomer/);
-  assert.match(ordering, /signInCustomer\(this\.state\.email/);
-  assert.match(screens, /type="email"/);
-  assert.match(screens, /type="password"/);
+test('customer authentication sends and verifies real phone codes through Supabase', () => {
+  assert.match(gateway, /requestPhoneAuth\('otp', \{ phone, create_user: true \}\)/);
+  assert.match(gateway, /requestPhoneAuth\('verify', \{ phone, token, type: 'sms' \}\)/);
+  assert.match(ordering, /verifyCustomerWhatsAppCode\(sentPhone, code\)/);
+  assert.match(screens, /type="tel"/);
+  assert.match(screens, /autoComplete="one-time-code"/);
+  assert.doesNotMatch(screens, /type="email"|type="password"/);
   assert.doesNotMatch(ordering, /fakeOtp|demoOtp|Math\.random\(\).*otp/i);
 });
 

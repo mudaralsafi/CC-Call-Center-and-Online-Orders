@@ -122,11 +122,12 @@ function runtime(): Required<RuntimeConfig> {
 }
 
 export class CustomerRequestError extends Error {
-  constructor(message: string, public status: number) { super(message); }
+  constructor(message: string, public status: number, public code = '') { super(message); }
 }
 async function responseJson(response: Response) {
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new CustomerRequestError(String(body?.error || body?.message || `Request failed (${response.status})`), response.status);
+  if (!response.ok) throw new CustomerRequestError(String(body?.error || body?.message || body?.msg || `Request failed (${response.status})`),
+    response.status, String(body?.error_code || ''));
   return body;
 }
 
@@ -421,18 +422,32 @@ function tokenExpiresSoon(session: CustomerSession) {
   return !expiresAt || expiresAt * 1000 < Date.now() + 45_000;
 }
 
-export async function signInCustomer(email: string, password: string) {
+async function requestPhoneAuth(action: 'otp' | 'verify', body: JsonObject) {
   const c = runtime();
-  const response = await fetch(`${c.supabaseUrl}/auth/v1/token?grant_type=password`, {
+  const response = await fetch(`${c.supabaseUrl}/auth/v1/${action}`, {
     signal: AbortSignal.timeout(20_000),
     method: 'POST',
     headers: publicHeaders({ 'content-type': 'application/json' }),
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify(body),
   });
-  const session = await responseJson(response) as CustomerSession;
+  return responseJson(response);
+}
+
+export async function sendCustomerWhatsAppCode(phone: string) {
+  // The project's Send SMS hook routes phone OTPs exclusively to WhatsApp Cloud API.
+  await requestPhoneAuth('otp', { phone, create_user: true });
+}
+
+export async function verifyCustomerWhatsAppCode(phone: string, token: string) {
+  // Supabase uses the phone OTP type for both WhatsApp and SMS verification.
+  const session = await requestPhoneAuth('verify', { phone, token, type: 'sms' }) as CustomerSession;
+  const userId = session?.user?.id;
+  if (!session?.access_token || !session.refresh_token || !userId) {
+    throw new Error('Missing verified customer session');
+  }
   if (session.expires_in && !session.expires_at) session.expires_at = Math.floor(Date.now() / 1000) + session.expires_in;
   saveCustomerSession(session);
-  return session;
+  return userId;
 }
 
 export async function refreshCustomerSession() {

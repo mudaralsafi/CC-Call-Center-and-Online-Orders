@@ -2,7 +2,7 @@ import React from 'react';
 import { draftKey, emptyDraft, readDraft, saveDraft, type CartLine, type PendingOrder, type ReorderReviewLine } from './orderDraft';
 import { AppScreens } from '../screens/AppScreens';
 import { customizeTree } from '../config/appearance';
-import { money, fill, formatIraqiPhone } from '../lib/format';
+import { money, fill, formatIraqiPhone, normalizeIraqiMobile, westernDigits, PHONE_CODE_LENGTH } from '../lib/format';
 import { pathFor, parsePath, returnOrderNumber, validOrderNumber } from './router';
 import { categoryIllustration } from './categoryIllustration';
 import { groupCatalogProducts, type CatalogProduct } from './catalogProducts';
@@ -12,8 +12,8 @@ import { activeOrder, deliveryEstimate, orderProgress, orderStatus } from './ord
 import type { Screen } from './types.routes';
 import type {
   AddressLabelVM, AreaRowVM, CartLineVM, CategoryStripVM, Dir, GroupVM,
-  HistoryRowVM, KeypadKeyVM, Locale, MenuItemVM, ModifierCounts, ModifierSelection,
-  ModifierValue, OptionVM, OtpBoxVM, QuotaBarVM, SavedAddressVM, UpsellItemVM, UpsellTabVM,
+  HistoryRowVM, Locale, MenuItemVM, ModifierCounts, ModifierSelection,
+  ModifierValue, OptionVM, QuotaBarVM, SavedAddressVM, UpsellItemVM, UpsellTabVM,
   ViewModel,
 } from './types';
 import type { CCConfig, ItemConfig, L10n, ModifierGroupConfig } from '../config/schema';
@@ -24,7 +24,8 @@ import {
   CustomerRequestError,
   getOrderingAvailability,
   readCustomerSession,
-  signInCustomer,
+  sendCustomerWhatsAppCode,
+  verifyCustomerWhatsAppCode,
   signOutCustomer,
   type ConfirmedDeliveryPin,
   type CustomerAddress,
@@ -182,8 +183,10 @@ interface State {
   areaIdx: number;
   promo: string;
   promoIssue: PromoIssue | null;
-  email: string;
-  password: string;
+  phoneInput: string;
+  code: string;
+  sentPhone: string;
+  resendAvailableAt: number;
   authError: string;
   busy: boolean;
   error: string;
@@ -232,6 +235,12 @@ type AddressAvailability = { address: CustomerAddress } & (
 
 type ItemEdit = { kind: 'cart' | 'reorder'; id: string };
 type ItemEditorValues = Pick<State, 'qty' | 'sel' | 'notes' | 'reviewItemOptions'>;
+type AccountDestination = { screen: Screen; orderNo?: string };
+const PHONE_RESEND_SECONDS = 60;
+
+function profileComplete(profile: CustomerProfile | null) {
+  return Boolean(profile?.firstName && profile.lastName && profile.phone);
+}
 
 export class OrderingApp extends React.Component<Props, State> {
   private submitting = false;
@@ -245,6 +254,7 @@ export class OrderingApp extends React.Component<Props, State> {
   private reorderRequest: { scope: string } | null = null;
   private trackingTimer?: number;
   private trackingClock?: number;
+  private phoneResendTimer?: number;
   private trackingRequest: { scope: string; screen: Screen; target: string } | null = null;
   private historyPageRequest: { scope: string; cursor: CustomerHistoryCursor } | null = null;
   private historyRefreshOffset = 0;
@@ -265,8 +275,10 @@ export class OrderingApp extends React.Component<Props, State> {
     areaIdx: 0,
     promo: this.restored.promo,
     promoIssue: null,
-    email: '',
-    password: '',
+    phoneInput: '',
+    code: '',
+    sentPhone: '',
+    resendAvailableAt: 0,
     authError: '',
     busy: false,
     error: '',
@@ -471,7 +483,10 @@ export class OrderingApp extends React.Component<Props, State> {
     window.addEventListener('offline', this.refreshTracking);
     document.addEventListener('visibilitychange', this.onTrackingVisibility);
     void this.restorePending();
-    if (readCustomerSession()) void this.loadAccount();
+    if (readCustomerSession()) {
+      if (this.accountDestination()) void this.retryAccountSetup();
+      else void this.loadAccount();
+    }
   }
   componentWillUnmount() {
     this.availabilityRequest += 1;
@@ -487,6 +502,7 @@ export class OrderingApp extends React.Component<Props, State> {
     document.removeEventListener('visibilitychange', this.onTrackingVisibility);
     window.clearTimeout(this.trackingTimer);
     window.clearTimeout(this.trackingClock);
+    window.clearTimeout(this.phoneResendTimer);
     this.trackingRequest = null;
     this.historyPageRequest = null;
     this.reorderRequest = null;
@@ -575,16 +591,16 @@ export class OrderingApp extends React.Component<Props, State> {
     if (this.state.addressRemoval) this.setState({ addressRemoval: null });
     this.itemEdit = null;
     const userId = readCustomerSession()?.user?.id;
-    const returnTo = screen === 'password' && !this.state.email && returnOrderNumber(window.location.search);
-    if (returnTo) {
-      this.showSignInFor('orders', returnTo);
+    const routeState = window.history.state;
+    const returnTo = returnOrderNumber(window.location.search);
+    if (screen === 'phone-code' && !this.state.sentPhone) {
+      this.showSignInFor(routeState?.afterAuth || (returnTo ? 'orders' : 'menu'), returnTo ?? undefined);
       return;
     }
     if (['checkout', 'confirm', 'complaint'].includes(screen) && !userId) {
       this.showSignInFor(screen === 'confirm' ? 'orders' : screen, orderNo);
       return;
     }
-    const routeState = window.history.state;
     const edit: ItemEdit | undefined = routeState?.itemEdit;
     if (screen === 'item' && edit) {
       const item = this.itemByKey(itemKey ?? null);
@@ -606,6 +622,7 @@ export class OrderingApp extends React.Component<Props, State> {
     }
     this.setState(state => ({
       screen, itemKey: itemKey ?? state.itemKey, addressPickerOpen: false,
+      desiredAfterAuth: screen === 'signin' ? routeState?.afterAuth || state.desiredAfterAuth : state.desiredAfterAuth,
       priceReview: screen === 'checkout' ? state.priceReview : null,
       viewedOrderNo: orderNo ?? null, orderUnavailable: false, trackingInterrupted: false,
       lastOrder: screen === 'confirm'
@@ -615,15 +632,16 @@ export class OrderingApp extends React.Component<Props, State> {
   };
 
   private showSignInFor(screen: Screen, orderNo?: string) {
-    window.history.replaceState({ screen: 'signin' }, '', pathFor('signin', orderNo));
+    window.history.replaceState({ screen: 'signin', afterAuth: screen }, '', pathFor('signin', orderNo));
     this.setState({ screen: 'signin', desiredAfterAuth: screen, addressPickerOpen: false,
       viewedOrderNo: null, orderUnavailable: false, trackingInterrupted: false, lastOrder: null });
   }
 
   private push(screen: Screen, key?: string | null) {
     const path = pathFor(screen, key ?? undefined);
-    const current = window.location.pathname + ((screen === 'signin' || screen === 'password') ? window.location.search ?? '' : '');
-    if (current !== path) window.history.pushState({ screen }, '', path);
+    const authScreen = screen === 'signin' || screen === 'phone-code';
+    const current = window.location.pathname + (authScreen ? window.location.search ?? '' : '');
+    if (current !== path) window.history.pushState(authScreen ? { screen, afterAuth: this.state.desiredAfterAuth } : { screen }, '', path);
   }
 
   private go(screen: Screen) {
@@ -1067,8 +1085,11 @@ export class OrderingApp extends React.Component<Props, State> {
     try {
       const response = await customerRequest<{ customer: CustomerProfile }>('profile-update', { firstName, lastName });
       if (scope !== this.scope) return;
-      this.setState({ profile: response.customer, profileEditName: null, busy: false });
-      if (this.state.screen === 'profile') this.go('account');
+      this.setState({ profile: response.customer, profileEditName: null, busy: false }, () => {
+        const destination = this.accountDestination();
+        if (destination && profileComplete(response.customer)) this.resumeAccount(destination);
+        else if (this.state.screen === 'profile') this.go('account');
+      });
     } catch (cause) {
       if (scope === this.scope) this.fail(cause);
     }
@@ -1467,8 +1488,9 @@ export class OrderingApp extends React.Component<Props, State> {
       this.push('signin');
       return;
     }
-    if (!this.state.profile?.firstName || !this.state.profile?.lastName || !this.state.profile?.phone) {
-      this.setState({ error: this.props.locale === 'ar' ? 'يجب إكمال الاسم ورقم الهاتف في حساب Staging أولاً.' : 'Complete the name and phone number in your Staging account first.' });
+    if (!profileComplete(this.state.profile)) {
+      this.showAccountSetup({ screen: 'checkout' });
+      if (!this.state.profile) void this.retryAccountSetup();
       return;
     }
     if (!this.currentAddress()) { this.openAddressPicker(); return; }
@@ -1692,53 +1714,118 @@ export class OrderingApp extends React.Component<Props, State> {
     } catch (cause) { if (sameAccount()) this.fail(cause); }
   };
 
-  private continueEmail = () => {
-    const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(this.state.email.trim());
-    if (!valid) { this.setState({ authError: this.props.locale === 'ar' ? 'أدخل بريداً إلكترونياً صحيحاً.' : 'Enter a valid email address.' }); return; }
-    const orderNo = returnOrderNumber(window.location.search);
-    this.setState({ screen: 'password', authError: '' }); this.push('password', orderNo);
+  private resendIn() {
+    return Math.max(0, Math.ceil((this.state.resendAvailableAt - Date.now()) / 1000));
+  }
+
+  private refreshResendCountdown = () => {
+    window.clearTimeout(this.phoneResendTimer);
+    if (!this.resendIn()) return;
+    this.phoneResendTimer = window.setTimeout(() => {
+      this.forceUpdate();
+      this.refreshResendCountdown();
+    }, 1000);
   };
 
-  private submitPassword = async () => {
-    if (this.state.password.length < 8 || this.state.busy) {
-      if (this.state.password.length < 8) this.setState({ authError: this.props.locale === 'ar' ? 'كلمة المرور يجب أن تكون 8 أحرف على الأقل.' : 'Password must be at least 8 characters.' });
+  private changeSignInPhone = () => {
+    if (this.state.busy) return;
+    this.setState({ screen: 'signin', code: '', authError: '' });
+    this.push('signin', returnOrderNumber(window.location.search));
+  };
+
+  private sendPhoneCode = async () => {
+    const { screen, phoneInput, sentPhone, busy } = this.state;
+    const phone = screen === 'phone-code' ? sentPhone : normalizeIraqiMobile(phoneInput);
+    if (busy || !phone) return;
+    const orderNo = returnOrderNumber(window.location.search);
+    if (phone === sentPhone && this.resendIn()) {
+      if (screen === 'signin') {
+        this.setState({ screen: 'phone-code', authError: '' });
+        this.push('phone-code', orderNo);
+      }
       return;
     }
-    const orderNo = returnOrderNumber(window.location.search);
     this.setState({ busy: true, authError: '' });
     try {
-      await signInCustomer(this.state.email.trim().toLowerCase(), this.state.password);
+      await sendCustomerWhatsAppCode(phone);
+      const stillSigningIn = this.state.screen === screen;
+      if (stillSigningIn) this.push('phone-code', orderNo);
+      this.setState({
+        sentPhone: phone, code: '', busy: false, resendAvailableAt: Date.now() + PHONE_RESEND_SECONDS * 1000,
+        screen: stillSigningIn ? 'phone-code' : this.state.screen,
+      }, this.refreshResendCountdown);
+    } catch (cause) {
+      const rateLimited = cause instanceof CustomerRequestError && cause.status === 429;
+      this.setState({ busy: false, authError: this.t[rateLimited ? 'otp.rateLimited' : 'otp.sendFailed'] });
+    }
+  };
+
+  private accountDestination(): AccountDestination | null {
+    const state = window.history.state;
+    return state?.screen === 'profile' ? state.accountDestination ?? null : null;
+  }
+
+  private showAccountSetup(destination: AccountDestination) {
+    window.history.replaceState({ screen: 'profile', accountDestination: destination }, '', pathFor('profile'));
+    this.setState({ screen: 'profile', signedIn: true, busy: false, profileEditName: null, error: '' });
+  }
+
+  private retryAccountSetup = async () => {
+    const destination = this.accountDestination();
+    if (!destination) return;
+    const scope = this.scope;
+    this.setState({ accountLoading: true, error: '' });
+    const profile = await this.loadAccount();
+    const current = this.accountDestination();
+    if (scope !== this.scope || current?.screen !== destination.screen || current?.orderNo !== destination.orderNo ||
+        !profileComplete(profile)) return;
+    this.resumeAccount(destination);
+  };
+
+  private resumeAccount({ screen: target, orderNo }: AccountDestination) {
+    const resume = target === 'checkout' ? 'cart' : target;
+    if (!orderNo) this.push(resume);
+    this.setState({ desiredAfterAuth: null, screen: resume }, () => {
+      if (orderNo) this.openOrder(orderNo);
+      else if (target === 'checkout') void this.reviewCheckout();
+      else if (resume === 'cart' && this.resumePromo) void this.applyPromo();
+    });
+  }
+
+  private submitPhoneCode = async () => {
+    const { sentPhone, code, busy } = this.state;
+    if (busy || !sentPhone || code.length !== PHONE_CODE_LENGTH) return;
+    const destination: AccountDestination = {
+      screen: this.state.desiredAfterAuth || 'menu',
+      orderNo: returnOrderNumber(window.location.search) ?? undefined,
+    };
+    this.setState({ busy: true, authError: '' });
+    try {
+      const scope = await verifyCustomerWhatsAppCode(sentPhone, code);
       const guest = this.scope === 'guest' ? { cart: this.state.cart, orderNote: this.state.orderNote, promo: this.state.promo } : null;
-      this.scope = readCustomerSession()?.user?.id || 'guest';
-      const draft = readDraft(this.scope);
+      const draft = readDraft(scope);
       const adopted = guest?.cart.length ? {
         cart: guest.cart.reduce(mergeCartLine, draft.cart),
         orderNote: guest.orderNote || draft.orderNote,
         promo: guest.promo || draft.promo,
         reorderReview: draft.reorderReview,
       } : draft;
-      saveDraft(this.scope, adopted);
+      saveDraft(scope, adopted);
+      this.scope = scope;
       this.historyPageRequest = null;
       this.reorderRequest = null;
       this.historyRefreshOffset = 0;
-      this.setState({ ...adopted, ...emptyHistory, quote: null, deliveryRecovery: null, priceReview: null, promoIssue: null, pendingOrder: null, lastOrder: null });
+      this.setState({ ...adopted, ...emptyHistory, quote: null, deliveryRecovery: null, priceReview: null, promoIssue: null,
+        pendingOrder: null, lastOrder: null, code: '', sentPhone: '', resendAvailableAt: 0, accountLoading: true });
       localStorage.removeItem(draftKey('guest'));
+      this.showAccountSetup(destination);
       await this.restorePending();
-      const profile = await this.loadAccount();
-      const target = this.state.desiredAfterAuth || 'menu';
-      const resume = target === 'checkout' ? 'cart' : target;
-      if (orderNo) {
-        this.setState({ signedIn: true, profile: profile || this.state.profile, busy: false, password: '', desiredAfterAuth: null },
-          () => this.openOrder(orderNo));
-        return;
-      }
-      this.push(resume);
-      this.setState({ signedIn: true, profile: profile || this.state.profile, busy: false, password: '', desiredAfterAuth: null, screen: resume }, () => {
-        if (target === 'checkout') void this.reviewCheckout();
-        else if (resume === 'cart' && this.resumePromo) void this.applyPromo();
-      });
+      await this.retryAccountSetup();
     } catch (cause) {
-      this.setState({ authError: cause instanceof Error ? cause.message : String(cause), busy: false });
+      const rateLimited = cause instanceof CustomerRequestError && cause.status === 429;
+      const invalidCode = cause instanceof CustomerRequestError && (cause.code === 'otp_expired' || [400, 403].includes(cause.status));
+      const key = rateLimited ? 'otp.rateLimited' : invalidCode ? 'otp.invalidCode' : 'otp.verifyFailed';
+      this.setState({ authError: this.t[key], busy: false });
     }
   };
 
@@ -1753,7 +1840,7 @@ export class OrderingApp extends React.Component<Props, State> {
     this.historyPageRequest = null;
     this.reorderRequest = null;
     this.historyRefreshOffset = 0;
-    this.setState({ ...emptyDraft(), ...emptyHistory, quote: null, deliveryRecovery: null, priceReview: null, promoIssue: null, pendingOrder: null, signedIn: false, accountLoading: false, profile: null, addresses: [], selectedAddressId: null, editingAddressId: null, addressRemoval: null, lastOrder: null, viewedOrderNo: null, orderUnavailable: false, screen: 'signin' });
+    this.setState({ ...emptyDraft(), ...emptyHistory, quote: null, deliveryRecovery: null, priceReview: null, promoIssue: null, pendingOrder: null, signedIn: false, accountLoading: false, profile: null, addresses: [], selectedAddressId: null, editingAddressId: null, addressRemoval: null, lastOrder: null, viewedOrderNo: null, orderUnavailable: false, screen: 'signin', authError: '', code: '', sentPhone: '', resendAvailableAt: 0 });
     this.push('signin');
   };
 
@@ -1971,7 +2058,7 @@ export class OrderingApp extends React.Component<Props, State> {
       isMenu: isLanding || s.screen === 'catalog', isItem: s.screen === 'item', isCart: s.screen === 'cart',
       isCheckout: s.screen === 'checkout', isConfirm: s.screen === 'confirm', isAddress: s.screen === 'address',
       isOrders: s.screen === 'orders', isAccount: s.screen === 'account' || (s.screen === 'profile' && !s.signedIn), isSignin: s.screen === 'signin',
-      isOtp: s.screen === 'password', isCats: s.screen === 'cats', isArea: s.screen === 'area',
+      isOtp: s.screen === 'phone-code', isCats: s.screen === 'cats', isArea: s.screen === 'area',
 
       /* home */
       isLanding, menuCurrent: s.screen === 'catalog' || s.screen === 'cats' || s.screen === 'item',
@@ -2301,14 +2388,30 @@ export class OrderingApp extends React.Component<Props, State> {
       toggleNotif: () => this.setState((p) => ({ notif: !p.notif })),
 
       /* auth */
-      email: s.email, password: s.password,
-      onEmail: (e: React.ChangeEvent<HTMLInputElement>) => this.setState({ email: e.target.value, authError: '' }),
-      onPassword: (e: React.ChangeEvent<HTMLInputElement>) => this.setState({ password: e.target.value, authError: '' }),
+      phoneInput: s.phoneInput, code: s.code,
+      onPhone: (e: React.ChangeEvent<HTMLInputElement>) => {
+        const input = westernDigits(e.target.value);
+        this.setState({ phoneInput: normalizeIraqiMobile(input).slice(4) || input, authError: '' });
+      },
+      onCode: (e: React.ChangeEvent<HTMLInputElement>) =>
+        this.setState({ code: westernDigits(e.target.value).replace(/\D/g, '').slice(0, PHONE_CODE_LENGTH), authError: '' }),
+      sentPhone: formatIraqiPhone(s.sentPhone),
+      canSendCode: Boolean(normalizeIraqiMobile(s.phoneInput)) && !s.busy,
+      canVerifyCode: s.code.length === PHONE_CODE_LENGTH && !s.busy,
+      resendIn: this.resendIn(),
+      changeSignInPhone: this.changeSignInPhone,
+      pressCodeKey: (digit: string) => this.setState(previous => ({
+        code: digit ? (previous.code + digit).slice(0, PHONE_CODE_LENGTH) : previous.code.slice(0, -1),
+        authError: '',
+      })),
       authError: s.authError,
       accountActionLabel: s.signedIn ? t['account.signOut'] : (this.props.locale === 'ar' ? 'تسجيل الدخول' : 'Sign in'),
       isSignedIn: s.signedIn,
       profileName: [s.profile?.firstName, s.profile?.lastName].filter(Boolean).join(' '),
       profileEdit: s.screen === 'profile' && s.signedIn,
+      accountSetup: Boolean(this.accountDestination()),
+      loadingAccountSetup: s.accountLoading,
+      retryAccountSetup: this.retryAccountSetup,
       accountLanguage: s.screen === 'language',
       complaintOpen: s.screen === 'complaint' && s.signedIn,
       complaintOrderNo: complaintOrder?.scope === this.scope && this.scope === readCustomerSession()?.user?.id &&
@@ -2316,20 +2419,17 @@ export class OrderingApp extends React.Component<Props, State> {
       goComplaint: () => this.openComplaint(),
       goOrderComplaint: (orderNo) => this.openComplaint(orderNo),
       profileEditName: s.profileEditName ?? [s.profile?.firstName, s.profile?.lastName].filter(Boolean).join(' '),
-      profileEmail: s.signedIn ? readCustomerSession()?.user?.email ?? '' : '',
       openProfile: this.openProfile,
       closeProfile: () => this.go('account'),
       onProfileName: (e: React.ChangeEvent<HTMLInputElement>) => this.setState({ profileEditName: e.target.value }),
       saveProfile: this.saveProfile,
-      canSaveProfile: !s.busy && Boolean(s.profileEditName?.trim().match(/^\S+\s+\S/)),
-      otpSendBg: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email.trim()) ? red : 'var(--color-neutral-300)',
-      otpSendFg: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email.trim()) ? '#fff' : 'var(--color-neutral-600)',
-      sendOtp: this.continueEmail,
-      otpBoxes: [] as OtpBoxVM[],
-      keys: [] as KeypadKeyVM[],
-      verifyBg: s.password.length >= 8 ? red : 'var(--color-neutral-300)',
-      verifyFg: s.password.length >= 8 ? '#fff' : 'var(--color-neutral-600)',
-      verifyOtp: this.submitPassword,
+      canSaveProfile: !s.busy && Boolean(s.profile && s.profileEditName?.trim().match(/^\S+\s+\S/)),
+      otpSendBg: normalizeIraqiMobile(s.phoneInput) ? red : 'var(--color-neutral-300)',
+      otpSendFg: normalizeIraqiMobile(s.phoneInput) ? '#fff' : 'var(--color-neutral-600)',
+      sendOtp: this.sendPhoneCode,
+      verifyBg: s.code.length === PHONE_CODE_LENGTH ? red : 'var(--color-neutral-300)',
+      verifyFg: s.code.length === PHONE_CODE_LENGTH ? '#fff' : 'var(--color-neutral-600)',
+      verifyOtp: this.submitPhoneCode,
 
       busy: s.busy,
       error: s.error,
@@ -2337,7 +2437,7 @@ export class OrderingApp extends React.Component<Props, State> {
       toggleLanguage: () => this.go('language'),
 
       /* shell */
-      showNav: sectionVisible(this.cfg, 'bottomNav') && !['signin', 'password', 'item', 'language', 'address'].includes(s.screen),
+      showNav: sectionVisible(this.cfg, 'bottomNav') && !['signin', 'phone-code', 'item', 'language', 'address'].includes(s.screen) && !this.accountDestination(),
       tabMenuW: tabOn('menu') ? 800 : 600,
       tabMenuSw: tabOn('menu') ? 2.4 : 1.9,
       tabCartW: tabOn('cart') ? 800 : 600,

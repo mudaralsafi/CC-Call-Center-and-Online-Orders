@@ -14,11 +14,17 @@ export function westernDigits(value: string): string {
   });
 }
 
+export const PHONE_CODE_LENGTH = 6;
+
+export function normalizeIraqiMobile(value: string): string {
+  const local = /^(?:(?:\+|00)?964|0)?(7[0-9]{9})$/.exec(westernDigits(value).replace(/[\s()-]/g, ''))?.[1];
+  return local ? '+964' + local : '';
+}
+
 /** Format an Iraqi mobile for display. Keep the original value for checkout and storage. */
 export function formatIraqiPhone(value: string): string {
-  const western = westernDigits(value);
-  const local = /^(?:(?:\+|00)?964|0)?(7[0-9]{9})$/.exec(western.replace(/[\s()-]/g, ''))?.[1];
-  return local ? `+964 ${local.slice(0, 3)} ${local.slice(3, 6)} ${local.slice(6)}` : western;
+  const local = normalizeIraqiMobile(value).slice(4);
+  return local ? `+964 ${local.slice(0, 3)} ${local.slice(3, 6)} ${local.slice(6)}` : westernDigits(value);
 }
 
 export function fill(template: string, vars: Record<string, string | number>): string {

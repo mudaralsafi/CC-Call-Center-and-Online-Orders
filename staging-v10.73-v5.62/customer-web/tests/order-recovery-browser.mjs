@@ -56,7 +56,17 @@ const mockCustomer=async route=>{
   }
   if(action==='city-center-customer-public-api')data=bootstrap;
   else if(action==='ordering-status')data={acceptingOrders};
-  else if(action==='token')data={access_token:'fixture-only',expires_at:Date.now()/1000+3600,user:{id:'newly-signed-in'}};
+  else if(action==='otp'){
+    assert.deepEqual(req.postDataJSON(),{phone:'+9647701234567',create_user:true});
+    data={};
+  }
+  else if(action==='verify'){
+    const body=req.postDataJSON();
+    assert.deepEqual({phone:body.phone,type:body.type},{phone:'+9647701234567',type:'sms'});
+    if(body.token!=='314159')return route.fulfill({status:403,json:{error_code:'otp_expired'}});
+    data={access_token:'fixture-only',refresh_token:'fixture-refresh',
+      expires_at:Date.now()/1000+3600,user:{id:'newly-signed-in',phone:body.phone}};
+  }
   else if(action==='profile'){
     await profilePause;
     data={customer,addresses};
@@ -447,15 +457,15 @@ try {
     await linked.goto(base+'/orders/CC-987?lang=en');
     await linked.waitForURL('**/sign-in?order=CC-987');
     await linked.reload();
-    await linked.locator('input[type="email"]').fill('owner@example.test');
-    await linked.getByRole('button',{name:'Continue',exact:true}).click();
-    await linked.waitForURL('**/password?order=CC-987');
+    await linked.locator('input[autocomplete="tel-national"]').fill('0770 123 4567');
+    await linked.getByRole('button',{name:'Send code',exact:true}).click();
+    await linked.waitForURL('**/verify-phone?order=CC-987');
     await linked.reload();
     await linked.waitForURL('**/sign-in?order=CC-987');
-    await linked.locator('input[type="email"]').fill('owner@example.test');
-    await linked.getByRole('button',{name:'Continue',exact:true}).click();
-    await linked.locator('input[type="password"]').fill('only-for-qa');
-    await linked.getByRole('button',{name:'Sign in',exact:true}).click();
+    await linked.locator('input[autocomplete="tel-national"]').fill('0770 123 4567');
+    await linked.getByRole('button',{name:'Send code',exact:true}).click();
+    await linked.locator('input[autocomplete="one-time-code"]').fill('314159');
+    await linked.getByRole('button',{name:'Verify and continue',exact:true}).click();
     await linked.waitForURL('**/orders/CC-987');
     await linked.getByText('2× Archived meal',{exact:true}).waitFor();
 
@@ -951,10 +961,10 @@ try {
     await apply.click();
     await promoPage.waitForURL('**/sign-in');
     assert.equal(promoQuotes.length, 0);
-    await promoPage.locator('input[type="email"]').fill('promo@example.test');
-    await promoPage.getByRole('button', { name: 'Continue', exact: true }).click();
-    await promoPage.locator('input[type="password"]').fill('fixture-password');
-    await promoPage.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await promoPage.locator('input[autocomplete="tel-national"]').fill('0770 123 4567');
+    await promoPage.getByRole('button', { name: 'Send code', exact: true }).click();
+    await promoPage.locator('input[autocomplete="one-time-code"]').fill('314159');
+    await promoPage.getByRole('button', { name: 'Verify and continue', exact: true }).click();
     await promoPage.waitForURL('**/cart');
     await promoPage.getByRole('dialog').getByRole('button', { name: 'Add a new address' }).click();
     await promoElement('address.input.027').fill('Fixture street');
@@ -1441,6 +1451,13 @@ try {
 
   const guest=await browser.newContext({viewport:{width:430,height:900},deviceScaleFactor:2});
   await guest.route('**/*',mockCustomer);
+  let guestProfile={...customer,firstName:'',lastName:''};
+  await guest.route('**/profile',route=>route.fulfill({json:{customer:guestProfile,addresses}}));
+  await guest.route('**/profile-update',route=>{
+    const {firstName,lastName}=route.request().postDataJSON();
+    guestProfile={...guestProfile,firstName,lastName};
+    return route.fulfill({json:{customer:guestProfile}});
+  });
   const guestPage=await guest.newPage();
   if(reviewScreens){
     await guestPage.goto(base+'/account?lang=ar');
@@ -1456,11 +1473,20 @@ try {
   await guestPage.locator('[data-cc-element="shared.button.004"]').click();
   await guestPage.locator('[data-cc-element="cart.button.088"]').click();
   await guestPage.waitForURL('**/sign-in');
-  await guestPage.locator('input[type="email"]').fill('guest@example.test');
-  await guestPage.getByRole('button',{name:'Continue',exact:true}).click();
-  await guestPage.locator('input[type="password"]').fill('only-for-qa');
+  await guestPage.locator('input[autocomplete="tel-national"]').fill('٠٧٧٠ ١٢٣ ٤٥٦٧');
+  await guestPage.getByRole('button',{name:'Send code',exact:true}).click();
+  assert.equal(await guestPage.getByRole('button',{name:/Resend in/}).isDisabled(),true);
+  await guestPage.locator('input[autocomplete="one-time-code"]').fill('123456');
+  await guestPage.getByRole('button',{name:'Verify and continue',exact:true}).click();
+  await guestPage.getByRole('alert').filter({hasText:'The code is incorrect or expired.'}).waitFor();
+  assert.equal(await guestPage.evaluate(()=>localStorage.getItem('cc.customer.session.v1')),null);
+  await guestPage.locator('input[autocomplete="one-time-code"]').fill('٣١٤١٥٩');
+  await guestPage.getByRole('button',{name:'Verify and continue',exact:true}).click();
+  await guestPage.getByRole('heading',{name:'Complete your account'}).waitFor();
+  await guestPage.reload();
+  await guestPage.locator('input[autocomplete="name"]').fill('Fixture Customer');
   deliveryUnavailable=true;
-  await guestPage.getByRole('button',{name:'Sign in',exact:true}).click();
+  await guestPage.getByRole('button',{name:'Save and continue',exact:true}).click();
   await guestPage.getByRole('alert').filter({hasText:'Delivery is temporarily unavailable for this address'}).waitFor();
   assert.match(guestPage.url(),/\/cart$/);
   deliveryUnavailable=false;

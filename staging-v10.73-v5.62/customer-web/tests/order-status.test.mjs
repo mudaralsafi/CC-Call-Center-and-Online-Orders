@@ -7,7 +7,7 @@ test('order links identify one order and retain only a valid order number throug
   for (const orderNo of ['12345', 'CC-987', '782a53c2-919f-421d-9579-5a40bbdc747e']) {
     assert.deepEqual(parsePath(pathFor('confirm', orderNo)), { screen: 'confirm', orderNo });
     assert.equal(returnOrderNumber(pathFor('signin', orderNo).split('?')[1]), orderNo);
-    assert.equal(returnOrderNumber(pathFor('password', orderNo).split('?')[1]), orderNo);
+    assert.equal(returnOrderNumber(pathFor('phone-code', orderNo).split('?')[1]), orderNo);
   }
   assert.deepEqual(parsePath('/orders'), { screen: 'orders' });
   assert.deepEqual(parsePath('/order-confirmed'), { screen: 'confirm' });

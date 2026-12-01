@@ -20,7 +20,7 @@ export const routes: { screen: Screen; path: string }[] = [
   { screen: 'profile', path: '/account/edit-profile' },
   { screen: 'language', path: '/account/language' },
   { screen: 'signin', path: '/sign-in' },
-  { screen: 'password', path: '/password' },
+  { screen: 'phone-code', path: '/verify-phone' },
 ];
 
 export const ADMIN_PATH = '/admin';
@@ -38,12 +38,13 @@ export function pathFor(screen: Screen, key?: string): string {
   const base = routes.find((r) => r.screen === screen)?.path ?? '/';
   const orderNo = validOrderNumber(key);
   if (screen === 'confirm' && orderNo) return '/orders/' + orderNo;
-  if ((screen === 'signin' || screen === 'password') && orderNo) return base + '?order=' + orderNo;
+  if ((screen === 'signin' || screen === 'phone-code') && orderNo) return base + '?order=' + orderNo;
   return base;
 }
 
 export function parsePath(pathname: string): { screen: Screen; itemKey?: string; orderNo?: string } {
   const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean === '/password') return { screen: 'signin' };
   if (clean.startsWith('/item/')) return { screen: 'item', itemKey: decodeURIComponent(clean.slice(6)) };
   if (clean.startsWith('/orders/')) {
     const orderNo = validOrderNumber(clean.slice('/orders/'.length));
