@@ -5,7 +5,7 @@
 <link href="order_submission_ui.css?v=10.83.0-staging" rel="stylesheet"/>
 <link href="assets/city-center-logo.png" rel="icon" type="image/png"/>
 <link href="styles.css?v=10.83.0-staging-unified-menu" rel="stylesheet"/><link href="dashboard_v10_56.css?v=10.73.0-staging-2" rel="stylesheet"/><link href="agent_ui_v10_57.css?v=10.83.0-staging-rejected-edit-reason" rel="stylesheet"/><link rel="stylesheet" href="delivery_settings.css?v=20261130-boundary-route-preview">
-<link rel="stylesheet" href="admin-redesign.css?v=10.83.0-staging-category-manager-redesign">
+<link rel="stylesheet" href="admin-redesign.css?v=10.83.0-staging-categories-page">
 </head><body data-admin-ui-version="10.83.0" class="login-view">
 <div class="topbar app-toolbar"><div class="topbar-brand-wrap"><button aria-label="Dashboard" class="brand-home-link" id="brandHomeButton" type="button"><img alt="City Center" class="topbar-logo" src="assets/city-center-logo.png"/></button><button aria-label="Device connection overview" class="session-chip brand-live-chip" id="liveChip" type="button">STAGING · offline</button><span class="global-last-update" id="globalLastUpdate">آخر تحديث: الآن</span></div>
 <nav aria-hidden="true" aria-label="Call center" class="call-center-nav hidden" id="callCenterNav">
@@ -198,6 +198,7 @@
         <summary>Menu &amp; Pricing</summary>
         <div class="cc-admin-nav-group-list">
           <button type="button" data-atab="pos"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg></span><span>Menu &amp; Prices</span></button>
+          <button type="button" data-atab="categories" aria-controls="adminCategories"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v12H4zM4 7l3-3h5l2 3M8 12h8m-8 4h5"/></svg></span><span>Categories</span></button>
           <button type="button" data-atab="modifiers"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6"/></svg></span><span>Modifiers</span></button>
         </div>
       </details>
@@ -381,7 +382,7 @@
         <div><span class="cc-admin-page-kicker">Menu &amp; Pricing</span><h1 id="adminMenuHeading">Menu &amp; Prices</h1></div>
         <div class="cc-page-actions admin-menu-actions" id="menuSharedActions">
           <details class="admin-action-menu"><summary>Import / Export</summary><div class="admin-action-menu-pop"><button id="menuImportBtn">Import Excel / CSV</button><button id="downloadLiveMenuBackupBtn">Download Backup</button></div></details>
-          <details class="admin-action-menu"><summary>More</summary><div class="admin-action-menu-pop"><button id="bulkMenuManageBtn">Bulk Manage</button><button id="bulkModifierAssignBtn">Assign Modifier Groups</button><button id="manageMenuDraftBtn">Manage Draft</button><button id="manageCategoriesBtn">Manage Categories</button></div></details>
+          <details class="admin-action-menu"><summary>More</summary><div class="admin-action-menu-pop"><button id="bulkMenuManageBtn">Bulk Manage</button><button id="bulkModifierAssignBtn">Assign Modifier Groups</button><button id="manageMenuDraftBtn">Manage Draft</button></div></details>
           <button class="cc-btn cc-btn-primary" id="addMenuItemBtn">+ Add Menu Item</button>
         </div>
       </header>
@@ -403,6 +404,82 @@
           <div class="cc-table-body" id="adminProductGrid"></div>
         </div></div>
       </div>
+    </section>
+
+    <section class="hidden cc-admin-page" id="adminCategories" aria-labelledby="adminCategoriesHeading">
+      <header class="cc-admin-page-head">
+        <div><span class="cc-admin-page-kicker">Menu &amp; Pricing</span><h1 id="adminCategoriesHeading" tabindex="-1">Categories</h1></div>
+        <div class="cc-page-actions" id="categoryPageActions">
+          <button class="cc-btn cc-btn-primary catalog-category-primary" id="openCategoryCreate" type="button"><span aria-hidden="true">+</span><span>Add category</span></button>
+        </div>
+      </header>
+      <div class="catalog-category-surface" id="categoryManagerBrowse">
+        <div class="catalog-category-toolbar">
+          <div class="cc-searchbox catalog-category-search">
+            <span class="catalog-search-icon" aria-hidden="true"></span>
+            <input id="categoryManagerSearch" type="search" aria-label="Search categories" placeholder="Search categories" autocomplete="off"/>
+          </div>
+          <div class="catalog-category-filterbar">
+            <div class="catalog-category-filters" role="group" aria-label="Filter categories">
+              <button type="button" data-category-filter="all" aria-pressed="true">All</button>
+              <button type="button" data-category-filter="call" aria-pressed="false">Call Center</button>
+              <button type="button" data-category-filter="website" aria-pressed="false">Customer website</button>
+              <button type="button" data-category-filter="inactive" aria-pressed="false">Inactive</button>
+            </div>
+            <span class="catalog-category-count" id="categoryManagerCount" role="status"></span>
+          </div>
+        </div>
+        <p id="categoryManagerFeedback" class="catalog-category-feedback" role="status" hidden></p>
+        <button id="retryCategoryLoad" class="catalog-category-secondary" type="button" hidden>Retry</button>
+        <table class="catalog-category-table">
+          <thead><tr><th scope="col">Category</th><th scope="col">Call Center</th><th scope="col">Customer website</th><th scope="col">Actions</th></tr></thead>
+          <tbody id="categoryManagerList"></tbody>
+        </table>
+      </div>
+      <section class="catalog-category-form-view catalog-category-surface" id="categoryManagerFormView" aria-labelledby="categoryEditorTitle" hidden>
+        <button class="catalog-category-back" id="backToCategoryList" type="button">Back to categories</button>
+        <h2 id="categoryEditorTitle">Add category</h2>
+        <form class="catalog-category-fields" id="categoryCreateForm" hidden>
+          <fieldset class="catalog-category-channel-choices">
+            <legend>Sales channels</legend>
+            <label><input type="radio" name="categoryChannel" value="call" checked/><span>Call Center</span></label>
+            <label><input type="radio" name="categoryChannel" value="website"/><span>Customer website</span></label>
+            <label><input type="radio" name="categoryChannel" value="both"/><span>Both channels</span></label>
+          </fieldset>
+          <label><span>Category name</span><input id="newCategoryName" dir="auto" maxlength="160" required/></label>
+          <div class="catalog-category-names" id="categoryWebsiteNames" hidden>
+            <label><span>Website Arabic name</span><input id="newCategoryWebsiteAr" maxlength="160" dir="rtl"/></label>
+            <label><span>Website English name</span><input id="newCategoryWebsiteEn" maxlength="160" dir="ltr"/></label>
+          </div>
+          <div class="catalog-category-form-actions">
+            <button class="catalog-category-primary" id="addCategoryBtn" type="submit">Add category</button>
+            <button class="catalog-category-secondary" data-category-cancel type="button">Cancel</button>
+          </div>
+        </form>
+        <form class="catalog-category-fields" id="categoryEditForm" hidden>
+          <div id="categoryCallFields" hidden>
+            <label><span>Category name</span><input id="editCallCategoryName" dir="auto" maxlength="160"/></label>
+            <div class="catalog-category-order">
+              <span id="categoryCallPosition"></span>
+              <button class="catalog-category-secondary" id="moveCategoryUp" type="button">Move up</button>
+              <button class="catalog-category-secondary" id="moveCategoryDown" type="button">Move down</button>
+            </div>
+          </div>
+          <div id="categorySiteFields" hidden>
+            <div class="catalog-category-names">
+              <label><span>Website Arabic name</span><input id="editSiteCategoryAr" maxlength="160" dir="rtl"/></label>
+              <label><span>Website English name</span><input id="editSiteCategoryEn" maxlength="160" dir="ltr"/></label>
+            </div>
+            <label class="catalog-category-visibility"><input id="editSiteCategoryActive" type="checkbox"/> <span>Visible on website</span></label>
+          </div>
+          <div class="catalog-category-form-actions">
+            <button class="catalog-category-primary" id="saveCategoryChanges" type="submit">Save changes</button>
+            <button class="catalog-category-secondary" data-category-cancel type="button">Cancel</button>
+            <button class="catalog-category-danger" id="deleteCallCategory" type="button" hidden>Delete category</button>
+          </div>
+        </form>
+        <p id="categoryEditorStatus" class="catalog-category-feedback" role="status" hidden></p>
+      </section>
     </section>
 
     <section class="hidden cc-admin-page modifier-admin-shell" id="adminModifiers">
@@ -505,84 +582,6 @@
 <button class="primary full" id="loginSubmit">LOGIN</button>
 </div></div>
 <div class="modal hidden" id="itemModal"><div class="modal-card"><div class="section-head"><div><h2 id="modalName"></h2></div><button class="icon" id="closeItem">×</button></div><label>Quantity</label><div class="qty-row"><button id="qtyMinus">−</button><input id="modalQty" min="1" type="number" value="1"/><button id="qtyPlus">+</button></div><div id="modifierArea"></div><label>Item Note</label><textarea id="itemNote" rows="3"></textarea><div class="modal-foot"><div><small>Line total</small><b id="lineTotal"></b></div><button class="primary" id="addItem">Add to Order</button></div></div></div>
-<div class="modal hidden" id="categoryManagerModal" role="dialog" aria-modal="true" aria-labelledby="categoryManagerTitle">
-  <div class="modal-card category-manager-card">
-    <header class="catalog-category-header">
-      <h2 id="categoryManagerTitle">Manage Categories</h2>
-      <button class="catalog-category-close" id="closeCategoryManager" type="button" aria-label="Close">×</button>
-    </header>
-    <div class="catalog-category-workspace">
-      <section id="categoryManagerBrowse">
-        <div class="catalog-category-toolbar">
-          <div class="catalog-category-search">
-            <span class="catalog-search-icon" aria-hidden="true"></span>
-            <input id="categoryManagerSearch" type="search" aria-label="Search categories" placeholder="Search categories" autocomplete="off"/>
-          </div>
-          <button class="catalog-category-primary" id="openCategoryCreate" type="button"><span aria-hidden="true">+</span><span>Add category</span></button>
-        </div>
-        <div class="catalog-category-filterbar">
-          <div class="catalog-category-filters" role="group" aria-label="Filter categories">
-            <button type="button" data-category-filter="all" aria-pressed="true">All</button>
-            <button type="button" data-category-filter="call" aria-pressed="false">Call Center</button>
-            <button type="button" data-category-filter="website" aria-pressed="false">Customer website</button>
-            <button type="button" data-category-filter="inactive" aria-pressed="false">Inactive</button>
-          </div>
-          <span class="catalog-category-count" id="categoryManagerCount" role="status"></span>
-        </div>
-        <p id="categoryManagerFeedback" class="catalog-category-feedback" role="status" hidden></p>
-        <button id="retryCategoryLoad" class="catalog-category-secondary" type="button" hidden>Retry</button>
-        <table class="catalog-category-table">
-          <thead><tr><th scope="col">Category</th><th scope="col">Call Center</th><th scope="col">Customer website</th><th scope="col">Actions</th></tr></thead>
-          <tbody id="categoryManagerList"></tbody>
-        </table>
-      </section>
-      <section class="catalog-category-form-view" id="categoryManagerFormView" hidden>
-        <button class="catalog-category-back" id="backToCategoryList" type="button">Back to categories</button>
-        <h3 id="categoryEditorTitle">Add category</h3>
-        <form class="catalog-category-fields" id="categoryCreateForm" hidden>
-          <fieldset class="catalog-category-channel-choices">
-            <legend>Sales channels</legend>
-            <label><input type="radio" name="categoryChannel" value="call" checked/><span>Call Center</span></label>
-            <label><input type="radio" name="categoryChannel" value="website"/><span>Customer website</span></label>
-            <label><input type="radio" name="categoryChannel" value="both"/><span>Both channels</span></label>
-          </fieldset>
-          <label><span>Category name</span><input id="newCategoryName" dir="auto" maxlength="160" required/></label>
-          <div class="catalog-category-names" id="categoryWebsiteNames" hidden>
-            <label><span>Website Arabic name</span><input id="newCategoryWebsiteAr" maxlength="160" dir="rtl"/></label>
-            <label><span>Website English name</span><input id="newCategoryWebsiteEn" maxlength="160" dir="ltr"/></label>
-          </div>
-          <div class="catalog-category-form-actions">
-            <button class="catalog-category-primary" id="addCategoryBtn" type="submit">Add category</button>
-            <button class="catalog-category-secondary" data-category-cancel type="button">Cancel</button>
-          </div>
-        </form>
-        <form class="catalog-category-fields" id="categoryEditForm" hidden>
-          <div id="categoryCallFields" hidden>
-            <label><span>Category name</span><input id="editCallCategoryName" dir="auto" maxlength="160"/></label>
-            <div class="catalog-category-order">
-              <span id="categoryCallPosition"></span>
-              <button class="catalog-category-secondary" id="moveCategoryUp" type="button">Move up</button>
-              <button class="catalog-category-secondary" id="moveCategoryDown" type="button">Move down</button>
-            </div>
-          </div>
-          <div id="categorySiteFields" hidden>
-            <div class="catalog-category-names">
-              <label><span>Website Arabic name</span><input id="editSiteCategoryAr" maxlength="160" dir="rtl"/></label>
-              <label><span>Website English name</span><input id="editSiteCategoryEn" maxlength="160" dir="ltr"/></label>
-            </div>
-            <label class="catalog-category-visibility"><input id="editSiteCategoryActive" type="checkbox"/> <span>Visible on website</span></label>
-          </div>
-          <div class="catalog-category-form-actions">
-            <button class="catalog-category-primary" id="saveCategoryChanges" type="submit">Save changes</button>
-            <button class="catalog-category-secondary" data-category-cancel type="button">Cancel</button>
-            <button class="catalog-category-danger" id="deleteCallCategory" type="button" hidden>Delete category</button>
-          </div>
-        </form>
-        <p id="categoryEditorStatus" class="catalog-category-feedback" role="status" hidden></p>
-      </section>
-    </div>
-  </div>
-</div>
 <div class="modal hidden cc-menu-editor-modal" id="menuEditorModal"><div class="modal-card menu-editor-card cc-menu-editor-card">
 <div class="cc-menu-editor-header">
   <div class="cc-menu-editor-title-wrap">
@@ -787,5 +786,5 @@
 <div aria-labelledby="deviceOverviewTitle" aria-modal="true" class="modal hidden" id="deviceOverviewModal" role="dialog"><div class="modal-card dashboard-info-modal-card device-overview-modal-card"><div class="section-head"><div><h2 id="deviceOverviewTitle">Branch Device Connections</h2><p id="deviceOverviewSubtitle">Android heartbeat status for every branch.</p></div><button class="icon" id="closeDeviceOverview" type="button">×</button></div><div class="device-overview-grid" id="deviceOverviewBody"></div><div class="dashboard-info-actions"><button class="primary" id="doneDeviceOverview" type="button">Done</button></div></div></div>
 <div class="modal hidden" id="actionModal"><div class="modal-card"><div class="section-head"><h2 id="actionTitle">Order Action</h2><button class="icon" id="closeAction">×</button></div><div id="actionBody"></div></div></div>
 <div class="print-ticket" id="printTicket"></div>
-<script src="order_reads.js?v=10.83.0-staging-closed-order-refresh"></script><script src="durable_outbox.js?v=10.83.0-staging-acceptance-race"></script><script src="app.js?v=10.83.0-staging-category-manager-redesign"></script><script src="customer_theme_defaults.js?v=10.79.0-staging"></script><script src="customer_channel_admin.js?v=10.83.0-staging-category-manager-redesign"></script><script src="menu_catalog_admin.js?v=10.83.0-staging-channel-categories-and-names"></script><script src="category_manager.js?v=10.83.0-staging-category-manager-redesign"></script><script src="modifier_groups.js?v=10.83.0-staging-unified-menu"></script><script integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" src="vendor/xlsx-0.20.3.min.js"></script><script src="area_import.js?v=20261127-shared-delivery"></script><script src="menu_bulk.js?v=10.75.0-staging"></script><script src="i18n.js?v=10.83.0-staging-category-manager-redesign"></script><script src="v9_features.js?v=10.83.0-staging-ordering-fixes"></script><script src="agent_ui_v10_57.js?v=10.75.0-staging"></script><script src="order_submission_ui.js?v=10.83.0-staging-acceptance-race"></script><script src="delivery_boundary_admin.js?v=20261130-boundary-route-preview"></script>
+<script src="order_reads.js?v=10.83.0-staging-closed-order-refresh"></script><script src="durable_outbox.js?v=10.83.0-staging-acceptance-race"></script><script src="app.js?v=10.83.0-staging-categories-page"></script><script src="customer_theme_defaults.js?v=10.79.0-staging"></script><script src="customer_channel_admin.js?v=10.83.0-staging-categories-page"></script><script src="menu_catalog_admin.js?v=10.83.0-staging-channel-categories-and-names"></script><script src="category_manager.js?v=10.83.0-staging-categories-page"></script><script src="modifier_groups.js?v=10.83.0-staging-unified-menu"></script><script integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" src="vendor/xlsx-0.20.3.min.js"></script><script src="area_import.js?v=20261127-shared-delivery"></script><script src="menu_bulk.js?v=10.75.0-staging"></script><script src="i18n.js?v=10.83.0-staging-categories-page"></script><script src="v9_features.js?v=10.83.0-staging-ordering-fixes"></script><script src="agent_ui_v10_57.js?v=10.75.0-staging"></script><script src="order_submission_ui.js?v=10.83.0-staging-acceptance-race"></script><script src="delivery_boundary_admin.js?v=20261130-boundary-route-preview"></script>
 </body></html>

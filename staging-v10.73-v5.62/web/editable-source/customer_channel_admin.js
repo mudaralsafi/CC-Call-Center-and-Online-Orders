@@ -353,7 +353,7 @@
     },
     clearSession(){
       pendingLoad=null;lastLoadedAt=0;
-      window.CCCategoryManager?.close(true);
+      window.CCCategoryManager?.reset();
       timeoutRequest=null;timeoutRevision=null;
       if(timeoutForm){
         timeoutForm.reset();timeoutFields.disabled=true;
