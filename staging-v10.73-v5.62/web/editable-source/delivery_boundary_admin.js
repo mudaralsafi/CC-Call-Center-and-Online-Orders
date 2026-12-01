@@ -163,6 +163,16 @@
     }).addTo(map);
   }
 
+  function renderPreviewStatus(statusLine, state) {
+    statusLine.textContent = {
+      loading: text('Loading boundary…', 'جارٍ تحميل الحدود…'),
+      published: text('Published boundary', 'الحدود المنشورة'),
+      draft: text('Draft boundary', 'مسودة الحدود'),
+      empty: text('No boundary drawn yet.', 'لم تُرسم حدود لهذه المنطقة بعد.'),
+      error: text('Could not load the boundary preview.', 'تعذّر تحميل معاينة الحدود.'),
+    }[state] || '';
+  }
+
   async function previewBoundary(area) {
     const container = el('PreviewMap');
     const statusLine = el('PreviewStatus');
@@ -175,7 +185,8 @@
     branches.replaceChildren();
     if (!area) { statusLine.textContent = ''; return; }
     renderBranches(area, branches);
-    statusLine.textContent = text('Loading boundary…', 'جارٍ تحميل الحدود…');
+    current.status = 'loading';
+    renderPreviewStatus(statusLine, current.status);
     try {
       const [L, saved] = await Promise.all([loadLeaflet(), window.CCCustomerChannelAdmin.loadDeliveryBoundary(area.id)]);
       if (preview !== current) return;
@@ -192,10 +203,11 @@
         const boundary = L.polygon(points.map(latLng), {color: published ? '#087643' : '#4f46a5', dashArray: published ? null : '6 4'}).addTo(map);
         map.fitBounds(boundary.getBounds(), {maxZoom: 16, padding: [24, 24], animate: false});
       }
-      statusLine.textContent = published ? text('Published boundary', 'الحدود المنشورة')
-        : points.length >= 3 ? text('Draft boundary', 'مسودة الحدود') : text('No boundary drawn yet.', 'لم تُرسم حدود لهذه المنطقة بعد.');
+      current.status = published ? 'published' : points.length >= 3 ? 'draft' : 'empty';
+      renderPreviewStatus(statusLine, current.status);
     } catch {
-      if (preview === current) statusLine.textContent = text('Could not load the boundary preview.', 'تعذّر تحميل معاينة الحدود.');
+      current.status = 'error';
+      if (preview === current) renderPreviewStatus(statusLine, current.status);
     }
   }
 
@@ -386,6 +398,11 @@
   document.getElementById('openDeliveryBoundary').onclick = () => open(zones().find(area => area.id === state.editingAreaRouteId));
   document.getElementById('closeDeliveryBoundary').onclick = requestClose;
   dialog.addEventListener('cancel', event => { event.preventDefault(); requestClose(); });
+  document.addEventListener('cc:languagechange', () => {
+    if (!preview?.area) return;
+    renderPreviewStatus(el('PreviewStatus'), preview.status);
+    renderBranches(preview.area, el('PreviewBranches'));
+  });
   dialog.addEventListener('close', () => {
     const finished = editor;
     finished?.map?.stop().remove();

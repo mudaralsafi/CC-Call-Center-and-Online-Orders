@@ -851,6 +851,7 @@ async function main() {
     const delivery = branchWebsite.getByRole('switch', {name:'Website Delivery'});
     const pickup = branchWebsite.getByRole('switch', {name:'Pickup'});
     assert(await delivery.isChecked());
+    assert.equal(await delivery.evaluate(input=>input.getBoundingClientRect().width),42);
     await pickup.uncheck();
     await branchWebsite.getByRole('button', {name:'Save Website Settings'}).click();
     await branchWebsite.getByText('Website settings saved.').waitFor();
@@ -965,6 +966,7 @@ async function main() {
     await page.evaluate(() => CCI18N.setLanguage('ar'));
     await page.locator('#areaRoutingRecord').getByRole('heading', {name:'حدود المنطقة'}).waitFor();
     await page.locator('#areaWebsiteSettings').getByRole('switch',{name:'إظهار المنطقة في موقع الطلبات'}).waitFor();
+    await page.locator('#deliveryBoundaryPreviewStatus').getByText('مسودة الحدود',{exact:true}).waitFor();
     assert.equal(await page.locator('#areaRoutingRecord').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
     await page.evaluate(() => CCI18N.setLanguage('en'));
     await page.setViewportSize({width:1280,height:900});

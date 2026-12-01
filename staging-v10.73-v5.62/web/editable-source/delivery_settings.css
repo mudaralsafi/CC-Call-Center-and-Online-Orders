@@ -48,13 +48,13 @@
   min-block-size: 47px;
   background: var(--admin-subtle, #f7f8fb);
 }
-#adminApp :is(#branchWebsiteSettings,#areaWebsiteSettings) .cc-switch-row input {
+#adminApp :is(#branchSettingsRecord #branchWebsiteSettings,#areaRoutingRecord #areaWebsiteSettings) .cc-switch-row input {
   appearance: none;
   display: flex;
   align-items: center;
   flex: 0 0 auto;
-  inline-size: 42px;
-  block-size: 24px;
+  inline-size: 42px !important;
+  block-size: 24px !important;
   margin: 0;
   padding: 2px;
   border: 1px solid #68748b;
@@ -85,6 +85,20 @@
   border: 0;
 }
 #adminApp #areaRoutingFields :is(.cc-field,.backup-branch-config) { margin-block-start: .65rem; }
+#adminApp #backupBranchConfig { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+#adminApp #backupBranchConfig .backup-config-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+#adminApp #backupBranchConfig .backup-config-row:not(:has([data-backup-branch]:checked)) .backup-priority-field { display: none; }
+#adminApp #backupBranchConfig .backup-config-row:has([data-backup-branch]:checked):has(.backup-priority-field:not(.hidden)) {
+  grid-column: 1 / -1;
+}
+#adminApp #backupBranchConfig .backup-priority-field input {
+  inline-size: 4.5rem;
+}
 #adminApp :is(.cc-website-record-message,#areaRouteMsg):empty { display: none; }
 #adminApp :is(.cc-website-record-message,#areaRouteMsg) { margin-block: .65rem 0; }
 #adminApp #deliveryChannelHost > section + section { margin-block-start: 1rem; }
