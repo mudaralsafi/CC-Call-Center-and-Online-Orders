@@ -96,9 +96,13 @@ async function main() {
     ];
     const testArea = { id: 'qa-area', area: 'Synthetic Area', branch: 'Naseem', fee: 2000, eta: 45,
       backupMode: 'manual', backups: [{ branch: 'Harithiya', rank: 1 }] };
-    const onlineArea = { id: 'qa-online-area', area: testArea.area, source_route_id: 'qa-route-uuid', name_en: testArea.area,
+    let onlineArea = { id: 'qa-online-area', area: testArea.area, source_route_id: 'qa-route-uuid', shared_area_key: testArea.id, name_en: testArea.area,
       name_ar: 'منطقة تجريبية', primary_branch_id: 'qa-branch', delivery_fee: 2000, base_eta_minutes: 45,
-      online_enabled: true, active: true, minimum_order: 0 };
+      online_enabled: true, active: true, minimum_order: 0, updated_at: 'area-v1' };
+    let onlineBranch = { id: 'qa-branch', branch_id: 'qa-branch', legacy_name: 'Naseem', name_en: 'Naseem', name_ar: 'النسيم',
+      active: true, accepting_orders: true, delivery_enabled: true, pickup_enabled: true };
+    const inactiveArea = { ...onlineArea, id: 'qa-inactive-area', source_route_id: 'qa-inactive-uuid',
+      shared_area_key: 'qa-inactive-route', area: 'Inactive Area', online_enabled: true, active: false };
     let boundary = { vertices: [], updatedAt: null, publishedVertices: null, publishedAt: null };
     let mapRouteState = 'backup';
     const mapRouteChecks = [];
@@ -164,7 +168,7 @@ async function main() {
           unifiedMenuWrites: true,
           categoryManagement: true,
           settings: { active: onlineActive },
-          areas: [onlineArea], branches: [{ id: 'qa-branch', legacy_name: 'Naseem' }],
+          areas: [onlineArea, inactiveArea], branches: [onlineBranch],
           providers: [{ id: 'qa-provider', code: 'demo', name_en: 'Demo Provider', provider_type: 'in_house', active: true }],
           items: [item, ...onlineOnly], categories: siteCategories, coreCategories,
           modifierGroups: websiteAssignments.some(entry => entry.code === sharedGroup.id && entry.itemId === item.id && entry.mode === 'hide')
@@ -172,6 +176,26 @@ async function main() {
           theme: { draft_config: draft, published_config: published, published_at: '2026-11-26T12:00:00Z',
             draft_updated_at: hasDraft ? '2026-11-27T12:00:00Z' : '2026-11-26T12:00:00Z' }
         } });
+      }
+      if (url.pathname.includes('/city-center-customer-admin-api/') && endpoint === 'branch') {
+        assert.equal(token, 'qa-admin');
+        const body = req.postDataJSON();
+        assert.equal(body.branchId, onlineBranch.id);
+        assert.equal(body.deliveryEnabled, true);
+        assert.equal(body.pickupEnabled, false);
+        onlineBranch = { ...onlineBranch, pickup_enabled: body.pickupEnabled };
+        return route.fulfill({ json: { branch: onlineBranch } });
+      }
+      if (url.pathname.includes('/city-center-customer-admin-api/') && endpoint === 'area') {
+        assert.equal(token, 'qa-admin');
+        const body = req.postDataJSON();
+        assert.equal(body.id, onlineArea.id);
+        assert.equal(body.updatedAt, 'area-v1');
+        assert.equal(body.active, false);
+        assert.equal(body.minimumOrder, '7000');
+        for (const field of ['area','primaryBranchId','deliveryFee','baseEtaMinutes']) assert.equal(field in body, false);
+        onlineArea = { ...onlineArea, online_enabled: body.active, active: body.active, minimum_order: Number(body.minimumOrder), updated_at: 'area-v2' };
+        return route.fulfill({ json: { area: onlineArea } });
       }
       if (endpoint === 'city-center-modifier-admin-api') {
         assert.equal(token, 'qa-admin');
@@ -821,21 +845,48 @@ async function main() {
     console.log('PASS one modifier catalog supports scoped creation, shared rules, and website assignment overrides');
 
     await page.locator('#adminNavigation summary').filter({ hasText: 'Branches & Delivery' }).click();
+    await page.locator('#adminNavigation [data-atab="branch"]').click();
+    await page.locator('[data-open-branch="Naseem"]').click();
+    const branchWebsite = page.locator('#branchWebsiteSettings');
+    const delivery = branchWebsite.getByRole('switch', {name:'Website Delivery'});
+    const pickup = branchWebsite.getByRole('switch', {name:'Pickup'});
+    assert(await delivery.isChecked());
+    assert.equal(await delivery.evaluate(input=>input.getBoundingClientRect().width),42);
+    await pickup.uncheck();
+    await branchWebsite.getByRole('button', {name:'Save Website Settings'}).click();
+    await branchWebsite.getByText('Website settings saved.').waitFor();
+    await page.locator('[data-bmstep="hours"]').click();
+    await page.locator('#hoursTable .hours-row').first().waitFor();
+    assert.equal(await pickup.isChecked(), false);
+    assert(await delivery.isChecked());
+    await page.locator('#backToBranchList').click();
+    const branchRow = page.getByRole('row').filter({has:page.locator('[data-open-branch="Naseem"]')});
+    assert.match(await branchRow.innerText(), /Enabled.*Disabled/s);
     await page.locator('#adminNavigation [data-atab="areas"]').click();
-    await page.locator('[data-delivery-view="delivery"]').click();
-    const onlineDelivery = page.locator('#deliveryChannelHost');
-    await onlineDelivery.getByRole('heading', { name: 'Online Delivery Areas' }).waitFor();
-    const areaCard = onlineDelivery.locator('article[data-cc-area-row="qa-online-area"]');
-    assert.equal(await areaCard.getByRole('spinbutton', { name: 'Delivery fee (IQD)' }).getAttribute('readonly'), '');
-    assert.equal(await areaCard.getByRole('spinbutton', { name: 'ETA (minutes)' }).getAttribute('readonly'), '');
-    assert.equal(await areaCard.locator('[data-field="primaryBranchId"]').count(), 0);
-    await page.locator('[data-delivery-view="branches"]').click();
-    await onlineDelivery.locator('article[data-cc-branch-row="qa-branch"]').getByRole('checkbox', { name: 'Pickup', exact: true }).waitFor();
-    await page.locator('[data-delivery-view="providers"]').click();
-    const providerType = onlineDelivery.locator('article[data-cc-provider-row="qa-provider"]').getByRole('combobox', { name: 'Type' });
+    await page.locator('#openDeliverySettings').click();
+    const providerType = page.locator('#deliveryChannelHost article[data-cc-provider-row="qa-provider"]').getByRole('combobox', { name: 'Type' });
     assert.deepEqual(await providerType.locator('option').evaluateAll(options => options.map(option => option.value)), ['in_house', 'third_party', 'pickup']);
-    await page.locator('[data-delivery-view="shared"]').click();
+    await page.locator('#backFromDeliverySettings').click();
+    await page.locator('[data-website-area-edit="qa-inactive-area"]').click();
+    await page.locator('#areaWebsiteSettings').getByText(/This shared route is inactive/).waitFor();
+    assert.equal(await page.locator('#areaRoutingFields').isVisible(), false);
+    await page.locator('#backToDeliveryAreas').click();
     await page.locator('[data-area-edit="qa-area"]').click();
+    const areaCard = page.locator('#areaWebsiteSettings');
+    await page.locator('#deliveryBoundaryPreviewMap.leaflet-container').waitFor();
+    assert.equal(await page.locator('#zoneFee').inputValue(), '2000');
+    assert.equal(await page.locator('#zoneEta').inputValue(), '45');
+    assert.equal(await areaCard.locator('[data-field="deliveryFee"],[data-field="baseEtaMinutes"],[data-field="primaryBranchId"]').count(), 0);
+    await areaCard.getByRole('switch', {name:'Visible on Customer Web'}).uncheck();
+    await areaCard.getByLabel('Minimum order').fill('7000');
+    await areaCard.getByRole('button', {name:'Save Website Settings'}).click();
+    await areaCard.getByText('Website settings saved.').waitFor();
+    await page.locator('#backToDeliveryAreas').click();
+    const areaRow = page.getByRole('row').filter({has:page.locator('[data-area-edit="qa-area"]')});
+    await areaRow.getByText('Hidden',{exact:true}).waitFor();
+    await page.locator('[data-area-edit="qa-area"]').click();
+    assert.equal(await areaCard.getByLabel('Minimum order').inputValue(),'7000');
+    console.log('PASS branch website switches save independently and each delivery area has one routing editor and one website settings section');
     assert.equal(await page.locator('[data-backup-rank-for="Harithiya"]').inputValue(), '1');
     await page.locator('[data-backup-rank-for="Harithiya"]').waitFor();
     await page.locator('#openDeliveryBoundary').click();
@@ -907,14 +958,24 @@ async function main() {
     await page.locator('#deliveryBoundaryStatus').getByText('Boundary unpublished.', { exact: true }).waitFor();
     assert.equal(boundary.publishedAt, null);
     await page.locator('#closeDeliveryBoundary').click();
-    await page.locator('#closeAreaDrawer').click();
+    await page.locator('#deliveryBoundaryPreviewStatus').getByText('Draft boundary',{exact:true}).waitFor();
     console.log('PASS Delivery Settings highlights named overlaps, blocks a conflicting publish, and publishes after a clean check');
     console.log('PASS map route preview shows primary, backup, no available branch, fee and ETA, and verifies a published pin');
 
-    const timeoutTab = page.locator('[data-delivery-view="response-timeout"]');
+    await page.setViewportSize({width:390,height:844});
+    await page.evaluate(() => CCI18N.setLanguage('ar'));
+    await page.locator('#areaRoutingRecord').getByRole('heading', {name:'حدود المنطقة'}).waitFor();
+    await page.locator('#areaWebsiteSettings').getByRole('switch',{name:'إظهار المنطقة في موقع الطلبات'}).waitFor();
+    await page.locator('#deliveryBoundaryPreviewStatus').getByText('مسودة الحدود',{exact:true}).waitFor();
+    assert.equal(await page.locator('#areaRoutingRecord').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+    await page.evaluate(() => CCI18N.setLanguage('en'));
+    await page.setViewportSize({width:1280,height:900});
+
+    const timeoutTab = page.locator('#openDeliverySettings');
     const timeoutPanel = page.locator('#branchResponseTimeoutPanel');
     const timeoutEnabled = page.locator('#branchResponseTimeoutEnabled');
     const timeoutMinutes = page.locator('#branchResponseTimeoutMinutes');
+    await page.locator('#backToDeliveryAreas').click();
     await timeoutTab.click();
     await timeoutEnabled.waitFor();
     await page.waitForFunction(() => document.getElementById('branchResponseTimeoutMinutes').value === '2');
@@ -923,7 +984,7 @@ async function main() {
     await timeoutMinutes.fill('4');
     await timeoutPanel.getByRole('button', { name: 'Save Settings' }).click();
     await timeoutPanel.getByRole('status').filter({ hasText: 'Settings saved.' }).waitFor();
-    await page.locator('[data-delivery-view="shared"]').click();
+    await page.locator('#backFromDeliverySettings').click();
     await timeoutTab.click();
     await page.waitForFunction(() => !document.getElementById('branchResponseTimeoutEnabled').matches(':disabled'));
     assert.equal(await timeoutMinutes.inputValue(), '4');
