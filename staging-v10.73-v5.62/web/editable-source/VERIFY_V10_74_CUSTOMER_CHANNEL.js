@@ -24,7 +24,7 @@ const orderMigration = backend(path.join('migrations', '20260902145936_customer_
 
 const sidebar = html.match(/<nav class="admin-tabs cc-admin-nav"[^>]*>([\s\S]*?)<\/nav>/)?.[1] || '';
 const groups = [...sidebar.matchAll(/<summary>([^<]+)<\/summary>/g)].map(match=>match[1].replace('&amp;', '&'));
-const expectedGroups = ['Menu & Pricing','Branches & Delivery','Online Ordering','Staff & Order Rules','Change History'];
+const expectedGroups = ['Menu','Branches & Delivery','Online Ordering','Staff & Order Rules','Change History'];
 if (JSON.stringify(groups)!==JSON.stringify(expectedGroups)) throw new Error('Admin settings groups changed');
 for (const route of ['home','branch','areas','pos','modifiers','audit','settings','users']) {
   requireText(sidebar, `data-atab="${route}"`, 'Staff Portal settings route');
@@ -51,7 +51,7 @@ for (const marker of [
 ]) requireText(`${html}\n${app}\n${css}`, marker, 'expandable customer admin navigation');
 
 for (const marker of [
-  'Admin Home', 'Online Ordering', 'Menu & Pricing', 'Delivery Settings', 'Delivery Providers',
+  'Admin Home', 'Online Ordering', 'Menu', 'Delivery Settings', 'Delivery Providers',
   'Expand menu', 'Collapse menu',
 ]) requireText(`${html}\n${i18n}`, marker, 'aligned bilingual admin label');
 
