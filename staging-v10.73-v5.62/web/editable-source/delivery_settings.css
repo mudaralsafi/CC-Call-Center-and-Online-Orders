@@ -8,12 +8,45 @@
   padding-inline: .9rem !important;
 }
 #adminApp .cc-branch-settings-table :is(.cc-table-head,.cc-table-row) {
-  grid-template-columns: minmax(0, 1.15fr) repeat(3, minmax(0,.85fr)) auto;
+  grid-template-columns: minmax(0,1.2fr) repeat(4,minmax(0,.85fr)) minmax(0,2.5fr);
 }
 #adminApp .cc-operations-shared-only .cc-branch-settings-table :is(.cc-table-head,.cc-table-row) {
-  grid-template-columns: minmax(0, 1.15fr) minmax(0,.85fr) auto;
+  grid-template-columns: minmax(0,1.15fr) repeat(2,minmax(0,.85fr)) auto;
 }
 #adminApp .cc-operations-shared-only .website-branch-column { display: none; }
+#adminApp .cc-branch-row-actions,
+#adminApp .cc-branch-form-actions {
+  display: flex;
+  gap: .45rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+#adminApp .cc-branch-row-actions button { white-space: nowrap; }
+#adminApp .cc-branch-row-editor {
+  padding: .7rem .9rem;
+  background: var(--admin-subtle,#f7f8fb);
+  border-block-end: 1px solid var(--admin-line,#dce2ee);
+}
+#adminApp :is(.cc-branch-add,.cc-branch-inline) fieldset {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: end;
+  gap: .7rem;
+  min-inline-size: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+#adminApp .cc-branch-add { margin-block-end: .8rem; }
+#adminApp #branchDirectoryNotice { margin-block-end: .7rem; }
+#adminApp :is(#branchDirectoryNotice,#addBranchError,.cc-branch-error):empty { display: none; }
+#adminApp :is(#addBranchError,.cc-branch-error) { color: #9b231b; margin-block: .5rem 0; }
+#adminApp .cc-branch-inactive-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  margin-block-end: .7rem;
+}
 #adminApp .cc-delivery-area-table :is(.cc-table-head,.cc-table-row) {
   grid-template-columns: minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.2fr) minmax(66px,.6fr) minmax(0,.85fr) auto;
 }
@@ -117,6 +150,8 @@
   #adminApp .cc-operations-area-grid { grid-template-columns: minmax(0,1fr); }
 }
 @media (max-width: 660px) {
+  #adminApp .cc-branch-row-actions { grid-column: 1 / -1; }
+  #adminApp :is(.cc-branch-add,.cc-branch-inline) fieldset { grid-template-columns: minmax(0,1fr); }
   #adminApp :is(.cc-branch-settings-table,.cc-delivery-area-table) .cc-table-head { display: none; }
   #adminApp :is(.cc-branch-settings-table,.cc-operations-shared-only .cc-branch-settings-table,.cc-delivery-area-table) .cc-table-row {
     grid-template-columns: repeat(2,minmax(0,1fr));

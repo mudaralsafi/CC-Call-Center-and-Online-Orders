@@ -744,6 +744,8 @@ function activateAdminTab(tab,customerChannelTab='',modifierView='catalog'){
  if(tab!=='areas')closeAreaRecord();
  if(tab!=='branch'){
   state.branchSettingsBranch=null;
+  closeBranchDirectoryEdit();
+  $('branchDirectoryNotice').textContent='';
   window.CCCustomerChannelAdmin?.renderWebsiteBranch(null);
  }
  if(tab==='customer')window.CCCustomerChannelAdmin?.setTab(customerChannelTab||'overview');
@@ -832,7 +834,6 @@ function configureAdminTabs(deliveryView=''){
  document.querySelectorAll('.admin-tabs button').forEach(b=>b.classList.toggle('hidden',!allowed.includes(b.dataset.atab)));
  const navGroups=[...document.querySelectorAll('.cc-admin-nav-group')];navGroups.forEach(group=>group.classList.toggle('hidden',![...group.querySelectorAll('button')].some(button=>!button.classList.contains('hidden'))));
  document.querySelector('.admin-tabs')?.classList.toggle('single-group',navGroups.filter(group=>!group.classList.contains('hidden')).length===1);
- if($('manageBranchesBtn'))$('manageBranchesBtn').classList.toggle('hidden',role!=='Admin');
  const modifierView=$('adminModifiers').dataset.view;
  activateAdminTab(state.adminTab,deliveryView,modifierView);
 }
@@ -846,6 +847,9 @@ function showSurface(which){
  if(which==='admin'){
   state.adminTab=currentRole()==='Admin'?'home':'branch';
   state.branchSettingsBranch=null;
+  closeBranchDirectoryEdit();
+  $('branchDirectoryNotice').textContent='';
+  $('showInactiveBranches').checked=false;
   closeAreaRecord();
   document.querySelectorAll('#adminNavigation details[open]').forEach(group=>{group.open=false});
   setAdminSidebarCollapsed(true);configureAdminTabs();renderAreaOptions();
@@ -1876,43 +1880,131 @@ async function branchApi(method,payload={}){
  if(!r.ok)throw new Error(body?.error||'Branch change failed.');
  return body;
 }
-function openBranchManager(){if(currentRole()!=='Admin')return;$('branchManagerMsg').textContent='';$('newBranchName').value='';renderBranchDirectory();$('branchManagerModal').classList.remove('hidden');setTimeout(()=>$('newBranchName')?.focus(),30)}
-function closeBranchManager(){$('branchManagerModal').classList.add('hidden');$('branchManagerMsg').textContent=''}
-function renderBranchDirectory(){if(!$('branchDirectoryList'))return;$('branchDirectoryList').innerHTML=BRANCHES.map((branch,i)=>`<div class="branch-directory-row" data-branch="${escapeHtml(branch)}"><div class="branch-directory-main"><span class="branch-number">${i+1}</span><div><b>${escapeHtml(branch)}</b><div class="helper">Active branch</div></div></div><div class="branch-directory-actions"><button class="secondary" data-rename-branch>Rename</button><button class="danger-button" data-delete-branch>Delete</button></div></div>`).join('')||'<div class="helper">No branches configured.</div>';
- $('branchDirectoryList').querySelectorAll('[data-rename-branch]').forEach(btn=>btn.onclick=()=>startRenameBranch(btn.closest('.branch-directory-row')));
- $('branchDirectoryList').querySelectorAll('[data-delete-branch]').forEach(btn=>btn.onclick=()=>deleteBranch(btn.closest('.branch-directory-row').dataset.branch));
+function branchDirectoryForm(edit){
+ if(edit.type==='rename')return `<form class="cc-branch-inline" data-branch-form><fieldset>
+  <label class="cc-field"><span>New branch name</span><input name="name" value="${escapeHtml(edit.draft)}" required minlength="2" maxlength="80"/></label>
+  <div class="cc-branch-form-actions"><button class="cc-btn cc-btn-primary" type="submit">Save</button><button class="cc-btn cc-btn-quiet" type="button" data-cancel-branch-edit>Cancel</button></div>
+ </fieldset><p class="helper cc-branch-error" role="alert"></p></form>`;
+ const question=dashboardText(`حذف الفرع «${edit.branch}»؟`,`Delete branch “${edit.branch}”?`);
+ return `<form class="cc-branch-inline" data-branch-form><fieldset>
+  <div><strong>${escapeHtml(question)}</strong><p class="helper">Branches with active orders, assigned managers, or primary delivery areas cannot be deleted.</p></div>
+  <div class="cc-branch-form-actions"><button class="cc-btn cc-btn-danger-quiet" type="submit">Confirm Deletion</button><button class="cc-btn cc-btn-quiet" type="button" data-cancel-branch-edit>Cancel</button></div>
+ </fieldset><p class="helper cc-branch-error" role="alert"></p></form>`;
 }
-function startRenameBranch(row){const oldName=row.dataset.branch,main=row.querySelector('.branch-directory-main'),actions=row.querySelector('.branch-directory-actions');main.innerHTML=`<input class="branch-rename-input" value="${escapeHtml(oldName)}" aria-label="Branch name">`;actions.innerHTML='<button class="secondary" data-cancel-rename>Cancel</button><button class="primary" data-save-rename>Save</button>';const input=main.querySelector('input');input.focus();input.select();actions.querySelector('[data-cancel-rename]').onclick=renderBranchDirectory;actions.querySelector('[data-save-rename]').onclick=()=>renameBranch(oldName,input.value)}
-async function addBranch(){const name=$('newBranchName').value.trim();if(!name){$('branchManagerMsg').textContent='';alert('Enter a branch name.');return}$('addBranchBtn').disabled=true;$('branchManagerMsg').textContent='Adding branch…';try{const body=await branchApi('POST',{name});await liveBootstrap();$('branchManagerMsg').textContent=`${body.branch||name} added.`;$('newBranchName').value='';renderBranchDirectory();renderBranchManagement();if($('branchMgmtSelect'))$('branchMgmtSelect').value=body.branch||name}catch(e){$('branchManagerMsg').textContent='';alert(e?.message||'Branch change failed.')}finally{$('addBranchBtn').disabled=false}}
-async function renameBranch(oldName,newName){newName=String(newName||'').trim();if(!newName)return;$('branchManagerMsg').textContent='Renaming branch…';try{const body=await branchApi('PUT',{oldName,newName});await liveBootstrap();$('branchManagerMsg').textContent=`${oldName} renamed to ${body.branch||newName}.`;if($('branchMgmtSelect'))$('branchMgmtSelect').value=body.branch||newName;renderBranchDirectory();renderBranchManagement();if(state.adminTab==='users')await loadUsers()}catch(e){$('branchManagerMsg').textContent='';alert(e?.message||'Branch change failed.');renderBranchDirectory()}}
-async function deleteBranch(name){if(!confirm(`Delete ${name}?\n\nThe system will block deletion if the branch still has active orders, assigned Branch Manager accounts, or is the primary branch for a delivery area.`))return;$('branchManagerMsg').textContent='Deleting branch…';try{await branchApi('DELETE',{name});await liveBootstrap();$('branchManagerMsg').textContent=`${name} deleted.`;renderBranchDirectory();renderBranchManagement()}catch(e){$('branchManagerMsg').textContent='';alert(e?.message||'Branch change failed.')}}
+function beginBranchDirectoryEdit(type,branch=''){
+ if(currentRole()!=='Admin'||state.branchDirectoryEdit?.busy)return;
+ if(type!=='add'&&!BRANCHES.includes(branch))return;
+ closeBranchDirectoryEdit();
+ state.branchDirectoryEdit={type,branch,draft:branch,busy:false};
+ $('branchDirectoryNotice').textContent='';
+ if(type==='add'){
+  renderBranchSettingsList(true);
+  $('addBranchForm').classList.remove('hidden');
+  $('startAddBranch').setAttribute('aria-expanded','true');
+  $('newBranchName').focus();
+ }else{
+  renderBranchSettingsList(true);
+  const field=$('branchSettingsRows').querySelector(type==='rename'?'[data-branch-form] input':'[data-branch-form] [data-cancel-branch-edit]');
+  field?.focus();
+  if(type==='rename')field?.select();
+ }
+}
+function closeBranchDirectoryEdit(restoreFocus=false){
+ const edit=state.branchDirectoryEdit;
+ state.branchDirectoryEdit=null;
+ $('addBranchForm')?.classList.add('hidden');
+ $('startAddBranch')?.setAttribute('aria-expanded','false');
+ $('addBranchForm')?.reset();
+ if($('addBranchError'))$('addBranchError').textContent='';
+ if(!restoreFocus||!edit)return;
+ renderBranchSettingsList(true);
+ if(edit.type==='add')$('startAddBranch').focus();
+ else $('branchSettingsRows').querySelector(`[data-branch-action="${edit.type}"][data-branch="${CSS.escape(edit.branch)}"]`)?.focus();
+}
+async function saveBranchDirectoryEdit(form){
+ const edit=state.branchDirectoryEdit;
+ if(!edit||edit.busy||currentRole()!=='Admin'||!liveToken)return;
+ const method={add:'POST',rename:'PUT',delete:'DELETE'}[edit.type];
+ const name=form.elements.namedItem('name')?.value.trim()||'';
+ const error=form.querySelector('[role="alert"]');
+ if(method!=='DELETE'&&name.length<2){
+  error.textContent=dashboardText('اكتب اسماً من حرفين على الأقل.','Enter a name with at least two characters.');
+  return;
+ }
+ const payload=method==='POST'?{name}:method==='PUT'?{oldName:edit.branch,newName:name}:{name:edit.branch};
+ const token=liveToken,fields=form.querySelector('fieldset');
+ edit.busy=true;
+ fields.disabled=true;
+ error.textContent='';
+ let saved;
+ let synced=false;
+ try{
+  saved=await branchApi(method,payload);
+  if(token!==liveToken)return;
+  synced=await liveBootstrap();
+  if(token!==liveToken||state.branchDirectoryEdit!==edit)return;
+ }catch(failure){
+  if(token===liveToken&&state.branchDirectoryEdit===edit)error.textContent=failure.message;
+  return;
+ }finally{
+  edit.busy=false;
+  fields.disabled=false;
+ }
+ closeBranchDirectoryEdit();
+ renderBranchSettingsList(true);
+ $('branchDirectoryNotice').textContent=synced?(method==='POST'?'Branch added.':method==='PUT'?'Branch name updated.':'Branch deleted.')
+  :'Branch change saved. Refresh the page to update the list.';
+ const currentName=saved?.branch||name;
+ const next=method==='DELETE'?null:$('branchSettingsRows').querySelector(`[data-open-branch="${CSS.escape(currentName)}"]`);
+ (next||$('startAddBranch')).focus();
+ window.CCCustomerChannelAdmin?.refresh();
+}
 function selectedManagedBranch(){const v=$('branchMgmtSelect')?.value;return BRANCHES.includes(v)?v:(BRANCHES[0]||'')}
 function operationsCell(label,markup,extra=''){
  return `<span role="cell" class="${extra}"><small class="cc-operations-cell-label">${label}</small>${markup}</span>`;
 }
 function operationsFlag(label,tone='neutral'){return `<span class="cc-badge ${tone}">${label}</span>`;}
-function renderBranchSettingsList(){
+function renderBranchSettingsList(force=false){
  const includeWebsite=currentRole()==='Admin';
+ const edit=state.branchDirectoryEdit;
+ const rows=$('branchSettingsRows');
+ if(!force&&edit&&edit.type!=='add'&&rows.querySelector('[data-branch-form]'))return;
+ const inactive=includeWebsite ? (window.CCCustomerChannelAdmin?.inactiveBranchNames()||[]).filter(name=>!BRANCHES.includes(name)) : [];
+ $('inactiveBranchFilter').classList.toggle('hidden',inactive.length===0);
+ const includeInactive=$('showInactiveBranches').checked;
+ const names=includeInactive?[...BRANCHES,...inactive]:BRANCHES;
  $('branchSettingsList').classList.toggle('cc-operations-shared-only',!includeWebsite);
- $('branchSettingsRows').innerHTML=BRANCHES.map(branch=>{
-  const open=isBranchOpenAt(branch,new Date()),busy=open&&branchBusyInfo(branch).busy;
-  const status=!open?operationsFlag('Closed','danger'):busy?operationsFlag('Busy','warning'):operationsFlag('Open','success');
-  const website=includeWebsite?window.CCCustomerChannelAdmin?.onlineBranch(branch):null;
-  const service = enabled => !website ? operationsFlag('Not Configured') :
+ rows.innerHTML=names.map(branch=>{
+  const active=BRANCHES.includes(branch), key=escapeHtml(branch);
+  const open=active&&isBranchOpenAt(branch,new Date()),busy=open&&branchBusyInfo(branch).busy;
+  const status=!active?'—':!open?operationsFlag('Closed','danger'):busy?operationsFlag('Busy','warning'):operationsFlag('Open','success');
+  const website=includeWebsite&&active?window.CCCustomerChannelAdmin?.onlineBranch(branch):null;
+  const service = enabled => !active ? '—' : !website ? operationsFlag('Not Configured') :
    !website.active||!website.accepting_orders ? operationsFlag('Paused','warning') :
    enabled ? operationsFlag('Enabled','success') : operationsFlag('Disabled');
+  const showEditor=edit?.type!=='add'&&edit?.branch===branch;
+  const activation=active?operationsFlag(dashboardText('نشط','Active'),'success'):operationsFlag(dashboardText('غير نشط','Inactive'));
   return `<div class="cc-table-row" role="row">
-   ${operationsCell('Branch','<b>'+escapeHtml(branch)+'</b>','cc-operations-record-name')}
+   ${operationsCell('Branch','<b>'+key+'</b>','cc-operations-record-name')}
+   ${operationsCell('Branch Activation',activation)}
    ${operationsCell('Current Status',status)}
    ${includeWebsite?operationsCell('Website Delivery',service(website?.delivery_enabled))+operationsCell('Branch Pickup',service(website?.pickup_enabled)):''}
-   <span role="cell"><button type="button" class="cc-btn cc-btn-quiet" data-open-branch="${escapeHtml(branch)}">View Branch</button></span>
-  </div>`;
+   <span class="cc-branch-row-actions" role="cell">${active?`<button type="button" class="cc-btn cc-btn-quiet" data-open-branch="${key}">View Branch</button>
+    ${includeWebsite?`<button type="button" class="cc-btn cc-btn-quiet" data-branch-action="rename" data-branch="${key}">Rename</button>
+    <button type="button" class="cc-btn cc-btn-danger-quiet" data-branch-action="delete" data-branch="${key}">Delete Branch</button>`:''}`:'—'}</span>
+  </div>${showEditor?`<div class="cc-branch-row-editor" role="row"><div role="cell" aria-colspan="6">${branchDirectoryForm(edit)}</div></div>`:''}`;
  }).join('')||'<div class="cc-empty-state">No branches configured.</div>';
 }
 function renderBranchManagement(){
  if(!$('adminBranch'))return;
  const branch=state.branchSettingsBranch;
  const recordOpen=BRANCHES.includes(branch);
+ $('startAddBranch').classList.toggle('hidden',recordOpen||currentRole()!=='Admin');
+ $('branchDirectoryNotice').classList.toggle('hidden',recordOpen);
+ if(recordOpen){
+  closeBranchDirectoryEdit();
+  $('inactiveBranchFilter').classList.add('hidden');
+ }
  $('branchSettingsList').classList.toggle('hidden',recordOpen);
  $('branchSettingsRecord').classList.toggle('hidden',!recordOpen);
  if(!recordOpen){renderBranchSettingsList();return;}
@@ -3203,7 +3295,10 @@ document.querySelectorAll('.admin-tabs button').forEach(button=>{
  button.onclick=()=>{
   if(button.classList.contains('hidden'))return;
   if(button.dataset.customerAdminUrl){openStorefrontEditor();return}
-  if(button.dataset.atab==='branch')state.branchSettingsBranch=null;
+  if(button.dataset.atab==='branch'){
+   state.branchSettingsBranch=null;
+   if(!state.branchDirectoryEdit?.busy)closeBranchDirectoryEdit();
+  }
   if(button.dataset.atab==='areas')closeAreaRecord();
   activateAdminTab(button.dataset.atab,button.dataset.customerChannelTab||'');
   if(!($('adminApp').classList.contains('cc-admin-portal')&&adminSidebarMedia?.matches)){
@@ -3232,6 +3327,9 @@ document.querySelectorAll('[data-admin-jump]').forEach(b=>b.onclick=()=>activate
 
 document.querySelectorAll('[data-bmstep]').forEach(b=>b.onclick=()=>{if(b.classList.contains('hidden'))return;state.branchMgmtStep=b.dataset.bmstep;renderBranchManagement()});
 $('branchSettingsRows').onclick=event=>{
+ const action=event.target.closest('[data-branch-action]');
+ if(action){beginBranchDirectoryEdit(action.dataset.branchAction,action.dataset.branch);return;}
+ if(state.branchDirectoryEdit?.busy)return;
  const button=event.target.closest('[data-open-branch]');
  if(!button)return;
  state.branchSettingsBranch=button.dataset.openBranch;
@@ -3239,6 +3337,30 @@ $('branchSettingsRows').onclick=event=>{
  renderBranchManagement();
  $('branchSettingsName').focus();
 };
+$('startAddBranch').onclick=()=>{
+ if(state.branchDirectoryEdit?.busy)return;
+ if(state.branchDirectoryEdit?.type==='add')closeBranchDirectoryEdit(true);
+ else beginBranchDirectoryEdit('add');
+};
+$('showInactiveBranches').onchange=()=>{
+ if(state.branchDirectoryEdit?.busy){$('showInactiveBranches').checked=!$('showInactiveBranches').checked;return;}
+ closeBranchDirectoryEdit();
+ renderBranchSettingsList(true);
+};
+$('adminBranch').addEventListener('click',event=>{
+ if(event.target.closest('[data-cancel-branch-edit]')&&!state.branchDirectoryEdit?.busy)closeBranchDirectoryEdit(true);
+});
+$('adminBranch').addEventListener('submit',event=>{
+ if(!event.target.matches('#addBranchForm,[data-branch-form]'))return;
+ event.preventDefault();
+ void saveBranchDirectoryEdit(event.target);
+});
+$('adminBranch').addEventListener('keydown',event=>{
+ if(event.key==='Escape'&&event.target.closest('#addBranchForm,[data-branch-form]')&&!state.branchDirectoryEdit?.busy){
+  event.stopPropagation();
+  closeBranchDirectoryEdit(true);
+ }
+});
 $('backToBranchList').onclick=()=>{
  const branch=state.branchSettingsBranch;
  state.branchSettingsBranch=null;
@@ -3246,7 +3368,6 @@ $('backToBranchList').onclick=()=>{
  renderBranchManagement();
  $('branchSettingsRows').querySelector(`[data-open-branch="${CSS.escape(branch||'')}"]`)?.focus();
 };
-if($('manageBranchesBtn'))$('manageBranchesBtn').onclick=openBranchManager;if($('closeBranchManager'))$('closeBranchManager').onclick=closeBranchManager;if($('doneBranchManager'))$('doneBranchManager').onclick=closeBranchManager;if($('addBranchBtn'))$('addBranchBtn').onclick=addBranch;if($('newBranchName'))$('newBranchName').addEventListener('keydown',e=>{if(e.key==='Enter')addBranch()});
 if($('userRole'))$('userRole').onchange=updateUserBranchVisibility;if($('saveUserBtn'))$('saveUserBtn').onclick=saveUserAccount;if($('cancelUserEditBtn'))$('cancelUserEditBtn').onclick=closeUserEditor;if($('closeUserEditor'))$('closeUserEditor').onclick=closeUserEditor;if($('addUserBtn'))$('addUserBtn').onclick=openNewUserEditor;if($('refreshUsersBtn'))$('refreshUsersBtn').onclick=loadUsers;if($('userSearch'))$('userSearch').oninput=renderUsers;if($('userStatusFilter'))$('userStatusFilter').onchange=renderUsers;if($('addBranchOverrideReason'))$('addBranchOverrideReason').onclick=addBranchOverrideReason;if($('newBranchOverrideReason'))$('newBranchOverrideReason').addEventListener('keydown',e=>{if(e.key==='Enter')addBranchOverrideReason()});if($('addOrderRejectionReason'))$('addOrderRejectionReason').onclick=()=>addOutcomeReason('order-rejections');if($('newOrderRejectionReason'))$('newOrderRejectionReason').addEventListener('keydown',e=>{if(e.key==='Enter')addOutcomeReason('order-rejections')});if($('addModificationRejectionReason'))$('addModificationRejectionReason').onclick=()=>addOutcomeReason('modification-rejections');if($('newModificationRejectionReason'))$('newModificationRejectionReason').addEventListener('keydown',e=>{if(e.key==='Enter')addOutcomeReason('modification-rejections')});if($('addFailedDeliveryReason'))$('addFailedDeliveryReason').onclick=()=>addOutcomeReason('failed-deliveries');if($('newFailedDeliveryReason'))$('newFailedDeliveryReason').addEventListener('keydown',e=>{if(e.key==='Enter')addOutcomeReason('failed-deliveries')});resetUserEditor();
 $('menuOnlineRefresh').onclick=()=>window.CCCustomerChannelAdmin?.refresh();
 $('modifierOnlineRefresh').onclick=()=>window.CCCustomerChannelAdmin?.refresh();

@@ -387,6 +387,7 @@
   window.CCCustomerChannelAdmin={
     render(){if(typeof currentRole==='function'&&currentRole()!=='Admin')return;load(!lastLoadedAt).then(()=>renderShell())},
     onlineBranch,
+    inactiveBranchNames(){return (state.data?.coreBranches||[]).filter(branch=>branch.active===false).map(branch=>branch.legacy_name).filter(Boolean)},
     linkedArea,
     websiteArea,
     extraWebsiteAreas,
