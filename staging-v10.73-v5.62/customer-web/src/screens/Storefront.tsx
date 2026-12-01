@@ -266,7 +266,7 @@ function catalog(v: ViewModel) {
   return <CatalogFrame onCategory={v.onVisibleCategory} topLabel={T['nav.toTop']}>
     <div className="cc-catalog-sticky">
       {storeHeader(v)}
-      <DeliveryNotice v={v} showEstimate />
+      <DeliveryNotice v={v} />
       {/* DESIGN-QUESTION: Config lists search. Approved screens 08–10 omit the control. */}
       {categoryList(v)}
     </div>
@@ -281,11 +281,8 @@ function catalog(v: ViewModel) {
   </CatalogFrame>;
 }
 
-export function DeliveryNotice({ v, showEstimate }: { v: ViewModel; showEstimate?: boolean }) {
-  const estimate = showEstimate && v.areaMins > 0
-    ? `${v.areaName} ${v.t['checkout.etaPrefix']} ${v.areaMins} ${v.t['common.minutes']}`
-    : '';
-  const message = v.deliveryNotice || estimate;
+export function DeliveryNotice({ v }: { v: ViewModel }) {
+  const message = v.deliveryNotice;
   return <div className="cc-delivery-notice" data-visible={Boolean(message)} data-testid="delivery-notice">
     <span role="status">{message}</span>
     {v.canRetryDelivery && <div>

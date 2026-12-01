@@ -142,6 +142,9 @@ try {
   const notice=page.getByTestId('delivery-notice');
   await page.getByText(/QA · 55 min/).waitFor();
   assert.equal(quoteRequests,0,'Checking an address never requests an order quote');
+  await el('shared.button.010').click();
+  await page.getByRole('heading', { name: 'Menu', exact: true }).waitFor();
+  assert.equal(await notice.getAttribute('data-visible'), 'false', 'The menu does not repeat the delivery estimate');
   await page.goto(base+'/?lang=en');
   await el('menu.span.022').filter({hasText:'55'}).waitFor();
   let releaseFirst, primaryStarted, primaryResponse;
