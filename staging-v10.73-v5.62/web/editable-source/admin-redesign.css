@@ -564,66 +564,30 @@ body:has(#adminApp.cc-admin-portal:not(.hidden)) #deviceOverviewModal .device-ov
 .cc-menu-catalog-status { display: flex; align-items: center; gap: 12px; margin-block: 8px; }
 .cc-menu-catalog-category { display: grid; gap: 3px; }
 .cc-menu-catalog-category small, #adminCategoryList button small { color: var(--cc-ink-muted, #5d6470); }
-#categoryManagerModal {
-  --catalog-gutter: clamp(8px, 3vw, 28px);
-  z-index: 4300;
-  padding: var(--catalog-gutter);
-  background: rgb(18 32 59 / 48%);
-  backdrop-filter: blur(4px);
-  font-family: var(--admin-font, "Segoe UI", sans-serif);
+#adminCategories {
+  --catalog-ink: var(--admin-ink);
+  --catalog-muted: var(--admin-muted);
+  --catalog-line: var(--admin-line);
+  --catalog-soft: var(--admin-subtle);
+  --catalog-blue: var(--admin-blue);
   text-align: start;
 }
-#categoryManagerModal > .category-manager-card {
-  --catalog-ink: #18243c;
-  --catalog-muted: #52617a;
-  --catalog-line: #dbe2ed;
-  --catalog-soft: #f2f5fb;
-  --catalog-blue: #294785;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  width: min(920px, calc(100vw - 2 * var(--catalog-gutter))) !important;
-  min-height: min(430px, calc(100dvh - 2 * var(--catalog-gutter)));
-  max-height: min(740px, calc(100dvh - 2 * var(--catalog-gutter)));
-  padding: 0 !important;
-  overflow: hidden !important;
+.catalog-category-surface {
+  min-width: 0;
+  padding: clamp(12px, 2vw, 20px);
   border: 1px solid var(--catalog-line);
-  border-radius: 20px;
+  border-radius: 14px;
+  background: var(--admin-surface);
   color: var(--catalog-ink);
-  box-shadow: 0 22px 56px rgb(18 32 59 / 22%);
 }
-#categoryManagerModal [hidden] { display: none !important; }
-.catalog-category-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 19px clamp(16px, 3vw, 28px);
-  border-block-end: 1px solid var(--catalog-line);
-  background: #fff;
-}
-.catalog-category-header h2, .catalog-category-form-view h3 { margin: 0; font-size: clamp(20px, 3vw, 25px); font-weight: 800; line-height: 1.35; }
-.catalog-category-close {
-  flex: none;
-  width: 40px;
-  height: 40px;
-  border: 1px solid var(--catalog-line);
-  border-radius: 10px;
-  background: var(--catalog-soft);
-  color: var(--catalog-ink);
-  font-size: 24px;
-  line-height: 1;
-}
-.catalog-category-workspace { flex: 1; min-height: 0; overflow: auto; padding: 20px clamp(14px, 3vw, 28px) 28px; }
+#adminCategories [hidden] { display: none !important; }
 .catalog-category-toolbar, .catalog-category-filterbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.catalog-category-toolbar { margin-block-end: 14px; }
-.catalog-category-filterbar { margin-block-end: 14px; }
-.catalog-category-search { display: flex; align-items: center; gap: 11px; max-width: 460px; flex: 1 1 140px; border: 1px solid var(--catalog-line); border-radius: 10px; padding-inline: 12px; background: #fff; }
-#categoryManagerModal .catalog-category-search input { width: 100%; min-width: 0; min-height: 42px; margin: 0; padding: 0; border: 0; box-shadow: none; color: var(--catalog-ink); background: transparent; font-size: 14px; text-align: start; }
+.catalog-category-toolbar { margin-block-end: 16px; }
+.catalog-category-filterbar { flex: 1 1 auto; }
+.catalog-category-search { display: flex; align-items: center; gap: 11px; flex: 1 1 235px; }
+#adminCategories .catalog-category-search input { width: 100%; margin: 0; padding: 0; text-align: start; }
 .catalog-search-icon { flex: 0 0 12px; position: relative; width: 12px; height: 12px; border: 1.7px solid currentColor; border-radius: 50%; color: var(--catalog-muted); }
 .catalog-search-icon::after { position: absolute; inset: 8px auto auto 8px; width: 5px; height: 1.7px; background: currentColor; transform: rotate(45deg); transform-origin: left; content: ''; }
-.catalog-category-search:focus-within { outline: 2px solid var(--catalog-blue); outline-offset: 2px; }
-#categoryManagerModal .catalog-category-search input:focus-visible { outline: 0; }
 .catalog-category-primary, .catalog-category-secondary, .catalog-category-danger, .catalog-category-filters button, .catalog-category-back {
   display: inline-flex;
   align-items: center;
@@ -643,12 +607,12 @@ body:has(#adminApp.cc-admin-portal:not(.hidden)) #deviceOverviewModal .device-ov
 #openCategoryCreate > [aria-hidden] { font-size: 18px; line-height: 1; }
 .catalog-category-primary:hover { background: #203965; }
 .catalog-category-secondary { border-color: var(--catalog-line); }
-.catalog-category-secondary:hover, .catalog-category-close:hover, .catalog-category-filters button:hover { background: var(--catalog-soft); }
+.catalog-category-secondary:hover, .catalog-category-filters button:hover { background: var(--catalog-soft); }
 .catalog-category-danger { margin-inline-start: auto; color: #a12733; border-color: #f0c9ce; }
 .catalog-category-danger:hover { background: #fff1f2; }
 .catalog-category-back { padding-inline: 0; color: var(--catalog-blue); background: transparent; }
 .catalog-category-back:hover { text-decoration: underline; }
-#categoryManagerModal button:disabled { opacity: .55; cursor: default; }
+#adminCategories button:disabled { opacity: .55; cursor: default; }
 .catalog-category-filters { display: flex; align-items: stretch; flex-wrap: wrap; gap: 3px; padding: 4px; border-radius: 11px; background: var(--catalog-soft); }
 .catalog-category-filters button { background: transparent; min-height: 35px; }
 .catalog-category-filters button[aria-pressed="true"] { color: var(--catalog-blue); background: #fff; border-color: var(--catalog-line); }
@@ -671,8 +635,8 @@ body:has(#adminApp.cc-admin-portal:not(.hidden)) #deviceOverviewModal .device-ov
 .catalog-category-unlisted { color: var(--catalog-muted); font-size: 12px; }
 .catalog-category-row-actions .catalog-category-secondary { margin-block: 2px; margin-inline-end: 4px; }
 .catalog-category-empty td { text-align: center; padding: 28px 12px; color: var(--catalog-muted); }
-.catalog-category-form-view { max-width: 650px; margin-inline: auto; }
-.catalog-category-form-view h3 { margin-block: 5px 16px; }
+.catalog-category-form-view { max-width: 720px; }
+.catalog-category-form-view h2 { margin-block: 5px 16px; font-size: 22px; }
 .catalog-category-fields { display: grid; gap: 14px; }
 .catalog-category-fields label { display: grid; gap: 6px; margin: 0; font-weight: 700; font-size: 14px; color: var(--catalog-ink); letter-spacing: normal; text-transform: none; }
 .catalog-category-fields :is(input:not([type="radio"], [type="checkbox"]), select) { width: 100%; min-width: 0; min-height: 42px; margin: 0; border: 1px solid var(--catalog-line); border-radius: 9px; padding: 8px 10px; }
@@ -700,7 +664,8 @@ body:has(#adminApp.cc-admin-portal:not(.hidden)) #deviceOverviewModal .device-ov
 #menuEditorModal [hidden], #menuCatalogStatus[hidden] { display: none !important; }
 
 @media (max-width: 700px) {
-  .catalog-category-toolbar { gap: 8px; }
+  .catalog-category-toolbar, .catalog-category-filterbar { gap: 8px; }
+  .catalog-category-toolbar .catalog-category-search { max-width: none; }
   .catalog-category-filters button { font-size: 13px; padding-inline: 7px; }
   .catalog-category-count { margin-inline-start: 0; }
   .catalog-category-table { display: block; }

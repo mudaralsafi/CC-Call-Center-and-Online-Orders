@@ -1,7 +1,10 @@
 (() => {
   'use strict';
 
-  const dialog = $('categoryManagerModal');
+  const page = $('adminCategories');
+  const actions = $('categoryPageActions');
+  const browseView = $('categoryManagerBrowse');
+  const formView = $('categoryManagerFormView');
   const list = $('categoryManagerList');
   const search = $('categoryManagerSearch');
   const createForm = $('categoryCreateForm');
@@ -16,7 +19,7 @@
   let createRequest = null;
   let busy = false;
   let success = '';
-  let returnFocus = null;
+  const isVisible = () => currentRole() === 'Admin' && !page.classList.contains('hidden');
 
   function feedback(element, message, kind = '') {
     element.textContent = message;
@@ -38,7 +41,7 @@
   }
 
   function countLabel(count, singular, plural) {
-    const locale = dialog.dir === 'rtl' ? 'ar' : 'en';
+    const locale = page.dir === 'rtl' ? 'ar' : 'en';
     return new Intl.NumberFormat(locale).format(count) + ' ' + tr(count === 1 ? singular : plural);
   }
 
@@ -49,8 +52,8 @@
   }
 
   function render() {
-    if (dialog.classList.contains('hidden')) return;
-    dialog.dir = (window.CCI18N?.language || document.documentElement.lang) === 'ar' ? 'rtl' : 'ltr';
+    if (!isVisible()) return;
+    page.dir = (window.CCI18N?.language || document.documentElement.lang) === 'ar' ? 'rtl' : 'ltr';
     const catalog = customerAdmin.catalog();
     const query = normalized(search.value);
     const websiteName = category => window.CCMenuCatalogAdmin.websiteName(category);
@@ -94,23 +97,28 @@
   }
 
   function showForm(form, title, focus) {
-    $('categoryManagerBrowse').hidden = true;
-    $('categoryManagerFormView').hidden = false;
+    browseView.hidden = true;
+    actions.hidden = true;
+    formView.hidden = false;
     $('categoryEditorTitle').textContent = tr(title);
     createForm.hidden = form !== createForm;
     editForm.hidden = form !== editForm;
     feedback($('categoryEditorStatus'), '');
-    dialog.querySelector('.catalog-category-workspace').scrollTop = 0;
     focus.focus();
   }
 
-  function browse(message = '') {
+  function showList() {
     edit = null;
+    formView.hidden = true;
+    browseView.hidden = false;
+    actions.hidden = false;
+  }
+
+  function browse(message = '') {
+    showList();
     success = message;
-    $('categoryManagerFormView').hidden = true;
-    $('categoryManagerBrowse').hidden = false;
     render();
-    $('closeCategoryManager').focus();
+    if (isVisible()) $('adminCategoriesHeading').focus({ preventScroll: true });
   }
 
   function updateWebsiteFields() {
@@ -153,7 +161,7 @@
     feedback(status, tr('Saving category…'));
     try {
       if (!customerAdmin.catalog().categoryManagement) throw new Error('Category settings are temporarily unavailable.');
-      if (await work() && currentRole() === 'Admin' && !dialog.classList.contains('hidden')) {
+      if (await work() && currentRole() === 'Admin') {
         browse(tr('Category saved.'));
       }
     } catch (error) {
@@ -161,7 +169,7 @@
     } finally {
       busy = false;
       form.inert = false;
-      if (!form.hidden && !dialog.classList.contains('hidden')) form.querySelector('[type="submit"]').focus();
+      if (!formView.hidden && !form.hidden && isVisible()) form.querySelector('[type="submit"]').focus();
     }
   }
 
@@ -206,31 +214,24 @@
   };
 
   function updateFilterButtons() {
-    dialog.querySelectorAll('[data-category-filter]').forEach(button => {
+    page.querySelectorAll('[data-category-filter]').forEach(button => {
       button.setAttribute('aria-pressed', String(button.dataset.categoryFilter === filter));
     });
   }
 
-  function close(force = false) {
-    if ((busy && !force) || dialog.classList.contains('hidden')) return;
-    dialog.classList.add('hidden');
-    if (!force) returnFocus?.focus();
-    returnFocus = null;
+  function reset() {
+    showList();
+    filter = 'all';
+    success = '';
+    createRequest = null;
+    visibleRows = [];
+    search.value = '';
+    createForm.reset();
+    editForm.reset();
+    list.replaceChildren();
+    updateFilterButtons();
   }
 
-  $('manageCategoriesBtn').onclick = () => {
-    if (currentRole() !== 'Admin') return;
-    const actions = $('manageCategoriesBtn').closest('details');
-    returnFocus = actions?.querySelector('summary') || $('manageCategoriesBtn');
-    actions?.removeAttribute('open');
-    dialog.classList.remove('hidden');
-    filter = 'all';
-    search.value = '';
-    updateFilterButtons();
-    browse();
-    customerAdmin.render();
-  };
-  $('closeCategoryManager').onclick = () => close();
   $('openCategoryCreate').onclick = () => {
     createForm.reset();
     updateWebsiteFields();
@@ -247,8 +248,8 @@
     if (!CATEGORIES.includes(edit.staff)) browse();
   };
   search.oninput = render;
-  dialog.querySelectorAll('[data-category-cancel]').forEach(button => { button.onclick = () => browse(); });
-  dialog.querySelectorAll('[data-category-filter]').forEach(button => {
+  page.querySelectorAll('[data-category-cancel]').forEach(button => { button.onclick = () => browse(); });
+  page.querySelectorAll('[data-category-filter]').forEach(button => {
     button.onclick = () => {
       filter = button.dataset.categoryFilter;
       success = '';
@@ -260,23 +261,5 @@
     const button = event.target.closest('[data-edit-category]');
     if (button) openEditor(visibleRows[Number(button.closest('tr').dataset.categoryRow)], button.dataset.editCategory);
   };
-  dialog.onkeydown = event => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      if (!$('categoryManagerFormView').hidden && !busy) browse();
-      else close();
-    }
-    if (event.key !== 'Tab') return;
-    const controls = [...dialog.querySelectorAll('button:not(:disabled), input:not(:disabled)')]
-      .filter(element => element.getClientRects().length && !element.closest('[inert]'));
-    if (event.shiftKey && document.activeElement === controls[0]) {
-      event.preventDefault();
-      controls.at(-1)?.focus();
-    } else if (!event.shiftKey && document.activeElement === controls.at(-1)) {
-      event.preventDefault();
-      controls[0]?.focus();
-    }
-  };
-  window.CCCategoryManager = { render, close };
+  window.CCCategoryManager = { render, reset };
 })();
