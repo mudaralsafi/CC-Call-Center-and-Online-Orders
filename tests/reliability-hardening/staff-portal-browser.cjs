@@ -1317,6 +1317,33 @@ async function main() {
     await page.setViewportSize({width:1280,height:900});
     console.log('PASS Online Ordering Rules saves pause/reopen, scheduling, branch availability, and names, with Arabic mobile and failed-save recovery');
 
+    const orderComplaintNav=page.locator('#adminNavigation > [data-atab="settings"]');
+    const staffNav=page.locator('#adminNavigation details').filter({ has: page.locator('summary').getByText('Staff',{exact:true}) });
+    assert.deepEqual(await staffNav.locator('button[data-atab]').evaluateAll(buttons=>buttons.map(button=>button.dataset.atab)),['users']);
+    await orderComplaintNav.click();
+    const orderComplaintSettings=page.locator('#adminSettings');
+    await orderComplaintSettings.getByRole('heading',{name:'Order and Complaint Settings',level:1}).waitFor();
+    assert.equal(await orderComplaintNav.getAttribute('aria-current'),'page');
+    for (const [tab, panel] of [
+      ['complaints','adminComplaints'], ['reasons','adminBranchReasons'], ['order-rejections','adminOrderRejectionReasons'],
+      ['modification-rejections','adminModificationRejectionReasons'], ['failed-deliveries','adminFailedDeliveryReasons']
+    ]) {
+      await orderComplaintSettings.locator(`[data-settings-tab="${tab}"]`).click();
+      await orderComplaintSettings.locator(`#${panel}`).waitFor();
+      assert.equal(await orderComplaintSettings.locator('.cc-settings-panel:visible').count(),1);
+    }
+    await page.locator('#adminNavigation [data-atab="home"]').click();
+    await page.setViewportSize({width:390,height:844});
+    await page.evaluate(()=>CCI18N.setLanguage('ar'));
+    await page.locator('#adminSidebarLauncher').click();
+    assert.equal(await orderComplaintNav.innerText(),'إعدادات الطلبات والشكاوى');
+    await orderComplaintNav.click();
+    await orderComplaintSettings.getByRole('heading',{name:'إعدادات الطلبات والشكاوى',level:1}).waitFor();
+    assert.notEqual(await page.locator('#adminSidebarDrawer').getAttribute('inert'),null);
+    await page.evaluate(()=>CCI18N.setLanguage('en'));
+    await page.setViewportSize({width:1280,height:900});
+    console.log('PASS Order and Complaint Settings is a direct sidebar entry with all five tabs and Arabic mobile access');
+
     await page.locator('#adminNavigation [data-atab="home"]').click();
     await page.locator('#adminHome').waitFor();
 

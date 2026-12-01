@@ -210,6 +210,7 @@
           <button type="button" data-atab="delivery-settings" aria-controls="adminDeliverySettings"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16M9 4v6M15 14v6"/></svg></span><span>Delivery Settings</span></button>
         </div>
       </details>
+      <button type="button" data-atab="settings" aria-controls="adminSettings"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.8-1L14.4 3h-4.8L9.3 6a7 7 0 0 0-1.8 1L5.1 6 3 9.4 5 11a7 7 0 0 0 0 2l-2 1.6L5.1 18l2.4-1a7 7 0 0 0 1.8 1l.3 3h4.8l.3-3a7 7 0 0 0 1.8-1l2.4 1 2-3.4-2-1.6a7 7 0 0 0 .1-1Z"/></svg></span><span>Order and Complaint Settings</span></button>
       <details class="cc-admin-nav-group">
         <summary>Online Ordering</summary>
         <div class="cc-admin-nav-group-list">
@@ -218,10 +219,9 @@
         </div>
       </details>
       <details class="cc-admin-nav-group">
-        <summary>Staff &amp; Order Rules</summary>
+        <summary>Staff</summary>
         <div class="cc-admin-nav-group-list">
           <button type="button" data-atab="users"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 20c.5-4 2.3-6 5.5-6s5 2 5.5 6M16 8h5M18.5 5.5v5"/></svg></span><span>Users</span></button>
-          <button type="button" data-atab="settings"><span class="cc-admin-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.8-1L14.4 3h-4.8L9.3 6a7 7 0 0 0-1.8 1L5.1 6 3 9.4 5 11a7 7 0 0 0 0 2l-2 1.6L5.1 18l2.4-1a7 7 0 0 0 1.8 1l.3 3h4.8l.3-3a7 7 0 0 0 1.8-1l2.4 1 2-3.4-2-1.6a7 7 0 0 0 .1-1Z"/></svg></span><span>Order rules and reason lists</span></button>
         </div>
       </details>
       <details class="cc-admin-nav-group">
@@ -629,8 +629,8 @@
       <div class="cc-table-surface"><div class="cc-table cc-audit-table"><div class="cc-table-head"><span>Date / Time</span><span>User</span><span>Action</span><span>Order</span><span>Details</span></div><div class="cc-table-body" id="auditLog"></div></div></div>
     </section>
 
-    <section class="hidden cc-admin-page" id="adminSettings">
-      <header class="cc-admin-page-head"><div><span class="cc-admin-page-kicker">Staff &amp; Order Rules</span><h1>Order rules and reason lists</h1></div></header>
+    <section class="hidden cc-admin-page" id="adminSettings" aria-labelledby="adminOrderComplaintSettingsTitle">
+      <header class="cc-admin-page-head"><h1 id="adminOrderComplaintSettingsTitle">Order and Complaint Settings</h1></header>
       <div class="cc-segmented cc-settings-tabs"><button class="active" data-settings-tab="complaints">Complaint Types</button><button data-settings-tab="reasons">Branch Change Reasons</button><button data-settings-tab="order-rejections">Order Rejection Reasons</button><button data-settings-tab="modification-rejections">Modification Rejection Reasons</button><button data-settings-tab="failed-deliveries">Failed Delivery Reasons</button></div>
       <div id="adminComplaints" class="cc-settings-panel">
         <div class="cc-inline-create"><input id="newComplaintType" placeholder="New complaint type"/><button class="cc-btn cc-btn-primary" id="addComplaintType">+ Add Type</button></div>
@@ -871,5 +871,5 @@
 <div aria-labelledby="deviceOverviewTitle" aria-modal="true" class="modal hidden" id="deviceOverviewModal" role="dialog"><div class="modal-card dashboard-info-modal-card device-overview-modal-card"><div class="section-head"><div><h2 id="deviceOverviewTitle">Branch Device Connections</h2><p id="deviceOverviewSubtitle">Android heartbeat status for every branch.</p></div><button class="icon" id="closeDeviceOverview" type="button">×</button></div><div class="device-overview-grid" id="deviceOverviewBody"></div><div class="dashboard-info-actions"><button class="primary" id="doneDeviceOverview" type="button">Done</button></div></div></div>
 <div class="modal hidden" id="actionModal"><div class="modal-card"><div class="section-head"><h2 id="actionTitle">Order Action</h2><button class="icon" id="closeAction">×</button></div><div id="actionBody"></div></div></div>
 <div class="print-ticket" id="printTicket"></div>
-<script src="order_reads.js?v=10.83.0-staging-closed-order-refresh"></script><script src="durable_outbox.js?v=10.83.0-staging-acceptance-race"></script><script src="app.js?v=10.83.0-staging-delivery-settings-page"></script><script src="customer_theme_defaults.js?v=10.79.0-staging"></script><script src="customer_channel_admin.js?v=10.83.0-staging-online-ordering-rules-layout"></script><script src="menu_catalog_admin.js?v=10.83.0-staging-modifier-channels"></script><script src="category_manager.js?v=10.83.0-staging-categories-page"></script><script src="modifier_groups.js?v=10.83.0-staging-modifier-channels"></script><script src="modifier_channel_admin.js?v=10.83.0-staging-modifier-channels"></script><script integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" src="vendor/xlsx-0.20.3.min.js"></script><script src="area_import.js?v=20261127-shared-delivery"></script><script src="menu_bulk.js?v=10.83.0-staging-menu-actions"></script><script src="i18n.js?v=10.83.0-staging-online-ordering-rules-layout"></script><script src="v9_features.js?v=10.83.0-staging-ordering-fixes"></script><script src="agent_ui_v10_57.js?v=10.75.0-staging"></script><script src="order_submission_ui.js?v=10.83.0-staging-acceptance-race"></script><script src="delivery_boundary_admin.js?v=10.83.0-staging-branch-delivery"></script>
+<script src="order_reads.js?v=10.83.0-staging-closed-order-refresh"></script><script src="durable_outbox.js?v=10.83.0-staging-acceptance-race"></script><script src="app.js?v=10.83.0-staging-delivery-settings-page"></script><script src="customer_theme_defaults.js?v=10.79.0-staging"></script><script src="customer_channel_admin.js?v=10.83.0-staging-online-ordering-rules-layout"></script><script src="menu_catalog_admin.js?v=10.83.0-staging-modifier-channels"></script><script src="category_manager.js?v=10.83.0-staging-categories-page"></script><script src="modifier_groups.js?v=10.83.0-staging-modifier-channels"></script><script src="modifier_channel_admin.js?v=10.83.0-staging-modifier-channels"></script><script integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" src="vendor/xlsx-0.20.3.min.js"></script><script src="area_import.js?v=20261127-shared-delivery"></script><script src="menu_bulk.js?v=10.83.0-staging-menu-actions"></script><script src="i18n.js?v=10.83.0-staging-order-complaint-settings-nav"></script><script src="v9_features.js?v=10.83.0-staging-ordering-fixes"></script><script src="agent_ui_v10_57.js?v=10.75.0-staging"></script><script src="order_submission_ui.js?v=10.83.0-staging-acceptance-race"></script><script src="delivery_boundary_admin.js?v=10.83.0-staging-branch-delivery"></script>
 </body></html>
