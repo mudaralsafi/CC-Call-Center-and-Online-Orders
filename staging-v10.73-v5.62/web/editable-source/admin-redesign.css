@@ -483,10 +483,6 @@ body:has(#adminApp.cc-admin-portal:not(.hidden)) :is(#adminApp.cc-admin-portal, 
 #adminApp.cc-admin-portal .cc-channel-card + .cc-channel-card { margin-block-start: 16px; }
 #adminApp.cc-admin-portal .cc-channel-panel-grid .cc-channel-card + .cc-channel-card { margin-block-start: 0; }
 #adminApp.cc-admin-portal :is(.cc-channel-new-item, .delivery-new-online-area, .cc-channel-new-provider) { grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); }
-#adminApp.cc-admin-portal #deliveryChannelHost .cc-channel-inline-create { display: grid; align-items: end; gap: 10px; margin-block-end: 16px; }
-#adminApp.cc-admin-portal #deliveryChannelHost .cc-channel-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-block-end: 16px; }
-#adminApp.cc-admin-portal #ccChannelMinOrder { inline-size: min(100%, 200px); margin: 0; }
-#adminApp.cc-admin-portal #deliveryChannelHost [data-cc-save-delivery-minimum] { color: var(--admin-blue) !important; }
 #adminApp.cc-admin-portal .cc-channel-table :is(.cc-channel-table-head, .cc-channel-table-row) { display: grid; align-items: center; gap: 8px; padding: 10px; }
 #adminApp.cc-admin-portal .cc-channel-table > :not(:last-child) { border-block-end: 1px solid var(--admin-line); }
 #adminApp.cc-admin-portal .cc-channel-records { display: grid; gap: 16px; }

@@ -9,7 +9,7 @@
   let timeoutRevision=null;
   const deliveryTabs=new Set(['providers']);
   const embeddedHosts={modifiers:'modifierOnlineCatalog'};
-  const channelHosts=['customerChannelAdminRoot','deliveryChannelHost',...Object.values(embeddedHosts)];
+  const channelHosts=['customerChannelAdminRoot','deliveryChannelHost','deliveryMinimumHost',...Object.values(embeddedHosts)];
   function root(){
     const host=embeddedHosts[state.tab]||(deliveryTabs.has(state.tab)?'deliveryChannelHost':'customerChannelAdminRoot');
     return document.getElementById(host);
@@ -361,32 +361,83 @@
     });
   }
 
-  function defaultMinimumOrder(){
-    return `<section class="cc-channel-card"><div class="cc-channel-card-head"><h3>${L('Website Minimum Order','الحد الأدنى لطلبات الموقع')}</h3></div>
-      <div class="cc-channel-toolbar"><label for="ccChannelMinOrder">${L('Default Minimum Order','الحد الأدنى الافتراضي للطلب')}</label>
-      <input id="ccChannelMinOrder" type="number" min="0" step="250" value="${Number(state.data.settings?.default_min_order||0)}">
-      <button class="cc-btn cc-btn-quiet" type="button" data-cc-save-delivery-minimum>${L('Save Minimum','حفظ الحد الأدنى')}</button></div></section>`;
+  function minimumLabel(amount){
+    return Number(amount) ? money(amount) : L('No minimum order','بدون حد أدنى');
+  }
+  function defaultMinimumOrder(settings){
+    const amount=Number(settings?.default_min_order||0);
+    return `<section class="cc-channel-card" aria-labelledby="ccDeliveryMinimumTitle">
+      <h2 id="ccDeliveryMinimumTitle">${L('Minimum Order','الحد الأدنى للطلب')}</h2>
+      <p class="cc-delivery-helper">${L('Default minimum for orders placed on the customer website.','الحد الأدنى الافتراضي لطلبات موقع الزبائن.')}</p>
+      <p class="cc-delivery-current"><bdi id="ccDeliveryMinimumValue">${minimumLabel(amount)}</bdi></p>
+      <form id="ccDeliveryMinimumForm" data-revision="${esc(settings?.updated_at)}">
+        <fieldset class="cc-delivery-fields">
+          <div class="cc-delivery-controls">
+            ${recordField(L('Minimum order (IQD)','الحد الأدنى (د.ع)'),`<input id="ccChannelMinOrder" name="minimum" type="number" min="0" step="any" required value="${amount}">`)}
+            <button class="cc-btn cc-btn-primary" type="submit">${L('Save Minimum','حفظ الحد الأدنى')}</button>
+          </div>
+        </fieldset>
+        <p class="cc-delivery-helper" role="status"></p>
+      </form>
+    </section>`;
   }
 
-  function providers(){return `<section class="cc-channel-card"><div class="cc-channel-card-head"><div><span class="cc-channel-kicker">DELIVERY PROVIDERS</span><h2>Customer Delivery Providers</h2></div></div>
-    <div class="cc-channel-inline-create cc-channel-new-provider"><input id="ccNewProviderCode" placeholder="provider_code"><input id="ccNewProviderName" placeholder="Provider name"><input id="ccNewProviderNameAr" placeholder="Arabic name"><select id="ccNewProviderType"><option value="in_house">In-house</option><option value="third_party">Third party</option><option value="pickup">Pickup</option></select><input id="ccNewProviderBuffer" type="number" min="0" value="0" placeholder="ETA buffer"><button class="cc-btn cc-btn-primary" data-cc-add-provider>+ Add Provider</button></div>
-    <div class="cc-channel-records">${(state.data.providers||[]).map(provider=>`<article class="cc-channel-record" data-cc-provider-row="${esc(provider.id)}">
-      <header><h3>${esc(localizedName(provider,provider.code))}</h3><code dir="ltr">${esc(provider.code)}</code></header>
-      <div class="cc-channel-record-grid">
-        ${recordField(L('English provider name','اسم شركة التوصيل بالإنجليزية'),`<input data-field="nameEn" dir="ltr" value="${esc(provider.name_en)}">`)}
-        ${recordField(L('Arabic provider name','اسم شركة التوصيل بالعربية'),`<input data-field="nameAr" dir="rtl" value="${esc(provider.name_ar||'')}">`)}
-        ${recordField(L('Type','النوع'),`<select data-field="providerType"><option value="in_house" ${selected(provider.provider_type,'in_house')}>In-house</option><option value="third_party" ${selected(provider.provider_type,'third_party')}>Third party</option><option value="pickup" ${selected(provider.provider_type,'pickup')}>Pickup</option></select>`)}
-        ${recordField(L('ETA buffer (minutes)','الوقت الإضافي بالدقائق'),`<input data-field="etaBufferMinutes" type="number" min="0" value="${Number(provider.eta_buffer_minutes||0)}">`)}
-        <label class="cc-channel-check"><input data-field="active" type="checkbox" ${checked(provider.active)}><span>${provider.active?'Active':'Disabled'}</span></label>
+  function providerTypes(){
+    return {in_house:L('In-house','توصيل داخلي'),third_party:L('Third party','شركة خارجية'),pickup:L('Pickup','استلام من الفرع')};
+  }
+  function providerEditor(formId,provider){
+    const options=Object.entries(providerTypes()).map(([type,label])=>`<option value="${type}" ${selected(type,provider?.provider_type)}>${label}</option>`).join('');
+    return `<form id="${esc(formId)}" class="cc-provider-editor" hidden>
+      <fieldset class="cc-delivery-fields">
+        <div class="cc-channel-record-grid">
+          ${recordField(L('Company code','رمز شركة التوصيل'),`<input data-field="code" dir="ltr" maxlength="40" value="${esc(provider?.code)}" ${provider?'readonly':'required'}>`)}
+          ${recordField(L('English name','اسم الشركة بالإنجليزية'),`<input data-field="nameEn" dir="ltr" maxlength="120" required value="${esc(provider?.name_en)}">`)}
+          ${recordField(L('Arabic name','اسم الشركة بالعربية'),`<input data-field="nameAr" dir="rtl" maxlength="120" required value="${esc(provider?.name_ar)}">`)}
+          ${recordField(L('Type','النوع'),`<select data-field="providerType">${options}</select>`)}
+          ${recordField(L('Company-specific extra time (minutes)','وقت إضافي خاص بشركة التوصيل (بالدقائق)'),`<input data-field="etaBufferMinutes" type="number" min="0" max="1440" required value="${Number(provider?.eta_buffer_minutes||0)}">`)}
+          ${provider?`<label class="cc-delivery-toggle"><input data-field="active" type="checkbox" ${checked(provider.active)}><span>${L('Active','فعّالة')}</span></label>`:''}
+        </div>
+        <div class="cc-delivery-controls">
+          <button class="cc-btn cc-btn-primary" type="submit">${provider?L('Save','حفظ'):L('Add Company','إضافة شركة')}</button>
+          <button class="cc-btn cc-btn-quiet" type="button" data-cc-cancel-provider>${L('Cancel','إلغاء')}</button>
+        </div>
+      </fieldset>
+      <p class="cc-delivery-helper" role="status"></p>
+    </form>`;
+  }
+  function providerRow(provider){
+    const formId='ccProviderEditor-'+provider.id;
+    const active=yes(provider.active);
+    return `<article class="cc-provider-row" data-cc-provider-row="${esc(provider.id)}">
+      <div class="cc-provider-summary">
+        <div class="cc-provider-name">
+          <h3>${esc(localizedName(provider,provider.code))}</h3>
+          <span>${providerTypes()[provider.provider_type]||L('Unknown type','نوع غير معروف')}</span>
+        </div>
+        <span class="cc-provider-status" data-active="${active}">${active?L('Active','فعّالة'):L('Inactive','متوقفة')}</span>
+        <button class="cc-btn cc-btn-quiet" type="button" aria-controls="${esc(formId)}" aria-expanded="false">${L('Edit','تعديل')}</button>
       </div>
-      <footer><button class="cc-btn cc-btn-primary" data-cc-save-provider="${esc(provider.id)}">Save</button></footer>
-    </article>`).join('')}</div>
-  </section>`}
+      ${providerEditor(formId,provider)}
+    </article>`;
+  }
+  function providers(){
+    const rows=state.data.providers||[];
+    return `<section class="cc-channel-card" aria-labelledby="ccDeliveryProvidersTitle">
+      <div class="cc-provider-header">
+        <h2 id="ccDeliveryProvidersTitle">${L('Delivery Companies','شركات التوصيل')}</h2>
+        <button class="cc-btn cc-btn-primary" type="button" aria-controls="ccNewProviderEditor" aria-expanded="false">${L('Add Company','إضافة شركة')}</button>
+      </div>
+      ${providerEditor('ccNewProviderEditor',null)}
+      <p id="ccDeliveryProviderStatus" class="cc-delivery-helper" role="status"></p>
+      <div class="cc-provider-list">${rows.map(providerRow).join('')}</div>
+      <p class="cc-delivery-helper" data-cc-empty-providers ${rows.length?'hidden':''}>${L('No delivery companies have been added.','لم تُضف أي شركة توصيل بعد.')}</p>
+    </section>`;
+  }
 
   function auditLabel(value){const key=String(value||'').toLowerCase().replace(/[._-]+/g,' ');const ar={create:'إنشاء',created:'إنشاء',update:'تحديث',updated:'تحديث',delete:'حذف',deleted:'حذف',upload:'رفع',settings:'الإعدادات','home card':'بطاقة الصفحة الرئيسية',provider:'شركة التوصيل',category:'التصنيف',item:'المنتج','modifier group':'مجموعة الإضافات','modifier option':'خيار الإضافة',branch:'الفرع',area:'المنطقة'};return isArabic()?(ar[key]||key):String(value||'')}
   function history(){return `<section class="cc-channel-card"><div class="cc-channel-card-head"><div><span class="cc-channel-kicker">AUDIT</span><h2>Customer Web Changes</h2></div><span>Latest 100 changes</span></div><div class="cc-channel-history">${(state.data.audit||[]).map(entry=>`<div><time>${esc(new Date(entry.created_at).toLocaleString(isArabic()?'ar-IQ':'en-US'))}</time><b>${esc(entry.actor_label)}</b><span>${esc(auditLabel(entry.action))} ${esc(auditLabel(entry.resource_type))}</span><code>${esc(entry.resource_id||'')}</code></div>`).join('')||'<div class="cc-channel-empty">No customer-channel changes yet.</div>'}</div></section>`}
 
-  function content(){return state.tab==='overview'?overview():state.tab==='modifiers'?modifiers():state.tab==='providers'?defaultMinimumOrder()+providers():history()}
+  function content(){return state.tab==='overview'?overview():state.tab==='modifiers'?modifiers():history()}
 
   function renderPageHeading(){const headings={overview:[L('Ordering Rules','قواعد الطلب'),L('Customer Web channel rules and separation.','قواعد وإعدادات موقع الزبون المستقلة.')],branches:[L('Branches','الفروع'),L('Customer Web branch access, services and timing.','فروع وخدمات وأوقات موقع الزبون.')],delivery:[L('Delivery Areas','مناطق التوصيل'),L('Customer Web areas, fees, providers and delivery times.','مناطق ورسوم وشركات وأوقات توصيل موقع الزبون.')],menu:[L('Menu & Prices','القائمة والأسعار'),L('Customer Web products, categories and prices.','منتجات وتصنيفات وأسعار موقع الزبون.')],modifiers:[L('Modifiers','الإضافات'),L('Customer Web choices, extras and additional prices.','خيارات وإضافات وأسعار موقع الزبون.')],history:[L('Online settings history','سجل إعدادات الطلبات أونلاين'),L('Customer Web configuration change history.','سجل تغييرات إعدادات موقع الزبون.')],providers:[L('Providers','شركات التوصيل'),L('Customer Web delivery providers and timing buffers.','شركات التوصيل والوقت الإضافي لموقع الزبون.')]};const current=headings[state.tab]||headings.overview;const title=document.getElementById('customerChannelPageTitle'),description=document.getElementById('customerChannelPageDescription');if(title)title.textContent=current[0];if(description)description.textContent=current[1]}
   function renderShell(){
@@ -395,12 +446,19 @@
     if(!rootVisible())return;
     for(const hostId of channelHosts){
       const host=document.getElementById(hostId);
-      if(host&&host!==el)host.replaceChildren();
+      if(host&&host!==el&&(state.tab!=='providers'||hostId!=='deliveryMinimumHost'))host.replaceChildren();
     }
     const embedded=Boolean(embeddedHosts[state.tab]);
     if(!embedded&&!deliveryTabs.has(state.tab)){
       renderPageHeading();
       document.getElementById('customerChannelRefresh').onclick=()=>load(true);
+    }
+    if(state.tab==='providers'&&state.data){
+      const minimumHost=document.getElementById('deliveryMinimumHost');
+      minimumHost.innerHTML=defaultMinimumOrder(state.data.settings);
+      el.innerHTML=providers();
+      bindDeliverySettings(minimumHost,el);
+      return;
     }
     if(state.loading&&!state.data){
       el.innerHTML='<div class="cc-channel-loading">Loading independent Customer Web configuration…</div>';
@@ -424,9 +482,6 @@
     if(sharedLink)sharedLink.onclick=()=>{
       window.CCModifierChannelAdmin?.openCatalog();
     };
-    el.querySelector('[data-cc-save-delivery-minimum]')?.addEventListener('click',event=>save('delivery-minimum',{
-      defaultMinOrder:el.querySelector('#ccChannelMinOrder').value,updatedAt:state.data.settings?.updated_at
-    },event.currentTarget));
     const groupSelect=el.querySelector('#ccModifierGroupSelect');
     if(groupSelect)groupSelect.onchange=()=>{
       state.modifierGroupId=groupSelect.value;
@@ -436,8 +491,96 @@
     el.querySelector('[data-cc-save-settings]')?.addEventListener('click',event=>save('settings',{nameEn:document.getElementById('ccChannelNameEn').value,nameAr:document.getElementById('ccChannelNameAr').value,active:document.getElementById('ccChannelActive').checked,allowScheduledOrders:document.getElementById('ccChannelSchedule').checked,inheritPhysicalAvailability:document.getElementById('ccChannelPhysicalAvail').checked},event.currentTarget));
     el.querySelectorAll('[data-cc-save-group]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-group-row]'),group=state.data.modifierGroups.find(x=>String(x.id)===button.dataset.ccSaveGroup);save('modifier-group',{id:group.id,itemId:group.item_id,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),selectionType:value(row,'selectionType'),required:group.required,minSelect:value(row,'minSelect'),maxSelect:value(row,'maxSelect'),sortOrder:group.sort_order,active:value(row,'active')},button)});
     el.querySelectorAll('[data-cc-save-option]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-option-row]'),option=state.data.modifierOptions.find(x=>String(x.id)===button.dataset.ccSaveOption);save('modifier-option',{id:option.id,groupId:option.group_id,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),priceDelta:value(row,'priceDelta'),sortOrder:option.sort_order,active:value(row,'active')},button)});
-    el.querySelector('[data-cc-add-provider]')?.addEventListener('click',event=>save('provider',{code:document.getElementById('ccNewProviderCode').value,nameEn:document.getElementById('ccNewProviderName').value,nameAr:document.getElementById('ccNewProviderNameAr').value,providerType:document.getElementById('ccNewProviderType').value,etaBufferMinutes:document.getElementById('ccNewProviderBuffer').value,active:true},event.currentTarget));
-    el.querySelectorAll('[data-cc-save-provider]').forEach(button=>button.onclick=()=>{const row=button.closest('[data-cc-provider-row]'),provider=state.data.providers.find(x=>String(x.id)===button.dataset.ccSaveProvider);save('provider',{id:provider.id,code:provider.code,nameEn:value(row,'nameEn'),nameAr:value(row,'nameAr'),providerType:value(row,'providerType'),etaBufferMinutes:value(row,'etaBufferMinutes'),contactLabel:provider.contact_label,active:value(row,'active')},button)});
+  }
+
+  async function saveDeliverySetting(form,action,payload,onSaved){
+    const fieldset=form.querySelector('fieldset');
+    if(fieldset.disabled)return;
+    const status=form.querySelector('[role="status"]');
+    const token=liveToken;
+    fieldset.disabled=true;
+    status.textContent=L('Saving…','جارٍ الحفظ…');
+    status.classList.remove('error');
+    try{
+      const result=await request(action,'POST',payload);
+      await pendingLoad;
+      if(token!==liveToken||!state.data)return;
+      onSaved(result);
+    }catch(error){
+      if(token!==liveToken)return;
+      status.classList.add('error');
+      status.textContent=action==='delivery-minimum'&&error.status===409
+        ? L('The minimum changed elsewhere. Reopen Delivery Settings to review it.','تغيّر الحد الأدنى. أعد فتح إعدادات التوصيل لمراجعة القيمة الحالية.')
+        : L('Unable to save. Check the entered details and try again.','تعذّر الحفظ. راجع البيانات وحاول مرة أخرى.');
+      if(action==='delivery-minimum'&&error.status===409)lastLoadedAt=0;
+    }finally{
+      fieldset.disabled=false;
+    }
+  }
+
+  function toggleProviderEditor(form,button,open){
+    form.hidden=!open;
+    button.setAttribute('aria-expanded',String(open));
+    if(open){
+      form.querySelector('input:not([readonly])').focus();
+    }else{
+      form.reset();
+      form.querySelector('[role="status"]').textContent='';
+      button.focus();
+    }
+  }
+
+  function bindDeliverySettings(minimumHost,providerHost){
+    const minimumForm=minimumHost.querySelector('form');
+    minimumForm.onsubmit=event=>{
+      event.preventDefault();
+      saveDeliverySetting(minimumForm,'delivery-minimum',{
+        defaultMinOrder:minimumForm.elements.minimum.value,updatedAt:minimumForm.dataset.revision
+      },({settings})=>{
+        state.data.settings=settings;
+        if(!minimumForm.isConnected){renderShell();return;}
+        minimumForm.dataset.revision=settings.updated_at;
+        minimumForm.elements.minimum.value=settings.default_min_order;
+        minimumHost.querySelector('#ccDeliveryMinimumValue').textContent=minimumLabel(settings.default_min_order);
+        minimumForm.querySelector('[role="status"]').textContent=L('Minimum saved.','تم حفظ الحد الأدنى.');
+      });
+    };
+    providerHost.onclick=event=>{
+      const button=event.target.closest('button');
+      const editorId=button?.getAttribute('aria-controls');
+      const form=editorId?document.getElementById(editorId):button?.closest('.cc-provider-editor');
+      if(!form||form.querySelector('fieldset').disabled)return;
+      if(editorId)toggleProviderEditor(form,button,form.hidden);
+      else if(button.hasAttribute('data-cc-cancel-provider')){
+        toggleProviderEditor(form,providerHost.querySelector(`[aria-controls="${CSS.escape(form.id)}"]`),false);
+      }
+    };
+    providerHost.onsubmit=event=>{
+      event.preventDefault();
+      const form=event.target;
+      const row=form.closest('[data-cc-provider-row]');
+      const provider=row&&state.data.providers.find(item=>String(item.id)===row.dataset.ccProviderRow);
+      const toggle=providerHost.querySelector(`[aria-controls="${CSS.escape(form.id)}"]`);
+      saveDeliverySetting(form,'provider',{
+        id:provider?.id,code:provider?.code??value(form,'code'),
+        nameEn:value(form,'nameEn'),nameAr:value(form,'nameAr'),providerType:value(form,'providerType'),
+        etaBufferMinutes:value(form,'etaBufferMinutes'),active:provider?value(form,'active'):true,
+        contactLabel:provider?.contact_label
+      },({provider:saved})=>{
+        const rows=state.data.providers||[];
+        state.data.providers=provider?rows.map(item=>item.id===saved.id?saved:item):[...rows,saved];
+        if(!form.isConnected){renderShell();return;}
+        if(row){
+          row.outerHTML=providerRow(saved);
+          providerHost.querySelector(`[aria-controls="${CSS.escape(form.id)}"]`).focus();
+        }else{
+          providerHost.querySelector('.cc-provider-list').insertAdjacentHTML('beforeend',providerRow(saved));
+          providerHost.querySelector('[data-cc-empty-providers]').hidden=true;
+          toggleProviderEditor(form,toggle,false);
+        }
+        providerHost.querySelector('#ccDeliveryProviderStatus').textContent=L('Delivery company saved.','تم حفظ شركة التوصيل.');
+      });
+    };
   }
 
   window.CCCustomerChannelAdmin={

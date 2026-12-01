@@ -146,6 +146,10 @@ async function main() {
       selection_type: 'multi', required: false, min_select: 0, max_select: 2, is_active: true, uses_shared_rules: false };
     let onlineOption = { id: 'qa-online-option', group_id: onlineGroup.id, name_en: 'Extra dip', name_ar: 'صلصة إضافية',
       price_delta: 1000, is_active: true };
+    let deliveryMinimum=0, deliveryMinimumRevision='minimum-0', failProviderSave=false;
+    const deliveryProviders=[{ id:'qa-provider', code:'demo', name_en:'Demo Provider', name_ar:'شركة تجريبية',
+      provider_type:'in_house', eta_buffer_minutes:0, contact_label:'Existing contact', active:true }];
+    const providerWrites=[];
 
     await context.addInitScript(() => localStorage.setItem('cc_ui_language', 'en'));
     await context.route('**/*', route => {
@@ -174,19 +178,39 @@ async function main() {
         return route.fulfill({ json: {
           unifiedMenuWrites: true,
           categoryManagement: true,
-          settings: { active: onlineActive },
+          settings: { active: onlineActive, default_min_order:deliveryMinimum, updated_at:deliveryMinimumRevision },
           areas: [onlineArea, inactiveArea], branches: [onlineBranch,unassignedWebsiteBranch],
           coreBranches: [
             ...branchNames.map(legacy_name=>({legacy_name,active:true})),
             ...inactiveBranches.map(legacy_name=>({legacy_name,active:false}))
           ],
-          providers: [{ id: 'qa-provider', code: 'demo', name_en: 'Demo Provider', provider_type: 'in_house', active: true }],
+          providers: deliveryProviders,
           items: [item, ...onlineOnly], categories: siteCategories, coreCategories,
           modifierGroups: websiteAssignments.some(entry => entry.code === sharedGroup.id && entry.itemId === item.id && entry.mode === 'hide')
             ? [onlineGroup] : [shared, onlineGroup], modifierOptions: [sharedOption, onlineOption],
           theme: { draft_config: draft, published_config: published, published_at: '2026-11-26T12:00:00Z',
             draft_updated_at: hasDraft ? '2026-11-27T12:00:00Z' : '2026-11-26T12:00:00Z' }
         } });
+      }
+      if (url.pathname.includes('/city-center-customer-admin-api/') && endpoint === 'delivery-minimum') {
+        assert.equal(token,'qa-admin');
+        const body=req.postDataJSON();
+        assert.equal(body.updatedAt,deliveryMinimumRevision);
+        deliveryMinimum=Number(body.defaultMinOrder);
+        deliveryMinimumRevision+= '-saved';
+        return route.fulfill({json:{settings:{active:onlineActive,default_min_order:deliveryMinimum,updated_at:deliveryMinimumRevision}}});
+      }
+      if (url.pathname.includes('/city-center-customer-admin-api/') && endpoint === 'provider') {
+        assert.equal(token,'qa-admin');
+        if (failProviderSave) return route.fulfill({status:503,json:{error:'Temporary failure'}});
+        const body=req.postDataJSON();
+        providerWrites.push(body);
+        const provider={id:body.id||'qa-new-provider',code:body.code,name_en:body.nameEn,name_ar:body.nameAr,
+          provider_type:body.providerType,active:body.active,eta_buffer_minutes:Number(body.etaBufferMinutes),contact_label:body.contactLabel??null};
+        const index=deliveryProviders.findIndex(entry=>entry.id===provider.id);
+        if (index===-1) deliveryProviders.push(provider);
+        else deliveryProviders[index]=provider;
+        return route.fulfill({json:{provider}});
       }
       if (endpoint === 'branches') {
         assert.equal(token, 'qa-admin');
@@ -1020,9 +1044,63 @@ async function main() {
     assert.equal(await deliverySettingsNav.getAttribute('aria-current'),'page');
     assert.equal(await deliveryAreasNav.getAttribute('aria-current'),null);
     assert.equal(await page.locator('dialog[open]').count(),0);
-    await deliverySettingsPage.locator('#ccChannelMinOrder').waitFor();
-    const providerType = page.locator('#deliveryChannelHost article[data-cc-provider-row="qa-provider"]').getByRole('combobox', { name: 'Type' });
+    const minimumInput=deliverySettingsPage.getByRole('spinbutton',{name:'Minimum order (IQD)'});
+    const minimumValue=deliverySettingsPage.locator('#ccDeliveryMinimumValue');
+    const saveMinimum=deliverySettingsPage.getByRole('button',{name:'Save Minimum'});
+    await minimumValue.filter({hasText:/^No minimum order$/}).waitFor();
+    await minimumInput.fill('2750');
+    await saveMinimum.click();
+    await minimumValue.filter({hasText:/^2,750 IQD$/}).waitFor();
+    await minimumInput.fill('0');
+    await saveMinimum.click();
+    await minimumValue.filter({hasText:/^No minimum order$/}).waitFor();
+    const providerRow=deliverySettingsPage.locator('article[data-cc-provider-row="qa-provider"]');
+    const providerType=providerRow.getByRole('combobox',{name:'Type'});
+    const editProvider=providerRow.getByRole('button',{name:'Edit',exact:true});
+    await providerRow.getByRole('heading',{name:'Demo Provider'}).waitFor();
+    assert.equal(await providerType.isVisible(),false);
+    await editProvider.click();
     assert.deepEqual(await providerType.locator('option').evaluateAll(options => options.map(option => option.value)), ['in_house', 'third_party', 'pickup']);
+    const providerBuffer=providerRow.getByRole('spinbutton',{name:'Company-specific extra time (minutes)'});
+    await providerBuffer.fill('12');
+    failProviderSave=true;
+    await providerRow.getByRole('button',{name:'Save',exact:true}).click();
+    await providerRow.getByRole('status').filter({hasText:'Unable to save'}).waitFor();
+    assert.equal(await providerBuffer.inputValue(),'12');
+    failProviderSave=false;
+    await providerRow.getByRole('checkbox',{name:'Active',exact:true}).uncheck();
+    await providerRow.getByRole('button',{name:'Save',exact:true}).click();
+    await providerRow.getByText('Inactive',{exact:true}).waitFor();
+    assert.equal(await providerBuffer.isVisible(),false);
+    assert.equal(providerWrites[0].contactLabel,'Existing contact');
+    assert.equal(deliveryProviders[0].eta_buffer_minutes,12);
+    const addProvider=deliverySettingsPage.getByRole('button',{name:'Add Company',exact:true}).first();
+    const newProviderForm=deliverySettingsPage.locator('#ccNewProviderEditor');
+    assert.equal(await newProviderForm.isVisible(),false);
+    await addProvider.click();
+    await newProviderForm.getByRole('textbox',{name:'Company code'}).fill('discard');
+    await newProviderForm.getByRole('button',{name:'Cancel'}).click();
+    await addProvider.click();
+    assert.equal(await newProviderForm.getByRole('textbox',{name:'Company code'}).inputValue(),'');
+    await newProviderForm.getByRole('textbox',{name:'Company code'}).fill('qa_couriers');
+    await newProviderForm.getByRole('textbox',{name:'English name'}).fill('QA Couriers');
+    await newProviderForm.getByRole('textbox',{name:'Arabic name'}).fill('شركة توصيل تجريبية');
+    await newProviderForm.getByRole('combobox',{name:'Type'}).selectOption('third_party');
+    await newProviderForm.getByRole('button',{name:'Add Company'}).click();
+    await deliverySettingsPage.getByRole('heading',{name:'QA Couriers'}).waitFor();
+    assert.equal(await newProviderForm.isVisible(),false);
+    assert.equal(providerWrites.length,2);
+    await page.setViewportSize({width:390,height:844});
+    await page.evaluate(()=>CCI18N.setLanguage('ar'));
+    await minimumValue.filter({hasText:/^بدون حد أدنى$/}).waitFor();
+    await deliverySettingsPage.getByRole('heading',{name:'شركات التوصيل',exact:true}).waitFor();
+    await providerRow.getByRole('button',{name:'تعديل',exact:true}).click();
+    await providerRow.getByRole('spinbutton',{name:'وقت إضافي خاص بشركة التوصيل (بالدقائق)'}).waitFor();
+    assert.equal(await deliverySettingsPage.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+    assert.equal(await page.locator('dialog[open]').count(),0);
+    await page.evaluate(()=>CCI18N.setLanguage('en'));
+    await page.setViewportSize({width:1280,height:900});
+    console.log('PASS Delivery Settings minimum, inline provider add/edit/cancel, save recovery, and Arabic mobile layout');
     await deliveryAreasNav.click();
     await page.locator('[data-website-area-edit="qa-inactive-area"]').click();
     await page.locator('#areaWebsiteSettings').getByText(/This shared route is inactive/).waitFor();
@@ -1135,6 +1213,7 @@ async function main() {
     await timeoutEnabled.waitFor();
     await page.waitForFunction(() => document.getElementById('branchResponseTimeoutMinutes').value === '2');
     assert(await timeoutEnabled.isChecked());
+    assert(await timeoutPanel.getByRole('switch',{name:'Automatic reassignment'}).evaluate(toggle=>toggle.offsetWidth>toggle.offsetHeight));
     await timeoutEnabled.uncheck();
     await timeoutMinutes.fill('4');
     await timeoutPanel.getByRole('button', { name: 'Save Settings' }).click();
@@ -1154,7 +1233,7 @@ async function main() {
     assert(await timeoutEnabled.isChecked());
     await page.evaluate(() => CCI18N.setLanguage('ar'));
     await deliverySettingsPage.getByRole('heading',{name:'إعدادات التوصيل',level:1}).waitFor();
-    await timeoutPanel.getByRole('heading', { name: 'مهلة استجابة الفرع' }).waitFor();
+    await timeoutPanel.getByRole('heading', { name: 'التحويل عند عدم ردّ الفرع' }).waitFor();
     assert.equal(await deliverySettingsNav.getAttribute('aria-current'),'page');
     await page.evaluate(() => CCI18N.setLanguage('en'));
     console.log('PASS Admin changes the duration, disables automatic reassignment, reloads stale settings, and sees Arabic labels');
