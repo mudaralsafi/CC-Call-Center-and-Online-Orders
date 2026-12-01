@@ -636,6 +636,9 @@ function showLoggedOut(message=''){
  $('adminApp').classList.remove('cc-admin-portal');
  setAdminSidebarCollapsed(true);$('adminSidebarLauncher')?.classList.add('hidden');
  document.body.classList.add('login-view');clearLiveSession();window.CCCustomerChannelAdmin?.clearSession?.();
+ window.CCMenuBulk?.close();
+ window.CCMenuCatalogAdmin?.clearBulkSelection();
+ window.CCModifierGroups?.resetBulkAssignments();
  ['callApp','branchApp','adminApp'].forEach(id=>$(id).classList.add('hidden'));$('accessHome').classList.remove('hidden');
  $('logoutBtn').classList.add('hidden');renderSessionChip();if($('homeLoginError'))$('homeLoginError').textContent='';
  setLiveChip('ready to login',false);if(message)setTimeout(()=>alert(message),0);
@@ -725,7 +728,7 @@ function setSettingsTab(tab){
  $('adminComplaints')?.classList.toggle('hidden',tab!=='complaints');$('adminBranchReasons')?.classList.toggle('hidden',tab!=='reasons');$('adminOrderRejectionReasons')?.classList.toggle('hidden',tab!=='order-rejections');$('adminFailedDeliveryReasons')?.classList.toggle('hidden',tab!=='failed-deliveries');$('adminModificationRejectionReasons')?.classList.toggle('hidden',tab!=='modification-rejections');
  if(tab==='complaints')renderComplaintTypeAdmin();else if(tab==='reasons')renderBranchOverrideReasonAdmin();else renderOutcomeReasonAdmin(tab);
 }
-function activateAdminTab(tab,customerChannelTab=''){
+function activateAdminTab(tab,customerChannelTab='',modifierView='shared'){
  const allowed=adminTabsForRole();
  if(!allowed.length)return;
  const deliveryView=['delivery','branches','providers','response-timeout'].includes(customerChannelTab)?customerChannelTab:'shared';
@@ -754,17 +757,18 @@ function activateAdminTab(tab,customerChannelTab=''){
  if(tab==='pos'||tab==='categories'){window.CCCustomerChannelAdmin?.setTab('menu');window.CCCustomerChannelAdmin?.render();}
  if(tab==='customer')window.CCCustomerChannelAdmin?.render();
  if(tab==='areas'){renderAreaManagement();setDeliverySettingsView(deliveryView);}
- if(tab==='modifiers')setModifierSettingsView(onlineTab==='modifiers'?'online':'shared');
+ if(tab==='modifiers')setModifierSettingsView(onlineTab==='modifiers'?'online':modifierView);
  if(tab==='audit')renderAudit();
  if(tab==='settings')setSettingsTab(state.adminSettingsTab||'complaints');
  if(tab==='users')loadUsers();
 }
 function setModifierSettingsView(view){
  const online=view==='online';
- $('modifierSharedCatalog').classList.toggle('hidden',online);
- $('modifierSharedActions').classList.toggle('hidden',online);
+ $('modifierSharedCatalog').classList.toggle('hidden',view!=='shared');
+ $('modifierSharedActions').classList.toggle('hidden',view!=='shared');
  $('modifierOnlineCatalog').classList.toggle('hidden',!online);
  $('modifierOnlineActions').classList.toggle('hidden',!online);
+ $('modifierAssignmentsPanel').classList.toggle('hidden',view!=='assignments');
  document.querySelectorAll('[data-modifier-view]').forEach(button=>{
   const selected=button.dataset.modifierView===view;
   button.classList.toggle('active',selected);
@@ -773,7 +777,8 @@ function setModifierSettingsView(view){
  if(online){
   window.CCCustomerChannelAdmin?.setTab('modifiers');
   window.CCCustomerChannelAdmin?.render();
- }else window.CCModifierGroups?.renderAdmin();
+ }else if(view==='assignments')window.CCModifierGroups?.openBulkAssignments();
+ else window.CCModifierGroups?.renderAdmin();
 }
 function setDeliverySettingsView(view){
  const shared=view==='shared',responseTimeout=view==='response-timeout';
@@ -821,7 +826,8 @@ function configureAdminTabs(deliveryView=''){
  const navGroups=[...document.querySelectorAll('.cc-admin-nav-group')];navGroups.forEach(group=>group.classList.toggle('hidden',![...group.querySelectorAll('button')].some(button=>!button.classList.contains('hidden'))));
  document.querySelector('.admin-tabs')?.classList.toggle('single-group',navGroups.filter(group=>!group.classList.contains('hidden')).length===1);
  if($('manageBranchesBtn'))$('manageBranchesBtn').classList.toggle('hidden',role!=='Admin');
- activateAdminTab(state.adminTab,deliveryView);
+ const modifierView=document.querySelector('[data-modifier-view][aria-pressed="true"]')?.dataset.modifierView;
+ activateAdminTab(state.adminTab,deliveryView,modifierView);
 }
 function showSurface(which){
  document.body.classList.remove('login-view');
@@ -3077,7 +3083,7 @@ setAdminSidebarCollapsed(true);
 if($('adminSidebarLauncher'))$('adminSidebarLauncher').onclick=()=>{setAdminSidebarCollapsed(false);requestAnimationFrame(()=>document.querySelector('#adminNavigation button.active:not(.hidden)')?.focus())};
 if($('adminSidebarToggle'))$('adminSidebarToggle').onclick=()=>{setAdminSidebarCollapsed(true);$('adminSidebarLauncher')?.focus()};
 if($('adminSidebarBackdrop'))$('adminSidebarBackdrop').onclick=()=>{setAdminSidebarCollapsed(true);$('adminSidebarLauncher')?.focus()};
-document.querySelectorAll('[data-settings-tab]').forEach(b=>b.onclick=()=>setSettingsTab(b.dataset.settingsTab));if($('areaResetFilters'))$('areaResetFilters').onclick=()=>{$('areaManagementSearch').value='';$('areaManagementBranchFilter').value='';renderAreaRoutes()};if($('userResetFilters'))$('userResetFilters').onclick=()=>{$('userSearch').value='';$('userStatusFilter').value='all';renderUsers()};if($('auditResetFilters'))$('auditResetFilters').onclick=()=>{$('auditSearch').value='';$('auditBranchFilter').value='';$('auditUserFilter').value='';$('auditDateFrom').value='';$('auditDateTo').value='';renderAudit()};document.addEventListener('keydown',e=>{if($('adminApp')?.classList.contains('hidden'))return;if(e.key==='Escape'){if(!$('areaEditorDrawer')?.classList.contains('hidden')){$('closeAreaDrawer')?.click();return}if($('adminApp')?.classList.contains('cc-admin-nav-open')){setAdminSidebarCollapsed(true);$('adminSidebarLauncher')?.focus();return}document.querySelectorAll('.admin-action-menu[open],.cc-row-menu[open]').forEach(d=>d.removeAttribute('open'))}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();const map={areas:'areaManagementSearch',pos:'adminProductSearch',categories:'categoryManagerSearch',modifiers:$('modifierOnlineCatalog').classList.contains('hidden')?'modifierGroupSearch':'ccModifierGroupSelect',users:'userSearch',audit:'auditSearch'};$(map[state.adminTab])?.focus()}});
+document.querySelectorAll('[data-settings-tab]').forEach(b=>b.onclick=()=>setSettingsTab(b.dataset.settingsTab));if($('areaResetFilters'))$('areaResetFilters').onclick=()=>{$('areaManagementSearch').value='';$('areaManagementBranchFilter').value='';renderAreaRoutes()};if($('userResetFilters'))$('userResetFilters').onclick=()=>{$('userSearch').value='';$('userStatusFilter').value='all';renderUsers()};if($('auditResetFilters'))$('auditResetFilters').onclick=()=>{$('auditSearch').value='';$('auditBranchFilter').value='';$('auditUserFilter').value='';$('auditDateFrom').value='';$('auditDateTo').value='';renderAudit()};document.addEventListener('keydown',e=>{if($('adminApp')?.classList.contains('hidden'))return;if(e.key==='Escape'){if(!$('areaEditorDrawer')?.classList.contains('hidden')){$('closeAreaDrawer')?.click();return}if($('adminApp')?.classList.contains('cc-admin-nav-open')){setAdminSidebarCollapsed(true);$('adminSidebarLauncher')?.focus();return}document.querySelectorAll('.admin-action-menu[open],.cc-row-menu[open]').forEach(d=>d.removeAttribute('open'))}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();const map={areas:'areaManagementSearch',pos:'adminProductSearch',categories:'categoryManagerSearch',modifiers:!$('modifierAssignmentsPanel').classList.contains('hidden')?'bulkModifierItemSearch':$('modifierOnlineCatalog').classList.contains('hidden')?'modifierGroupSearch':'ccModifierGroupSelect',users:'userSearch',audit:'auditSearch'};$(map[state.adminTab])?.focus()}});
 document.querySelectorAll('[data-admin-jump]').forEach(b=>b.onclick=()=>activateAdminTab(b.dataset.adminJump));
 
 document.querySelectorAll('[data-bmstep]').forEach(b=>b.onclick=()=>{if(b.classList.contains('hidden'))return;state.branchMgmtStep=b.dataset.bmstep;renderBranchManagement()});

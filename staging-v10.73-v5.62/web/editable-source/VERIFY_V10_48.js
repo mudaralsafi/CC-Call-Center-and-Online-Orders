@@ -39,7 +39,7 @@ check('live actions cannot be mistaken for staging deployment',()=>{
   assert(!source.includes('PUBLISH DRAFT TO STAGING'));
  }
  assert(html.includes('IMPORT TO LIVE'));
- assert(html.includes('PUBLISH DRAFT TO LIVE'));
+ assert(html.includes('id="publishMenuDraftBtn">Publish Draft'));
  assert(fs.readFileSync(path.join(root,'i18n.js'),'utf8').includes("'City Center LIVE Operations';"));
 });
 

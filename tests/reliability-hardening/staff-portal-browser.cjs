@@ -127,6 +127,8 @@ async function main() {
       options: [{ id: 'qa-shared-choice', nameEn: 'Cabbage salad', nameAr: 'سلطة لهانة',
         price: 250, repeatable: true, maxQuantity: 3, active: true }] };
     const sharedAssignments = { 'CC-1001': [sharedGroup.id] };
+    const expectedAssignmentWrites = [];
+    const availabilityWrites = [];
     let onlineGroup = { id: 'qa-online-group', item_id: item.id, name_en: 'Online extras', name_ar: 'إضافات أونلاين',
       selection_type: 'multi', required: false, min_select: 0, max_select: 2, is_active: true, uses_shared_rules: false };
     let onlineOption = { id: 'qa-online-option', group_id: onlineGroup.id, name_en: 'Extra dip', name_ar: 'صلصة إضافية',
@@ -172,7 +174,8 @@ async function main() {
         assert.equal(token, 'qa-admin');
         if (req.method() === 'PUT') {
           const body = req.postDataJSON();
-          assert.deepEqual(body.assignments['CC-1001'], sharedAssignments['CC-1001']);
+          const expected = expectedAssignmentWrites.length ? expectedAssignmentWrites.shift() : sharedAssignments['CC-1001'];
+          assert.deepEqual(body.assignments['CC-1001'], expected);
           Object.assign(sharedAssignments, body.assignments);
           assert.equal(body.groups.length, 1);
           sharedGroup = body.groups[0];
@@ -264,6 +267,7 @@ async function main() {
             name_en: item.use_main_name_en ? savedProduct.name : item.name_en,
             name_ar: item.use_main_name_ar ? savedProduct.name : item.name_ar };
         }
+        if (key === 'cc6_avail') availabilityWrites.push(value);
         return route.fulfill({ json: { updatedAt: '2026-11-27T12:00:02Z' } });
       }
       if (endpoint === 'delivery-boundary') {
@@ -406,6 +410,54 @@ async function main() {
       throw new Error(`${error.message}\nCatalog: ${await catalog.innerText()}\nPage errors: ${errors.join('; ')}`);
     });
     assert.equal(await linked.count(), 1);
+    assert.equal(await page.locator('#menuSharedActions summary').getByText('More', { exact: true }).count(), 0);
+    const bulkEdit = catalog.getByRole('button', { name: 'Bulk Edit Items' });
+    const bulkMenu = page.locator('#bulkMenuModal');
+    assert.equal(await bulkEdit.isVisible(), false);
+    await linked.getByRole('checkbox').check();
+    await bulkEdit.click();
+    await bulkMenu.getByRole('heading', { name: 'Bulk Edit Items', exact: true }).waitFor();
+    assert.equal(await bulkMenu.locator('[data-bulk-sku="CC-1001"]').isChecked(), true);
+    const availabilityStart = availabilityWrites.length;
+    await bulkMenu.locator('#bulkDeactivate').click();
+    await bulkMenu.locator('#bulkSelectedCount').getByText('0 selected', { exact: true }).waitFor();
+    assert.equal(availabilityWrites[availabilityStart]?.Naseem?.['CC-1001'], false);
+    await bulkMenu.locator('[data-bulk-sku="CC-1001"]').check();
+    await bulkMenu.locator('#bulkActivate').click();
+    await bulkMenu.locator('#bulkSelectedCount').getByText('0 selected', { exact: true }).waitFor();
+    assert.equal(availabilityWrites.length, availabilityStart + 2);
+    assert.equal(availabilityWrites[availabilityStart + 1]?.Naseem?.['CC-1001'], undefined);
+    await bulkMenu.getByRole('button', { name: 'Close', exact: true }).click();
+    assert.equal(await bulkEdit.isVisible(), false);
+    await page.locator('#openArchivedMenuItems').click();
+    await bulkMenu.getByRole('heading', { name: 'Archived Items', exact: true }).waitFor();
+    await bulkMenu.locator('#closeBulkMenu').click();
+
+    const reviewDraft = page.locator('#menuDraftStatus').getByRole('button', { name: 'Review Draft' });
+    assert.equal(await reviewDraft.isVisible(), false);
+    await page.locator('#menuSharedActions summary').getByText('Import / Export', { exact: true }).click();
+    await page.locator('#menuImportBtn').click();
+    await page.locator('#menuImportMode').selectOption('merge');
+    await page.locator('#menuImportFile').setInputFiles({ name: 'test-menu.csv', mimeType: 'text/csv',
+      buffer: Buffer.from('SKU,Item Name,Category,Price IQD\nCC-1001,Synthetic Burger,Burgers,5000\n') });
+    await page.locator('#saveMenuDraftBtn').click();
+    await page.locator('#appNoticeOk').click();
+    assert.equal(await page.locator('#menuSharedActions details[open]').count(), 0);
+    await reviewDraft.click();
+    await bulkMenu.getByRole('heading', { name: 'Review Draft', exact: true }).waitFor();
+    const publishConfirmation = page.waitForEvent('dialog').then(async dialog => {
+      assert.match(dialog.message(), /Publish this Call Center menu draft/);
+      await dialog.dismiss();
+    });
+    await bulkMenu.getByRole('button', { name: 'Publish Draft', exact: true }).click();
+    await publishConfirmation;
+    assert.ok(await reviewDraft.isVisible());
+    const discardConfirmation = page.waitForEvent('dialog').then(dialog => dialog.accept());
+    await bulkMenu.getByRole('button', { name: 'Discard Draft', exact: true }).click();
+    await discardConfirmation;
+    await bulkMenu.waitFor({ state: 'hidden' });
+    assert.equal(await reviewDraft.isVisible(), false);
+    console.log('PASS selected Call Center items carry into bulk editing, Archived Items opens directly, and draft review follows CSV import');
     const facets = page.locator('#adminCategoryList');
     const channelFilter = page.locator('#adminMenuChannelFilter');
     assert.equal(await facets.getByText('Burgers', { exact: true }).count(), 1);
@@ -639,6 +691,36 @@ async function main() {
     await page.locator('#appNoticeOk').click();
     assert.equal(sharedGroup.options[0].repeatable, true);
     assert.equal(sharedGroup.options[0].maxQuantity, 2);
+    const assignmentsView = page.getByRole('button', { name: 'Assignments', exact: true });
+    await assignmentsView.click();
+    const assignmentsPanel = page.locator('#modifierAssignmentsPanel');
+    await assignmentsPanel.getByRole('heading', { name: 'Modifier Group Assignments', exact: true }).waitFor();
+    const assignmentRow = assignmentsPanel.locator('.cc-bulk-assignment-row').filter({ hasText: 'CC-1001' });
+    await assignmentRow.getByText('Linked to group', { exact: true }).waitFor();
+    await assignmentsPanel.locator('#bulkModifierStatus').selectOption('unassigned');
+    assert.equal(await assignmentRow.count(), 0);
+    await assignmentsPanel.locator('#bulkModifierStatus').selectOption('assigned');
+    await assignmentRow.getByRole('checkbox').check();
+    await assignmentsPanel.locator('#bulkModifierAction').selectOption('remove');
+    expectedAssignmentWrites.push([]);
+    await assignmentsPanel.locator('#applyBulkModifierAssign').click();
+    await assignmentsPanel.getByText('Modifier assignments saved.', { exact: true }).waitFor();
+    assert.deepEqual(sharedAssignments['CC-1001'], []);
+    await assignmentsPanel.locator('#bulkModifierStatus').selectOption('unassigned');
+    await assignmentRow.getByText('Unlinked to group', { exact: true }).waitFor();
+    await assignmentsPanel.locator('#bulkModifierSelectVisible').click();
+    await assignmentsPanel.locator('#bulkModifierAction').selectOption('add');
+    expectedAssignmentWrites.push([sharedGroup.id]);
+    await assignmentsPanel.locator('#applyBulkModifierAssign').click();
+    await assignmentsPanel.getByText('Modifier assignments saved.', { exact: true }).waitFor();
+    assert.equal(expectedAssignmentWrites.length, 0);
+    assert.deepEqual(sharedAssignments['CC-1001'], [sharedGroup.id]);
+    await page.evaluate(() => CCI18N.setLanguage('ar'));
+    await assignmentsPanel.getByRole('heading', { name: 'ربط مجموعات الإضافات', exact: true }).waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert(await assignmentsPanel.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.evaluate(() => CCI18N.setLanguage('en'));
     await onlineModifierView.click();
     assert.equal(await onlineModifierView.getAttribute('aria-pressed'), 'true');
     assert.equal(await modifiersNav.getAttribute('aria-current'), 'page');
