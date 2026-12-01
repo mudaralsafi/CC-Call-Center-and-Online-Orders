@@ -24,7 +24,7 @@ const orderMigration = backend(path.join('migrations', '20260902145936_customer_
 
 const sidebar = html.match(/<nav class="admin-tabs cc-admin-nav"[^>]*>([\s\S]*?)<\/nav>/)?.[1] || '';
 const groups = [...sidebar.matchAll(/<summary>([^<]+)<\/summary>/g)].map(match=>match[1].replace('&amp;', '&'));
-const expectedGroups = ['Menu','Branches & Delivery','Online Ordering','Staff & Order Rules','Change History'];
+const expectedGroups = ['Menu','Branches & Delivery','Online Ordering','Staff','Change History'];
 if (JSON.stringify(groups)!==JSON.stringify(expectedGroups)) throw new Error('Admin settings groups changed');
 for (const route of ['home','branch','areas','pos','modifiers','audit','settings','users']) {
   requireText(sidebar, `data-atab="${route}"`, 'Staff Portal settings route');
