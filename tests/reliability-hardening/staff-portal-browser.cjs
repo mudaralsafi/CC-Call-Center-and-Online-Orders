@@ -392,8 +392,10 @@ async function main() {
     const shortcuts = page.locator('#adminHome [data-admin-shortcut]');
     const [deliveryShortcut, orderingShortcut] = await Promise.all([shortcuts.nth(0).boundingBox(), shortcuts.nth(1).boundingBox()]);
     assert.equal(deliveryShortcut.y, orderingShortcut.y);
-    await page.locator('#adminNavigation summary').filter({ hasText: 'Menu & Pricing' }).click();
-    await page.locator('#adminNavigation [data-atab="pos"]').click();
+    const menuGroup = page.locator('#adminNavigation details').filter({ has: page.locator('summary').getByText('Menu', { exact: true }) });
+    await menuGroup.locator('summary').click();
+    await menuGroup.getByRole('button', { name: 'Menu & Prices', exact: true }).click();
+    await menuGroup.getByRole('button', { name: 'Modifiers', exact: true }).waitFor();
     await page.locator('#adminPos').waitFor();
     assert.equal(await page.locator('#adminNavigation [data-atab="pos"]').getAttribute('aria-current'), 'page');
     assert.equal(await page.locator('#adminNavigation [data-customer-channel-tab="menu"]').count(), 0);
@@ -419,7 +421,6 @@ async function main() {
     assert.equal(await linked.locator('.cc-menu-catalog-category').textContent(), 'Burgers');
     await channelFilter.selectOption('all');
     assert.equal(await page.locator('#menuSharedActions').getByRole('button', { name: 'Manage Categories', includeHidden: true }).count(), 0);
-    const menuGroup = page.locator('#adminNavigation details').filter({ has: page.getByText('Menu & Pricing', { exact: true }) });
     const categoriesNav = menuGroup.getByRole('button', { name: 'Categories', exact: true });
     await categoriesNav.click();
     const categories = page.locator('#adminApp .cc-admin-workspace #adminCategories');
@@ -493,6 +494,8 @@ async function main() {
     await categories.locator('#backToCategoryList').click();
     await categories.getByRole('searchbox', { name: 'البحث في التصنيفات' }).waitFor();
     await page.locator('#adminSidebarLauncher').click();
+    await page.locator('#adminNavigation summary').getByText('القائمة', { exact: true }).waitFor();
+    await page.locator('#adminNavigation').getByRole('button', { name: 'القائمة والأسعار', exact: true }).waitFor();
     await page.locator('#adminNavigation [data-atab="modifiers"]').click();
     await categories.waitFor({ state: 'hidden' });
     await page.locator('#adminModifiers').waitFor();
