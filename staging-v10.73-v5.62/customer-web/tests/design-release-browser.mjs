@@ -34,7 +34,10 @@ let publishedAt = null;
 let draftUpdatedAt = null;
 let writes = 0;
 let verifications = 0;
+const otpRequests = [];
 const orderAttempts = [];
+const checkedPoints = [];
+const mapRequests = [];
 const stamp = () => new Date(Date.UTC(2026, 11, 2, 9, 0, writes++)).toISOString();
 const catalog = Array.from({ length: 8 }, (_, i) => ({
   id: 'category-' + i, name_ar: 'قسم ' + i, sort_order: i,
@@ -45,7 +48,7 @@ const products = catalog.map((entry, i) => ({
 const snapshot = () => ({
   siteConfig: published, generatedAt: '2026-12-02T09:00:00Z', categories: catalog, items: products,
   settings: { default_min_order: 0 }, branches: [],
-  areas: [{ id: 'fixture-area', area: 'Fixture area', name_ar: 'منطقة الاختبار', delivery_fee: 1000, base_eta_minutes: 30 }],
+  areas: [{ id: 'fixture-area', area: 'Fixture area', name_ar: 'منطقة الاختبار', delivery_fee: 1000, base_eta_minutes: 30, has_published_boundary: true }],
   services: ['delivery'], paymentMethods: ['cash'],
   modifierGroups: [], modifierOptions: [],
 });
@@ -58,6 +61,10 @@ async function context(options) {
     const request = route.request();
     const url = new URL(request.url());
     if (url.origin === base) return route.continue();
+    if (url.hostname === 'tile.openstreetmap.org') {
+      mapRequests.push(url.pathname);
+      return route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aU1sAAAAASUVORK5CYII=', 'base64') });
+    }
     if (url.hostname !== 'crtaidddnnybksaupidx.supabase.co') return route.abort();
     const action = url.pathname.split('/').pop();
     const body = () => request.postDataJSON();
@@ -68,8 +75,15 @@ async function context(options) {
       const revision = publishedAt || 'initial';
       return revision === url.searchParams.get('revision') ? route.fulfill({ status: 204 }) : fulfill({ config: published, revision });
     }
-    if (action === 'otp') return fulfill({});
-    if (action === 'verify') { verifications++; return fulfill({ error: 'Wrong code', error_code: 'otp_expired' }, 403); }
+    if (action === 'otp') { otpRequests.push(body()); return fulfill({}); }
+    if (action === 'verify') {
+      verifications++;
+      if (body().token === '654321') return fulfill({
+        access_token: 'fixture-customer', refresh_token: 'fixture-refresh', expires_in: 3600,
+        user: { id: 'fixture-customer' },
+      });
+      return fulfill({ error: 'Wrong code', error_code: 'otp_expired' }, 403);
+    }
     if (action === 'login') return fulfill({ user: { role: 'Admin' }, token: body().username === 'owner' ? 'fixture-owner' : 'fixture-admin' });
     if (request.headers().authorization === 'Bearer fixture-customer') {
       const order = { orderNo: '20001', status: 'waiting', finalTotal: 6000, subtotal: 5000, eta: 30, items: [] };
@@ -79,6 +93,12 @@ async function context(options) {
       });
       if (action === 'orders') return fulfill({ orders: [], nextCursor: null });
       if (action === 'track') return fulfill({ order });
+      if (action === 'delivery-location') {
+        checkedPoints.push(body());
+        return fulfill(checkedPoints.length === 1 ? { status: 'outside' } : {
+          status: 'matched', area: { routingKey: 'Fixture area', nameAr: 'منطقة الاختبار', nameEn: 'Fixture area', deliveryFee: 1000, baseEta: 30 },
+        });
+      }
       if (action === 'delivery-availability') return fulfill({ availability: { available: true, eta: 30 } });
       if (action === 'quote') return fulfill({
         quote: { subtotal: 5000, deliveryFee: 1000, discount: 0, finalTotal: 6000, eta: 30, serviceType: 'delivery', items: [] },
@@ -139,6 +159,18 @@ try {
   await customer.goto(base + '/?lang=en');
   await customer.locator('[data-screen-label=Home]').waitFor();
   assert.equal(await customer.locator('html').getAttribute('lang'), 'ar');
+  const status = customer.locator('.cc-network-notice');
+  await customerContext.setOffline(true);
+  await expect(status).toContainText('لا يوجد اتصال بالإنترنت');
+  await expect(status).toContainText('جارٍ إعادة الاتصال…');
+  await expect(customer.locator('[data-screen-label=Home]')).toHaveCSS('opacity', '0.55');
+  await customer.evaluate(() => window.scrollTo({ top: 350, behavior: 'instant' }));
+  assert.equal((await status.boundingBox()).y, 0);
+  assert.equal((await status.boundingBox()).height, 39);
+  await customerContext.setOffline(false);
+  await expect(status).toHaveCount(0);
+  await expect(customer.locator('[data-screen-label=Home]')).toHaveCSS('opacity', '1');
+  await customer.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
 
   const adminContext = await context({ viewport: { width: 1500, height: 1000 } });
   const quick = await adminContext.newPage();
@@ -200,7 +232,23 @@ try {
   await expect(code).toBeDisabled();
   assert.equal(verifications, 3);
 
-  const orderContext = await context({ viewport: { width: 430, height: 900 } });
+  const signInContext = await context({ viewport: { width: 430, height: 900 } });
+  const signedIn = await signInContext.newPage();
+  await signedIn.goto(base + '/sign-in');
+  await signedIn.locator('input[type=tel]').fill('07701234567');
+  await signedIn.locator('form button[type=submit]').click();
+  await signedIn.locator('input[autocomplete=one-time-code]').fill('654321');
+  await signedIn.locator('form button[type=submit]').click();
+  const account = signedIn.locator('.cc-bottom-nav').getByRole('button', { name: 'حسابي', exact: true });
+  await account.click();
+  await expect(signedIn.getByRole('button', { name: 'تسجيل الخروج', exact: true })).toBeVisible();
+  await signedIn.reload();
+  await expect(signedIn.getByRole('button', { name: 'تسجيل الخروج', exact: true })).toBeVisible();
+  assert.deepEqual(otpRequests.at(-1), { phone: '+9647701234567', create_user: true });
+  assert.equal(verifications, 4);
+
+  const orderContext = await context({ viewport: { width: 430, height: 900 },
+    geolocation: { latitude: 33.33, longitude: 44.40 }, permissions: ['geolocation'] });
   await orderContext.addInitScript((origin) => {
     if (location.origin !== origin) return;
     localStorage.setItem('cc.customer.session.v1', JSON.stringify({
@@ -209,6 +257,23 @@ try {
     localStorage.setItem('cc.customer.address.v2:fixture-customer', 'fixture-address');
   }, base);
   const ordering = await orderContext.newPage();
+  await ordering.goto(base);
+  await ordering.locator('.cc-delivery-pill button').click();
+  await ordering.locator('.cc-sheet-address-edit').click();
+  await ordering.getByRole('button', { name: 'اختيار الموقع على الخريطة' }).click();
+  await expect(ordering.getByTestId('delivery-pin-map')).toHaveClass(/leaflet-container/);
+  await expect.poll(() => mapRequests.length).toBeGreaterThan(0);
+  await expect(ordering.locator('.cc-pin-footer .cc-handoff-primary')).toBeDisabled();
+  await ordering.locator('.cc-pin-locate button').click();
+  const usePin = ordering.getByRole('button', { name: 'تأكيد الموقع', exact: true });
+  await expect(usePin).toBeEnabled();
+  assert.deepEqual(checkedPoints.at(-1), { latitude: 33.33, longitude: 44.40 });
+  await expect(ordering.locator('.cc-pin-footer')).toContainText('منطقة الاختبار');
+  await usePin.click();
+  await expect(ordering.getByTestId('delivery-pin-map')).toHaveCount(0);
+  await expect(ordering.locator('.cc-address-map-link')).toContainText('تغيير');
+  await expect(ordering.locator('input[value="عنوان اختباري"]')).toBeVisible();
+
   await ordering.goto(base + '/menu');
   await ordering.locator('.cc-product-plus').first().click();
   await ordering.locator('[data-cc-element="shared.button.014"]').click();
@@ -220,7 +285,7 @@ try {
   assert.equal(orderAttempts.length, 2);
   assert.deepEqual(orderAttempts[0], orderAttempts[1]);
   assert.deepEqual(errors, []);
-  console.log('PASS Arabic-only welcome, legal routes, drawer, search, categories, owner permission, drafts, autosave, conflict preservation, code lock, and duplicate-safe order recovery');
+  console.log('PASS Arabic-only welcome, legal routes, drawer, search, categories, offline recovery, owner permission, drafts, autosave, conflict preservation, code lock and valid sign-in, OpenStreetMap pin coverage, and duplicate-safe order recovery');
 } finally {
   await browser.close();
   host.close();

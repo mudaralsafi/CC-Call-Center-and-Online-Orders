@@ -29,8 +29,14 @@ function DeliveryRecovery({ recovery, t }: { recovery: NonNullable<ViewModel['de
 export function AppScreens(v: ViewModel) {
   const T = v.t;
   return (
-    <div data-cc-element="shared.div.001" data-navigation={v.navigation} dir={v.dir} lang={v.lang} className="cc-root" style={sx("margin:0 auto;min-height:100vh;display:flex;flex-direction:column;position:relative")}>
-    {v.offline && <p className="cc-network-notice" role="status">لا يوجد اتصال بالإنترنت</p>}
+    <div data-cc-element="shared.div.001" data-navigation={v.navigation} data-offline={v.offline ? '1' : undefined} dir={v.dir} lang={v.lang} className="cc-root" style={sx("margin:0 auto;min-height:100vh;display:flex;flex-direction:column;position:relative")}>
+    {v.offline && <div className="cc-network-notice" role="status">
+      <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+        <path d="M2 8.8a15 15 0 0 1 20 0M5 12.6a10 10 0 0 1 14 0M8.5 16.2a5 5 0 0 1 7 0M12 20h.01M3 3l18 18" />
+      </svg>
+      <span>لا يوجد اتصال بالإنترنت</span>
+      <span>جارٍ إعادة الاتصال…</span>
+    </div>}
     {v.orderingPauseNotice
       ? <p className="cc-ordering-paused" role="status">{v.closedMessage}</p>
       : v.busyMessage && (v.isMenu || v.isCart || v.isCheckout) && <p className="cc-busy-notice" role="status">{v.busyMessage}</p>}

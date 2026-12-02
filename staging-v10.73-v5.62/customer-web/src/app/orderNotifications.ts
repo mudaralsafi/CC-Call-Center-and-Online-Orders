@@ -34,8 +34,11 @@ export async function disableOrderNotifications(scope: string) {
   const registration = await navigator.serviceWorker.getRegistration();
   const subscription = await registration?.pushManager.getSubscription();
   if (subscription) {
-    try { await customerRequest('push-unsubscribe', { endpoint: subscription.endpoint }); }
-    finally { await subscription.unsubscribe(); }
+    const [server, browser] = await Promise.allSettled([
+      customerRequest('push-unsubscribe', { endpoint: subscription.endpoint }),
+      subscription.unsubscribe(),
+    ]);
+    if (server.status === 'rejected' && browser.status === 'rejected') throw browser.reason;
   }
   localStorage.removeItem('cc.order-notifications.' + scope);
 }

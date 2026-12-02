@@ -17,7 +17,7 @@
     "test": "node --test tests/*.test.mjs",
     "test:browser": "playwright test",
     "test:update": "playwright test --update-snapshots",
-    "test:i18n": "playwright test tests/i18n.spec.ts --project=iphone-390"
+    "test:i18n": "playwright test tests/customer.spec.ts --project=iphone-390 --grep Arabic"
   },
   "dependencies": {
     "leaflet": "1.9.4",

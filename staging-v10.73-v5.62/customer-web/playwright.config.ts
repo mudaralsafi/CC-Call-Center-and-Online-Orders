@@ -19,7 +19,12 @@ export default defineConfig({
   fullyParallel: true,
   reporter: [['list'], ['html', { open: 'never' }]],
   expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.01, animations: 'disabled' } },
-  use: { baseURL: 'http://localhost:5173', locale: 'ar-IQ', timezoneId: 'Asia/Baghdad' },
+  use: {
+    baseURL: 'http://localhost:5173', locale: 'ar-IQ', timezoneId: 'Asia/Baghdad',
+    launchOptions: process.env.CC_BROWSER_EXE ? {
+      executablePath: process.env.CC_BROWSER_EXE, ignoreDefaultArgs: ['--headless=old'], args: ['--headless=new'],
+    } : undefined,
+  },
   webServer: {
     command: 'npm run dev',
     url: 'http://localhost:5173',

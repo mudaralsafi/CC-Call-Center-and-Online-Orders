@@ -38,9 +38,8 @@ five-second intervals. Image uploads store URLs in the configuration.
 ### Staging configuration
 
 - Set `CUSTOMER_WEB_OWNER_ID` to the owner's existing staff UUID in Supabase Edge Function secrets.
-- Set `VITE_GOOGLE_MAPS_BROWSER_KEY` in the customer site's Staging build environment
-  to a Maps JavaScript API key restricted to the Staging website. The address picker
-  uses OpenStreetMap when the Google Maps key is absent or fails to load.
+- Staging uses OpenStreetMap for the address picker. Leave
+  `VITE_GOOGLE_MAPS_BROWSER_KEY` unset in the Staging build environment.
 - Configure `CUSTOMER_PUSH_PUBLIC_KEY`, `CUSTOMER_PUSH_PRIVATE_KEY`,
   `CUSTOMER_PUSH_SUBJECT`, and `CUSTOMER_PUSH_WORKER_KEY` in Supabase Edge Function secrets.
   Vault entries `cc_customer_push_worker_url` and `cc_customer_push_worker_key` identify

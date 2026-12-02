@@ -122,7 +122,7 @@
 .cc-item-qty { flex: none; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: var(--color-bg); }
 .cc-item-qty button { border-radius: 50%; }
 .cc-item-qty button:disabled { opacity: .4; }
-.cc-root .cc-cart-header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: var(--color-bg); }
+.cc-root .cc-cart-header { position: sticky; top: var(--cc-offline-bar, 0px); z-index: 5; display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: var(--color-bg); }
 .cc-root .cc-cart-header .cc-round-back { width: 42px; height: 42px; }
 .cc-cart-empty { flex: 1; padding: 50px 28px 40px; text-align: center; }
 .cc-cart-empty-icon { display: inline-grid; place-items: center; width: 96px; height: 96px; border-radius: 50%; background: var(--color-surface); color: var(--color-accent); box-shadow: var(--cc-card-shadow); }
