@@ -728,9 +728,8 @@ function adminTabsForRole(){
  if(role==='Admin')return Object.keys(adminTabPanels);
  return role==='Supervisor'?['branch','audit']:[];
 }
-function openStorefrontEditor(){
+function openStorefrontEditor(shortcut=$('adminNavigation')?.querySelector('[data-customer-admin-url]')){
  if(currentRole()!=='Admin')return;
- const shortcut=$('adminNavigation')?.querySelector('[data-customer-admin-url]');
  if(shortcut)window.open(shortcut.dataset.customerAdminUrl,'_blank','noopener,noreferrer');
 }
 function setSettingsTab(tab){
@@ -3388,7 +3387,7 @@ document.querySelectorAll('.branch-tabs button').forEach(b=>b.onclick=()=>{state
 document.querySelectorAll('.admin-tabs button').forEach(button=>{
  button.onclick=()=>{
   if(button.classList.contains('hidden'))return;
-  if(button.dataset.customerAdminUrl){openStorefrontEditor();return}
+  if(button.dataset.customerAdminUrl){openStorefrontEditor(button);return}
   if(button.dataset.atab==='branch'){
    state.branchSettingsBranch=null;
    if(!state.branchDirectoryEdit?.busy)closeBranchDirectoryEdit();
