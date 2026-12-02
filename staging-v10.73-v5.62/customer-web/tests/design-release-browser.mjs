@@ -171,8 +171,16 @@ try {
   await customer.getByRole('button', { name: 'القائمة', exact: true }).click();
   await customer.getByRole('dialog', { name: 'القائمة الجانبية' }).getByRole('button', { name: 'قائمة الطعام' }).click();
   const search = customer.getByRole('searchbox');
+  const ring=customer.locator('.cc-category-chip .cc-category-art').first();
+  const photoBounds=await ring.locator('img').boundingBox();
+  const ringBounds=await ring.boundingBox();
+  assert.ok(photoBounds.width<=ringBounds.width && photoBounds.height<=ringBounds.height);
   await search.fill('بركر');
   await expect(customer.locator('.cc-product-card')).toHaveCount(1);
+  await expect(customer.locator('.cc-category-strip')).toHaveCount(0);
+  await expect(customer.locator('.cc-search-matches p')).toHaveText('1 نتيجة لـ «بركر»');
+  await customer.getByRole('button',{name:'مسح البحث'}).click();
+  await expect(ring).toBeVisible();
   await search.fill('غير موجود');
   await expect(customer.locator('.cc-empty-results')).toBeVisible();
   await customer.goto(base + '/?lang=en');

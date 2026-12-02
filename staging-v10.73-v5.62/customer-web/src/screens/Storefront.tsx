@@ -296,6 +296,8 @@ function home(v: ViewModel) {
 
 function catalog(v: ViewModel) {
   const T = v.t;
+  const query = v.showMenuSearch ? v.menuQuery.trim() : '';
+  const matches = query ? v.menuSections.flatMap(section => section.items) : [];
   return <CatalogFrame onCategory={v.onVisibleCategory} topLabel={T['nav.toTop']}>
     <div className="cc-catalog-sticky">
       {storeHeader(v)}
@@ -304,11 +306,16 @@ function catalog(v: ViewModel) {
         <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2.2"><circle cx="11" cy="11" r="6" /><path d="m16 16 4 4" /></svg>
         <input type="search" inputMode="search" enterKeyHint="search" autoComplete="off" value={v.menuQuery}
           aria-label={T['copy.searchPlaceholder']} placeholder={T['copy.searchPlaceholder']} onChange={(e) => v.onMenuQuery(e.target.value)} />
+        {query && <button type="button" className="cc-clear-search" aria-label="مسح البحث" onClick={() => v.onMenuQuery('')}>×</button>}
       </label>}
-      {categoryList(v)}
+      {!query && categoryList(v)}
     </div>
     <WebsiteCoupon v={v} surface="menu" />
-    {v.menuSections.map((section) => <section key={section.key} className="cc-catalog-section" id={`cc-category-${section.key}`} data-category-id={section.key} data-cc-section="home.itemList">
+    {query && matches.length > 0 && <section className="cc-search-matches" data-cc-section="home.itemList">
+      <p aria-live="polite">{matches.length} نتيجة لـ «{query}»</p>
+      <div className="cc-product-list">{matches.map(item => productCard(v,item,false))}</div>
+    </section>}
+    {!query && v.menuSections.map((section) => <section key={section.key} className="cc-catalog-section" id={`cc-category-${section.key}`} data-category-id={section.key} data-cc-section="home.itemList">
         {productSection(v, section.name, section.items, false, section.count)}
     </section>)}
     {v.noResultsVisible && <div data-cc-element="menu.div.050" data-cc-section="home.itemList" className="cc-empty-results">

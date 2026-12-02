@@ -447,7 +447,7 @@
 }
 .cc-bottom-tab[aria-current] { color: var(--color-accent-700); }
 .cc-tab-icon { position: relative; width: min(52px, 100%); height: 32px; display: grid; place-items: center; border-radius: 999px; }
-.cc-bottom-tab[aria-current] .cc-tab-icon { background: var(--cc-accent-soft); }
+.cc-bottom-tab[aria-current]:not(.cc-menu-tab) .cc-tab-icon { background: var(--cc-accent-soft); }
 .cc-tab-cart-glyph { display: flex; position: relative; }
 .cc-bottom-tab [data-cc-element="shared.span.018"] { border-radius: 999px; }
 .cc-safe-nav:has(.cc-bottom-nav) { padding-bottom: 0; }

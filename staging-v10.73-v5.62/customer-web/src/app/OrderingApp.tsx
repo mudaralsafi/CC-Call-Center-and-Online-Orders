@@ -171,10 +171,12 @@ function isOrderLine(line: HistoryLine): line is ConfirmedOrderLine {
 
 function formatOrderTime(value?: string | null, includeDate = false): string {
   if (!value || !Number.isFinite(Date.parse(value))) return '';
-  return new Intl.DateTimeFormat('ar-IQ', {
-    timeZone: 'Asia/Baghdad', numberingSystem: 'latn', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-    ...(includeDate ? { day: 'numeric', month: 'long' } as const : {}),
-  }).format(new Date(value));
+  const date = new Date(value);
+  const timeZone = 'Asia/Baghdad';
+  const time = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date);
+  if (!includeDate) return time;
+  const day = new Intl.DateTimeFormat('en-GB', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+  return day + ' · ' + time;
 }
 
 function trackingDetails(order: CustomerOrder, previousEta?: number | null): OrderTracking {

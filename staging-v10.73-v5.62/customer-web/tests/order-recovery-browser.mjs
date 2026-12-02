@@ -450,6 +450,7 @@ async function runScenarios() {
   await activeLink.click();
   await page.waitForURL('**/orders/12345');
   await page.getByRole('heading',{name:'جارٍ تحضير طلبك'}).waitFor();
+  await page.getByText('02/12/2026 · 12:00',{exact:true}).waitFor();
   await page.getByText('Original delivery street',{exact:true}).waitFor();
   const timeline = page.getByRole('list',{name:'حالة الطلب'});
   assert.equal(await timeline.getByRole('listitem').count(),4);
