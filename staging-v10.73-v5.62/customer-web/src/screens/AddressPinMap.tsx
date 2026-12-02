@@ -130,7 +130,7 @@ export default function AddressPinMap({ t, lang, initial, close, confirm }: {
     : result === null ? t['address.mapCheckError']
     : result.status === 'overlap' ? t['address.mapOverlap'] : t['address.outsideZone']);
 
-  return <main className="cc-pin-screen" aria-label={t['address.chooseOnMap']}>
+  return <main className="cc-pin-screen" data-screen-label="Address map" aria-label={t['address.chooseOnMap']}>
     <div className="cc-pin-map-stage">
       <div ref={target} className="cc-pin-map" dir="ltr" aria-label={t['address.mapMove']} data-testid="delivery-pin-map" />
       <header className="cc-pin-map-header">

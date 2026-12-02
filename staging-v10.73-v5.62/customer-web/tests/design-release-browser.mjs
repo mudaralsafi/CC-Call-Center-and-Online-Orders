@@ -290,6 +290,7 @@ try {
   await ordering.locator('.cc-sheet-address-edit').first().click();
   await ordering.getByRole('button', { name: 'اختيار الموقع على الخريطة' }).click();
   await expect(ordering.getByTestId('delivery-pin-map')).toHaveClass(/leaflet-container/);
+  await expect(ordering.locator('[data-screen-label="Address map"]')).toHaveCSS('animation-name','cc-page-back');
   await expect.poll(() => mapRequests.length).toBeGreaterThan(0);
   await expect(ordering.locator('.cc-pin-footer .cc-handoff-primary')).toBeDisabled();
   await ordering.locator('.cc-pin-locate button').click();
@@ -299,6 +300,7 @@ try {
   await expect(ordering.locator('.cc-pin-footer')).toContainText('منطقة الاختبار');
   await usePin.click();
   await expect(ordering.getByTestId('delivery-pin-map')).toHaveCount(0);
+  await expect(ordering.locator('[data-screen-label="Address"]')).toHaveCSS('animation-name','cc-page-forward');
   await expect(ordering.locator('.cc-address-map-link')).toContainText('تغيير');
   await expect(ordering.locator('input[value="عنوان اختباري"]')).toBeVisible();
 
@@ -310,6 +312,7 @@ try {
   const failure = ordering.getByRole('alertdialog', { name: 'تعذّر تأكيد إرسال الطلب' });
   await failure.getByRole('button', { name: 'حاول مرة ثانية' }).click();
   await expect(ordering.locator('[data-screen-label="Confirmation"]')).toBeVisible();
+  await expect(ordering.locator('[data-screen-label="Confirmation"]')).toHaveCSS('animation-name','cc-page-forward');
   assert.equal(orderAttempts.length, 2);
   assert.deepEqual(orderAttempts[0], orderAttempts[1]);
   await ordering.goto(base + '/account/complaints');
@@ -348,6 +351,10 @@ try {
   console.log('PASS default address changes after saving, survives reload, and falls back to the other saved address when cleared');
   await ordering.getByRole('button', { name: 'رجوع' }).click();
   await ordering.locator('.cc-account-profile button').click();
+  await expect(ordering.locator('.cc-profile-edit')).toHaveCSS('animation-duration','0.28s');
+  await ordering.emulateMedia({reducedMotion:'reduce'});
+  await expect(ordering.locator('.cc-profile-edit')).toHaveCSS('animation-duration','0s');
+  await ordering.emulateMedia({reducedMotion:'no-preference'});
   const accountPhone=ordering.getByRole('textbox',{name:'رقم الهاتف',exact:true});
   await expect(accountPhone).toHaveJSProperty('readOnly',true);
   await expect(accountPhone).toHaveAccessibleDescription(/رقم واتساب المعتمد لتسجيل الدخول/);

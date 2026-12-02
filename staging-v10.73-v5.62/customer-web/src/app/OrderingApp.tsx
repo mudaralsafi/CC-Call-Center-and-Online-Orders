@@ -40,6 +40,15 @@ import {
   type TrustedQuote,
 } from '../api/cityCenterGateway';
 
+type MotionScreen = Screen | 'map' | 'order-detail' | 'account-setup';
+const screenDepth: Record<MotionScreen, number> = {
+  menu: 0, catalog: 0, cart: 0, orders: 0, account: 0,
+  cats: 1, item: 1, checkout: 1, 'order-detail': 1, addresses: 1, profile: 1,
+  complaint: 1, area: 1, signin: 1, language: 1,
+  terms: 2, privacy: 2, 'phone-code': 2, confirm: 2, map: 2,
+  address: 3, 'account-setup': 3,
+};
+
 /**
  * OrderingApp — all customer behaviour of the approved design.
  *
@@ -1955,7 +1964,7 @@ export class OrderingApp extends React.Component<Props, State> {
 
   /* ---------------------------------------------------------------- view model */
 
-  private motionScreen: Screen = this.state.screen;
+  private motionScreen?: MotionScreen;
   private navigation: ViewModel['navigation'];
   private changingNotifications = false;
 
@@ -2009,17 +2018,18 @@ export class OrderingApp extends React.Component<Props, State> {
     const confirmationEstimate = !confirmationDelayed && activeOrder(confirmationStatus)
       ? deliveryEstimate(confirmationEta, confirmationReference?.expectedAt, now) : { minutes: null, overdue: false };
     const isLanding = s.screen === 'menu';
-    if (this.motionScreen !== s.screen) {
-      const topTabs: Screen[] = ['menu', 'catalog', 'cart', 'orders', 'account'];
-      const depth = (screen: Screen) => topTabs.includes(screen) ? 0
-        : ['cats', 'area', 'profile', 'complaint', 'checkout', 'signin', 'confirm'].includes(screen) ? 1 : 2;
-      const previousDepth = depth(this.motionScreen);
-      const nextDepth = depth(s.screen);
+    let motionScreen: MotionScreen = s.screen;
+    if (s.screen === 'confirm' && s.viewedOrderNo) motionScreen = 'order-detail';
+    if (s.screen === 'address' && s.addressMapOpen) motionScreen = 'map';
+    if (s.screen === 'profile' && this.accountDestination()) motionScreen = 'account-setup';
+    if (this.motionScreen && this.motionScreen !== motionScreen) {
+      const previousDepth = screenDepth[this.motionScreen];
+      const nextDepth = screenDepth[motionScreen];
       this.navigation = s.screen === 'item' ? 'item'
         : previousDepth === 0 && nextDepth === 0 ? 'tab'
           : nextDepth > previousDepth ? 'forward' : nextDepth < previousDepth ? 'back' : 'fade';
-      this.motionScreen = s.screen;
     }
+    this.motionScreen = motionScreen;
     const activeCategory = categories[s.cat];
     const categoryByKey = new Map(categories.map((category) => [category.key, category]));
     const featuredKey = this.cfg.sections['home.featured']?.itemKey;
