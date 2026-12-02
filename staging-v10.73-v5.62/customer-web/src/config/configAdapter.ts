@@ -5,7 +5,6 @@ import {
   loadAdminConfig,
   loadCustomerConfig,
   publishAdminConfig,
-  resetAdminConfig,
   saveAdminDraft,
 } from '../api/cityCenterGateway';
 
@@ -31,7 +30,6 @@ export interface ConfigAdapter {
   loadDraft(): Promise<CCConfig>;
   saveDraft(config: CCConfig): Promise<void>;
   publish(config: CCConfig): Promise<void>;
-  reset(): Promise<CCConfig>;
 }
 
 const DRAFT_KEY = 'cc.admin.draft.dev.v1';
@@ -75,12 +73,6 @@ export class LocalDraftConfigAdapter implements ConfigAdapter {
     localStorage.setItem(DEV_PREVIEW_KEY, JSON.stringify(config));
     localStorage.setItem(DRAFT_KEY, JSON.stringify(config));
   }
-  async reset() {
-    if (env.isProduction) throw devOnly('Resetting the configuration');
-    localStorage.removeItem(DRAFT_KEY);
-    localStorage.removeItem(DEV_PREVIEW_KEY);
-    return defaultConfig;
-  }
 }
 
 /**
@@ -89,7 +81,6 @@ export class LocalDraftConfigAdapter implements ConfigAdapter {
  *   admin.config.draft.get    GET    admin    -> CCConfig
  *   admin.config.draft.save   PUT    admin    <- CCConfig
  *   admin.config.publish      POST   admin    <- CCConfig
- *   admin.config.reset        POST   admin    -> CCConfig
  * The admin token is supplied by the host through setAdminTokenProvider(); this module
  * never stores credentials.
  */
@@ -99,9 +90,8 @@ export class HttpConfigAdapter implements ConfigAdapter {
 
   load() { return loadCustomerConfig(); }
   loadDraft() { return loadAdminConfig('draft'); }
-  saveDraft(config: CCConfig) { return saveAdminDraft(config); }
-  publish(config: CCConfig) { return publishAdminConfig(config); }
-  reset() { return resetAdminConfig(); }
+  async saveDraft(config: CCConfig) { await saveAdminDraft(config); }
+  async publish(config: CCConfig) { await publishAdminConfig(config); }
 }
 
 export const configAdapter: ConfigAdapter =

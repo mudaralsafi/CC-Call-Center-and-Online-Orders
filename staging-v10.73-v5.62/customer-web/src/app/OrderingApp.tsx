@@ -1,6 +1,9 @@
 import React from 'react';
 import { draftKey, emptyDraft, readDraft, saveDraft, type CartLine, type PendingOrder, type ReorderReviewLine } from './orderDraft';
 import { AppScreens } from '../screens/AppScreens';
+import { OrderFailureSheet } from '../screens/OrderFailureSheet';
+import { animateCartAddition } from './cartMotion';
+import { disableOrderNotifications, enableOrderNotifications, notificationsOn } from './orderNotifications';
 import { customizeTree } from '../config/appearance';
 import { money, fill, formatIraqiPhone, normalizeIraqiMobile, westernDigits, PHONE_CODE_LENGTH } from '../lib/format';
 import { pathFor, parsePath, returnOrderNumber, validOrderNumber } from './router';
@@ -60,6 +63,8 @@ const asCounts = (v: ModifierValue | undefined): ModifierCounts =>
 
 const MAX_CART_LINE_QUANTITY = 100;
 const ORDERING_STATUS_INTERVAL_MS = 15_000;
+const PHONE_CODE_VALID_MS = 5 * 60_000;
+const PHONE_CODE_MAX_ATTEMPTS = 3;
 const DISABLED_CHANNEL_ERROR = /^(Customer|Delivery|Pickup) channel is disabled$/i;
 const addressChoiceKey = (scope: string) => 'cc.customer.address.v2:' + scope;
 
@@ -83,6 +88,7 @@ interface Props {
   locale: Locale;
   dir: Dir;
   t: Dictionary;
+  editorPreview?: boolean;
 }
 
 type Text = L10n | string;
@@ -195,6 +201,7 @@ interface State {
   accountLoading: boolean;
   profile: CustomerProfile | null;
   profileEditName: string | null;
+  profileDetails: { birthDate?: string | null; gender?: CustomerProfile['gender'] };
   addresses: CustomerAddress[];
   selectedAddressId: string | null;
   addressAvailability: AddressAvailability | null;
@@ -214,6 +221,10 @@ interface State {
   orderUnavailable: boolean;
   timeMode: 'asap' | 'later';
   notif: boolean;
+  menuQuery: string;
+  drawerOpen: boolean;
+  offline: boolean;
+  orderFailureOpen: boolean;
   upsellTab: number;
   orderNote: string;
   kitchenNoteOpen: boolean;
@@ -259,8 +270,8 @@ export class OrderingApp extends React.Component<Props, State> {
   private historyPageRequest: { scope: string; cursor: CustomerHistoryCursor } | null = null;
   private historyRefreshOffset = 0;
   private addressReturn: Screen = 'menu';
-  private scope = readCustomerSession()?.user?.id || 'guest';
-  private restored = readDraft(this.scope);
+  private scope = this.props.editorPreview ? 'design-preview' : readCustomerSession()?.user?.id || 'guest';
+  private restored = this.props.editorPreview ? emptyDraft() : readDraft(this.scope);
 
   state: State = {
     screen: 'menu',
@@ -283,10 +294,11 @@ export class OrderingApp extends React.Component<Props, State> {
     busy: false,
     error: '',
     orderingPaused: false,
-    signedIn: Boolean(readCustomerSession()),
-    accountLoading: Boolean(readCustomerSession()),
+    signedIn: !this.props.editorPreview && Boolean(readCustomerSession()),
+    accountLoading: !this.props.editorPreview && Boolean(readCustomerSession()),
     profile: null,
     profileEditName: null,
+    profileDetails: {},
     addresses: [],
     selectedAddressId: null,
     addressAvailability: null,
@@ -305,7 +317,11 @@ export class OrderingApp extends React.Component<Props, State> {
     viewedOrderNo: null,
     orderUnavailable: false,
     timeMode: 'asap',
-    notif: true,
+    notif: false,
+    menuQuery: '',
+    drawerOpen: false,
+    offline: !navigator.onLine,
+    orderFailureOpen: false,
     upsellTab: 0,
     orderNote: this.restored.orderNote,
     kitchenNoteOpen: false,
@@ -471,8 +487,10 @@ export class OrderingApp extends React.Component<Props, State> {
   /* ----------------------------------------------------------------- navigation */
 
   componentDidMount() {
+    this.setState({ notif: notificationsOn(this.scope) });
     this.onPop();
     window.addEventListener('popstate', this.onPop);
+    if (this.props.editorPreview) return;
     window.addEventListener('storage', this.onStorage);
     window.addEventListener('focus', this.refreshOrderingStatus);
     window.addEventListener('online', this.refreshOrderingStatus);
@@ -481,6 +499,8 @@ export class OrderingApp extends React.Component<Props, State> {
     void this.refreshOrderingStatus();
     window.addEventListener('online', this.refreshTracking);
     window.addEventListener('offline', this.refreshTracking);
+    window.addEventListener('online', this.updateOnline);
+    window.addEventListener('offline', this.updateOnline);
     document.addEventListener('visibilitychange', this.onTrackingVisibility);
     void this.restorePending();
     if (readCustomerSession()) {
@@ -499,6 +519,8 @@ export class OrderingApp extends React.Component<Props, State> {
     this.orderingStatusRequest?.abort();
     window.removeEventListener('online', this.refreshTracking);
     window.removeEventListener('offline', this.refreshTracking);
+    window.removeEventListener('online', this.updateOnline);
+    window.removeEventListener('offline', this.updateOnline);
     document.removeEventListener('visibilitychange', this.onTrackingVisibility);
     window.clearTimeout(this.trackingTimer);
     window.clearTimeout(this.trackingClock);
@@ -508,6 +530,8 @@ export class OrderingApp extends React.Component<Props, State> {
     this.reorderRequest = null;
   }
   componentDidUpdate(_props: Props, previous: State) {
+    if (this.props.editorPreview) return;
+    if (_props.config.quickDesign?.hours !== this.props.config.quickDesign?.hours) void this.refreshOrderingStatus();
     if (this.currentAddress(previous) !== this.currentAddress()) void this.checkDeliveryAvailability();
     if (previous.cart !== this.state.cart || previous.orderNote !== this.state.orderNote ||
         previous.promo !== this.state.promo || previous.reorderReview !== this.state.reorderReview) {
@@ -524,6 +548,7 @@ export class OrderingApp extends React.Component<Props, State> {
     }
     this.scheduleTrackingClock();
   }
+  private updateOnline = () => this.setState({ offline: !navigator.onLine });
   private onStorage = (event: StorageEvent) => {
     if ((this.state.screen === 'checkout' || this.state.screen === 'confirm' || this.state.screen === 'orders' ||
         this.state.addressRemoval || this.itemEdit || this.state.reorderReview.length > 0) &&
@@ -568,7 +593,7 @@ export class OrderingApp extends React.Component<Props, State> {
     }
   };
   private restorePending = async () => {
-    if (this.scope === 'guest') return;
+    if (this.props.editorPreview || this.scope === 'guest') return;
     try {
       const scope = this.scope;
       const pending = await window.CustomerSubmission.peek(scope);
@@ -590,7 +615,7 @@ export class OrderingApp extends React.Component<Props, State> {
     const { screen, itemKey, orderNo } = parsePath(window.location.pathname);
     if (this.state.addressRemoval) this.setState({ addressRemoval: null });
     this.itemEdit = null;
-    const userId = readCustomerSession()?.user?.id;
+    const userId = this.props.editorPreview ? undefined : readCustomerSession()?.user?.id;
     const routeState = window.history.state;
     const returnTo = returnOrderNumber(window.location.search);
     if (screen === 'phone-code' && !this.state.sentPhone) {
@@ -637,11 +662,11 @@ export class OrderingApp extends React.Component<Props, State> {
       viewedOrderNo: null, orderUnavailable: false, trackingInterrupted: false, lastOrder: null });
   }
 
-  private push(screen: Screen, key?: string | null) {
+  private push(screen: Screen, key?: string | null, state = {}) {
     const path = pathFor(screen, key ?? undefined);
     const authScreen = screen === 'signin' || screen === 'phone-code';
     const current = window.location.pathname + (authScreen ? window.location.search ?? '' : '');
-    if (current !== path) window.history.pushState(authScreen ? { screen, afterAuth: this.state.desiredAfterAuth } : { screen }, '', path);
+    if (current !== path) window.history.pushState(authScreen ? { screen, afterAuth: this.state.desiredAfterAuth } : { screen, ...state }, '', path);
   }
 
   private go(screen: Screen) {
@@ -852,7 +877,7 @@ export class OrderingApp extends React.Component<Props, State> {
   private trackingTarget(): string | null {
     const { screen, signedIn, accountLoading } = this.state;
     if (!signedIn || accountLoading || this.scope !== readCustomerSession()?.user?.id) return null;
-    if (screen === 'orders') return 'orders';
+    if (screen === 'orders' || screen === 'menu') return 'orders';
     return screen === 'confirm' && !this.state.orderUnavailable ? this.confirmationReference()?.no ?? null : null;
   }
 
@@ -865,7 +890,7 @@ export class OrderingApp extends React.Component<Props, State> {
   private scheduleTrackingClock() {
     window.clearTimeout(this.trackingClock);
     if (!this.trackingTarget() || document.hidden) return;
-    const orders = this.state.screen === 'orders' ? this.state.history : [this.confirmationReference()];
+    const orders = this.trackingTarget() === 'orders' ? this.state.history : [this.confirmationReference()];
     const now = Date.now();
     let nextTick = Infinity;
     for (const order of orders) {
@@ -882,7 +907,7 @@ export class OrderingApp extends React.Component<Props, State> {
     if (!target || document.hidden) return;
     const screen = this.state.screen;
     if (!navigator.onLine) {
-      const active = screen === 'orders'
+      const active = target === 'orders'
         ? this.state.history.length === 0 || this.state.history.some(order => activeOrder(orderStatus(order.status)))
         : !this.confirmationReference()?.status || activeOrder(orderStatus(this.confirmationReference()?.status));
       if (active) this.setState({ trackingInterrupted: true });
@@ -898,7 +923,7 @@ export class OrderingApp extends React.Component<Props, State> {
     let poll = true;
     let delay = 15_000;
     try {
-      if (screen === 'orders') {
+      if (target === 'orders') {
         const olderActive = this.state.history.slice(ORDER_HISTORY_PAGE_SIZE)
           .filter(order => activeOrder(orderStatus(order.status)));
         const offset = this.historyRefreshOffset < olderActive.length ? this.historyRefreshOffset : 0;
@@ -1071,21 +1096,27 @@ export class OrderingApp extends React.Component<Props, State> {
 
   private openProfile = () => {
     if (!this.state.signedIn) return;
-    this.setState({ profileEditName: null, error: '' });
+    this.setState({ profileEditName: null, profileDetails: {}, error: '' });
     this.go('profile');
   };
 
   private saveProfile = async () => {
-    if (this.state.busy || !this.state.signedIn || !this.state.profileEditName) return;
-    const [firstName, ...familyName] = this.state.profileEditName.trim().split(/\s+/);
+    if (this.state.busy || !this.state.signedIn) return;
+    const { profile, profileEditName, profileDetails } = this.state;
+    const name = profileEditName ?? [profile?.firstName, profile?.lastName].filter(Boolean).join(' ');
+    const [firstName, ...familyName] = name.trim().split(/\s+/);
     const lastName = familyName.join(' ');
     if (!firstName || !lastName || firstName.length > 80 || lastName.length > 80) return;
     const scope = this.scope;
     this.setState({ busy: true, error: '' });
     try {
-      const response = await customerRequest<{ customer: CustomerProfile }>('profile-update', { firstName, lastName });
+      const response = await customerRequest<{ customer: CustomerProfile }>('profile-update', {
+        firstName, lastName,
+        ...(this.cfg.quickDesign?.account.askDob !== false ? { birthDate: profileDetails.birthDate } : {}),
+        ...(this.cfg.quickDesign?.account.askSex !== false ? { gender: profileDetails.gender } : {}),
+      });
       if (scope !== this.scope) return;
-      this.setState({ profile: response.customer, profileEditName: null, busy: false }, () => {
+      this.setState({ profile: response.customer, profileEditName: null, profileDetails: {}, busy: false }, () => {
         const destination = this.accountDestination();
         if (destination && profileComplete(response.customer)) this.resumeAccount(destination);
         else if (this.state.screen === 'profile') this.go('account');
@@ -1221,7 +1252,7 @@ export class OrderingApp extends React.Component<Props, State> {
     };
   }
 
-  private addToCart() {
+  private addToCart(source?: HTMLElement) {
     if (this.state.screen !== 'item' || !this.canEditCart()) return;
     const item = this.itemByKey(this.state.itemKey);
     if (!item || this.missing(item, this.state.sel) > 0) return;
@@ -1245,14 +1276,16 @@ export class OrderingApp extends React.Component<Props, State> {
       cart: mergeCartLine(s.cart, line), quote: null, promoIssue: null,
       reorderReview: reviewId ? s.reorderReview.filter(review => review.id !== reviewId) : s.reorderReview,
     }));
+    if (source) animateCartAddition(source, 120);
     this.backFromItem();
   }
 
-  private quickAdd(key: string) {
+  private quickAdd(key: string, source?: HTMLElement) {
     if (!this.canEditCart()) return;
     const item = this.itemByKey(key);
     if (!item) return;
     if (this.groupsFor(item).length > 0) { this.openItem(key); return; }
+    if (source) animateCartAddition(source);
     this.setState((s) => ({
       cart: mergeCartLine(s.cart, {
         itemKey: key, name: this.nm(item.name), unit: item.price, qty: 1, notes: [], optionIds: [], note: '',
@@ -1553,12 +1586,12 @@ export class OrderingApp extends React.Component<Props, State> {
   }
 
   private placeOrder = async () => {
-    if (this.state.busy || this.submitting) return;
+    if (this.props.editorPreview || this.state.busy || this.submitting) return;
     if (!readCustomerSession()?.user?.id || this.scope !== readCustomerSession()?.user?.id) {
       this.go('signin'); return;
     }
     this.submitting = true;
-    this.setState({ busy: true, error: '' });
+    this.setState({ busy: true, error: '', orderFailureOpen: false });
     const scope = this.scope;
     const submitScreen = this.state.screen;
     let pending: PendingOrder | undefined;
@@ -1613,6 +1646,12 @@ export class OrderingApp extends React.Component<Props, State> {
       window.history.replaceState({ screen: 'confirm', scope, order }, '', pathFor('confirm'));
       window.scrollTo(0, 0);
       this.rememberConfirmationTracking(order);
+      if (this.flag('notificationsAvailable', false) && navigator.userActivation?.isActive &&
+          'Notification' in window && Notification.permission === 'default' &&
+          !localStorage.getItem('cc.order-notification-asked.' + scope)) {
+        localStorage.setItem('cc.order-notification-asked.' + scope, '1');
+        void this.toggleOrderNotifications();
+      }
       void this.refreshTracking();
     } catch (cause) {
       // Only definite validation rejection permits a new request. Network
@@ -1637,7 +1676,9 @@ export class OrderingApp extends React.Component<Props, State> {
         }
         if (this.cartValidationError(cause)) this.go('cart');
       }
-      this.fail(cause);
+      if (pending && this.scope === scope && this.state.screen === submitScreen &&
+          (!(cause instanceof CustomerRequestError) || cause.status >= 500)) this.setState({ orderFailureOpen: true });
+      else this.fail(cause);
     } finally {
       this.submitting = false;
       this.setState({ busy: false });
@@ -1718,9 +1759,16 @@ export class OrderingApp extends React.Component<Props, State> {
     return Math.max(0, Math.ceil((this.state.resendAvailableAt - Date.now()) / 1000));
   }
 
+  private codeExpiresAt = 0;
+  private codeAttempts = new Map<string, { rejects: number; lockedUntil: number }>();
+
+  private lockSeconds(phone = this.state.sentPhone) {
+    return Math.max(0, Math.ceil(((this.codeAttempts.get(phone)?.lockedUntil ?? 0) - Date.now()) / 1000));
+  }
+
   private refreshResendCountdown = () => {
     window.clearTimeout(this.phoneResendTimer);
-    if (!this.resendIn()) return;
+    if (!this.resendIn() && !this.lockSeconds() && this.codeExpiresAt <= Date.now()) return;
     this.phoneResendTimer = window.setTimeout(() => {
       this.forceUpdate();
       this.refreshResendCountdown();
@@ -1734,9 +1782,14 @@ export class OrderingApp extends React.Component<Props, State> {
   };
 
   private sendPhoneCode = async () => {
+    if (this.props.editorPreview) return;
     const { screen, phoneInput, sentPhone, busy } = this.state;
     const phone = screen === 'phone-code' ? sentPhone : normalizeIraqiMobile(phoneInput);
     if (busy || !phone) return;
+    if (this.lockSeconds(phone)) {
+      this.setState({ authError: 'محاولات كثيرة. حاول مرة أخرى بعد انتهاء الانتظار.' });
+      return;
+    }
     const orderNo = returnOrderNumber(window.location.search);
     if (phone === sentPhone && this.resendIn()) {
       if (screen === 'signin') {
@@ -1748,6 +1801,8 @@ export class OrderingApp extends React.Component<Props, State> {
     this.setState({ busy: true, authError: '' });
     try {
       await sendCustomerWhatsAppCode(phone);
+      this.codeExpiresAt = Date.now() + PHONE_CODE_VALID_MS;
+      this.codeAttempts.delete(phone);
       const stillSigningIn = this.state.screen === screen;
       if (stillSigningIn) this.push('phone-code', orderNo);
       this.setState({
@@ -1767,7 +1822,7 @@ export class OrderingApp extends React.Component<Props, State> {
 
   private showAccountSetup(destination: AccountDestination) {
     window.history.replaceState({ screen: 'profile', accountDestination: destination }, '', pathFor('profile'));
-    this.setState({ screen: 'profile', signedIn: true, busy: false, profileEditName: null, error: '' });
+    this.setState({ screen: 'profile', signedIn: true, busy: false, profileEditName: null, profileDetails: {}, error: '' });
   }
 
   private retryAccountSetup = async () => {
@@ -1793,8 +1848,13 @@ export class OrderingApp extends React.Component<Props, State> {
   }
 
   private submitPhoneCode = async () => {
+    if (this.props.editorPreview) return;
     const { sentPhone, code, busy } = this.state;
-    if (busy || !sentPhone || code.length !== PHONE_CODE_LENGTH) return;
+    if (busy || !sentPhone || code.length !== PHONE_CODE_LENGTH || this.lockSeconds()) return;
+    if (this.codeExpiresAt && this.codeExpiresAt <= Date.now()) {
+      this.setState({ authError: 'انتهت صلاحية الرمز. اطلب رمزاً جديداً.' });
+      return;
+    }
     const destination: AccountDestination = {
       screen: this.state.desiredAfterAuth || 'menu',
       orderNo: returnOrderNumber(window.location.search) ?? undefined,
@@ -1802,6 +1862,8 @@ export class OrderingApp extends React.Component<Props, State> {
     this.setState({ busy: true, authError: '' });
     try {
       const scope = await verifyCustomerWhatsAppCode(sentPhone, code);
+      this.codeAttempts.delete(sentPhone);
+      this.codeExpiresAt = 0;
       const guest = this.scope === 'guest' ? { cart: this.state.cart, orderNote: this.state.orderNote, promo: this.state.promo } : null;
       const draft = readDraft(scope);
       const adopted = guest?.cart.length ? {
@@ -1812,6 +1874,7 @@ export class OrderingApp extends React.Component<Props, State> {
       } : draft;
       saveDraft(scope, adopted);
       this.scope = scope;
+      this.setState({ notif: notificationsOn(scope) });
       this.historyPageRequest = null;
       this.reorderRequest = null;
       this.historyRefreshOffset = 0;
@@ -1824,27 +1887,61 @@ export class OrderingApp extends React.Component<Props, State> {
     } catch (cause) {
       const rateLimited = cause instanceof CustomerRequestError && cause.status === 429;
       const invalidCode = cause instanceof CustomerRequestError && (cause.code === 'otp_expired' || [400, 403].includes(cause.status));
-      const key = rateLimited ? 'otp.rateLimited' : invalidCode ? 'otp.invalidCode' : 'otp.verifyFailed';
-      this.setState({ authError: this.t[key], busy: false });
+      const rejects = (this.codeAttempts.get(sentPhone)?.rejects ?? 0) + (invalidCode ? 1 : 0);
+      const locked = rateLimited || rejects >= PHONE_CODE_MAX_ATTEMPTS;
+      if (invalidCode || rateLimited) this.codeAttempts.set(sentPhone, { rejects, lockedUntil: locked ? Date.now() + PHONE_CODE_VALID_MS : 0 });
+      const remaining = PHONE_CODE_MAX_ATTEMPTS - rejects;
+      const authError = locked ? '' : invalidCode ? `الرمز غير صحيح. المحاولات المتبقية: ${remaining}` : this.t['otp.verifyFailed'];
+      this.setState({ authError, busy: false, code: invalidCode ? '' : code }, this.refreshResendCountdown);
     }
   };
 
   private accountAction = async () => {
-    if (this.submitting) return;
+    if (this.submitting || this.changingNotifications) return;
     if (!this.state.signedIn) {
       this.setState({ screen: 'signin', authError: '', desiredAfterAuth: 'account' }); this.push('signin'); return;
     }
+    if (this.state.notif) await disableOrderNotifications(this.scope).catch(() => undefined);
     await signOutCustomer();
     this.resumePromo = false;
     this.scope = 'guest';
     this.historyPageRequest = null;
     this.reorderRequest = null;
     this.historyRefreshOffset = 0;
-    this.setState({ ...emptyDraft(), ...emptyHistory, quote: null, deliveryRecovery: null, priceReview: null, promoIssue: null, pendingOrder: null, signedIn: false, accountLoading: false, profile: null, addresses: [], selectedAddressId: null, editingAddressId: null, addressRemoval: null, lastOrder: null, viewedOrderNo: null, orderUnavailable: false, screen: 'signin', authError: '', code: '', sentPhone: '', resendAvailableAt: 0 });
+    this.setState({ ...emptyDraft(), ...emptyHistory, quote: null, deliveryRecovery: null, priceReview: null, promoIssue: null, pendingOrder: null, signedIn: false, accountLoading: false, profile: null, addresses: [], selectedAddressId: null, editingAddressId: null, addressRemoval: null, lastOrder: null, viewedOrderNo: null, orderUnavailable: false, screen: 'signin', authError: '', code: '', sentPhone: '', resendAvailableAt: 0, notif: false });
     this.push('signin');
   };
 
   /* ---------------------------------------------------------------- view model */
+
+  private motionScreen: Screen = this.state.screen;
+  private navigation: ViewModel['navigation'];
+  private changingNotifications = false;
+
+  private toggleOrderNotifications = async () => {
+    if (!this.state.signedIn) { await this.accountAction(); return; }
+    if (this.changingNotifications) return;
+    if (!this.flag('notificationsAvailable', false)) {
+      this.setState({ error: 'إشعارات الطلب غير متوفرة حالياً.' });
+      return;
+    }
+    this.changingNotifications = true;
+    const scope = this.scope;
+    try {
+      if (this.state.notif) {
+        await disableOrderNotifications(scope);
+        if (this.scope === scope) this.setState({ notif: false });
+      } else {
+        const enabled = await enableOrderNotifications(scope);
+        if (this.scope === scope) this.setState({ notif: enabled,
+          error: enabled ? '' : 'اسمح بإشعارات الموقع من إعدادات المتصفح.' });
+      }
+    } catch {
+      if (this.scope === scope) this.setState({ error: 'تعذّر تحديث إعداد الإشعارات. حاول مرة أخرى.' });
+    } finally {
+      this.changingNotifications = false;
+    }
+  };
 
   buildViewModel(): ViewModel {
     const s = this.state;
@@ -1869,10 +1966,22 @@ export class OrderingApp extends React.Component<Props, State> {
     const confirmationEstimate = !confirmationDelayed && activeOrder(confirmationStatus)
       ? deliveryEstimate(confirmationEta, confirmationReference?.expectedAt, now) : { minutes: null, overdue: false };
     const isLanding = s.screen === 'menu';
+    if (this.motionScreen !== s.screen) {
+      const topTabs: Screen[] = ['menu', 'catalog', 'cart', 'orders', 'account'];
+      const depth = (screen: Screen) => topTabs.includes(screen) ? 0
+        : ['cats', 'area', 'profile', 'complaint', 'checkout', 'signin', 'confirm'].includes(screen) ? 1 : 2;
+      const previousDepth = depth(this.motionScreen);
+      const nextDepth = depth(s.screen);
+      this.navigation = s.screen === 'item' ? 'item'
+        : previousDepth === 0 && nextDepth === 0 ? 'tab'
+          : nextDepth > previousDepth ? 'forward' : nextDepth < previousDepth ? 'back' : 'fade';
+      this.motionScreen = s.screen;
+    }
     const activeCategory = categories[s.cat];
     const categoryByKey = new Map(categories.map((category) => [category.key, category]));
     const featuredKey = this.cfg.sections['home.featured']?.itemKey;
-    const configuredFeature = items.find((it) => it.key === featuredKey);
+    const quickHome = this.cfg.quickDesign?.home;
+    const configuredFeature = items.find((it) => it.key === featuredKey || it.name.ar === quickHome?.offerWeek.item);
     const family = isLanding ? items.filter((it) => /^(وجبة|طبق|كيلو)|10 قطع/.test(it.name.ar)) : [];
     const featured = configuredFeature || family.find((it) => /^طبق.*ستي\s*سنتر/.test(it.name.ar)) || family[0] || items[0];
     const iconFor = (category?: typeof activeCategory) => categoryIllustration(
@@ -1896,12 +2005,15 @@ export class OrderingApp extends React.Component<Props, State> {
         ? variants.reduce((total, size) => total + (quantities.get(size.item.key) ?? 0), 0)
         : quantities.get(it.key) ?? 0,
       open: () => this.openItem(it.key),
-      add: () => variants.length ? this.openItem(it.key) : this.quickAdd(it.key),
+      add: (source) => variants.length ? this.openItem(it.key) : this.quickAdd(it.key, source),
     });
 
     const itemsByCategory = new Map<string, MenuItemVM[]>();
     if (s.screen === 'catalog') {
+      const query = s.menuQuery.trim().toLocaleLowerCase('ar');
       for (const product of products) {
+        if (query && ![product.title.ar, product.item.name.ar, product.item.description.ar,
+          categoryByKey.get(product.item.category)?.name.ar || ''].some((part) => part.toLocaleLowerCase('ar').includes(query))) continue;
         const list = itemsByCategory.get(product.item.category) || [];
         list.push(toMenuItem(product));
         itemsByCategory.set(product.item.category, list);
@@ -2035,7 +2147,27 @@ export class OrderingApp extends React.Component<Props, State> {
 
     const savedOn = this.flag('savedAddresses', true) && s.addresses.length > 0;
     const upsellTabs = this.cfg.upsellTabs;
-    const upsellCategory = upsellTabs[s.upsellTab]?.category;
+    const upsellTab = upsellTabs[s.upsellTab];
+    const upsellSettings = this.cfg.quickDesign?.upsell;
+    const isDrinks = upsellTab?.key === 'upsell.drinks';
+    const selection = (value = '') => value.split(/[,،]/).map((part) => part.trim()).filter(Boolean);
+    const chosenUpsell = selection(isDrinks ? upsellSettings?.drinks : upsellSettings?.sides);
+    const priority = (upsellSettings?.rules || '').split(/[;؛]/).flatMap((rule) => {
+      const [query, suggestions] = rule.split('=', 2).map((part) => part.trim());
+      return query && s.cart.some((line) => line.name.includes(query)) ? selection(suggestions) : [];
+    });
+    const isUpsellItem = (item: ItemConfig) => {
+      if (chosenUpsell.length) return chosenUpsell.includes(item.name.ar);
+      const category = categoryByKey.get(item.category)?.name;
+      return item.category === upsellTab?.category || (isDrinks
+        ? /مشروب|عصير|drinks|beverage/i.test([category?.ar, category?.en].join(' '))
+        : /إضاف|اضاف|جانبي|مقبلات|sides/i.test([category?.ar, category?.en].join(' ')));
+    };
+    const upsellItems = items.filter(isUpsellItem);
+    const prioritized = priority.flatMap((name) => {
+      const item = items.find((entry) => entry.name.ar === name);
+      return item && (!isDrinks || isUpsellItem(item)) ? [item] : [];
+    });
     const categoryTiles = categories.map((c, i): CategoryStripVM => ({
       key: c.key, short: this.nm(c.short) || this.nm(c.name), full: this.nm(c.name),
       image: c.image || `category.${c.key}`, icon: iconFor(c),
@@ -2063,8 +2195,11 @@ export class OrderingApp extends React.Component<Props, State> {
       /* home */
       isLanding, menuCurrent: s.screen === 'catalog' || s.screen === 'cats' || s.screen === 'item',
       goHome: () => this.go('menu'),
+      drawerOpen: s.drawerOpen,
+      openDrawer: () => this.setState({ drawerOpen: true }),
+      closeDrawer: () => this.setState({ drawerOpen: false }),
       showPoster: isLanding && sectionVisible(this.cfg, 'home.poster') && this.flag('poster', true),
-      showHero: isLanding && !!featured && sectionVisible(this.cfg, 'home.featured') && this.flag('featuredBanner', true),
+      showHero: isLanding && !!featured && sectionVisible(this.cfg, 'home.featured') && this.flag('featuredBanner', true) && quickHome?.offerWeek.on !== false,
       featureImage: featured?.image || '',
       featureIcon: iconFor(categoryByKey.get(featured?.category || '')),
       featureName: featured ? this.cfg.copy[this.props.locale]?.['copy.featuredTitle']?.trim() || this.nm(featured.name) : '',
@@ -2073,6 +2208,34 @@ export class OrderingApp extends React.Component<Props, State> {
       homePicks: isLanding ? homePicks.map(toMenuItem) : [],
       homeFamilies: isLanding ? [...new Set(family.map((entry) => productByItem.get(entry.key)))].filter((entry): entry is CatalogProduct => Boolean(entry)).slice(0, 6).map(toMenuItem) : [],
       homeNew: isLanding ? products.filter(({ item: it }) => it.tag && /^(new|جديد)/i.test(it.tag.en || it.tag.ar)).slice(0, 6).map(toMenuItem) : [],
+      homeOffers: isLanding && quickHome ? quickHome.offers.filter((offer) => offer.on).map((offer) => {
+        const index = /^cat:(\d+)$/.exec(offer.link);
+        const category = index ? categories[Number(index[1])] : null;
+        return { tag: offer.tag, title: offer.title, subtitle: offer.sub, button: offer.btn, style: offer.style,
+          image: offer.img || this.cfg.assets[category?.image ?? '']?.src || '',
+          open: () => {
+            if (category) categoryTiles.find((tile) => tile.key === category.key)?.pick();
+            else this.go('catalog');
+          } };
+      }) : [],
+      homeRows: isLanding && quickHome?.rows.length ? quickHome.rows.filter((row) => row.on).map((row) => ({
+        title: row.title, subtitle: row.sub, tinted: row.tint,
+        items: row.items.flatMap((name) => {
+          const product = products.find((entry) => entry.title.ar === name || entry.item.name.ar === name);
+          return product ? [{ ...toMenuItem(product), tag: row.badge || toMenuItem(product).tag }] : [];
+        }),
+      })) : null,
+      homeTracking: (() => {
+        const order = isLanding && s.signedIn && this.scope === readCustomerSession()?.user?.id
+          ? s.history.find((entry) => activeOrder(orderStatus(entry.status))) : null;
+        if (!order) return null;
+        const estimate = deliveryEstimate(order.eta ?? null, order.expectedAt, now);
+        return {
+          title: t['orders.status.' + orderStatus(order.status)],
+          detail: (estimate.minutes === null ? '' : `يصل خلال ${estimate.minutes} دقيقة · `) + '#' + order.no,
+          open: () => this.openOrder(order.no),
+        };
+      })(),
       activeMenuCategory: activeCategory?.key || '',
       menuSections: categories.flatMap((category) => {
         const list = itemsByCategory.get(category.key);
@@ -2147,8 +2310,11 @@ export class OrderingApp extends React.Component<Props, State> {
       })(),
       outsideZone: t['copy.outsideZone'],
 
-      noResultsVisible: products.length === 0,
+      noResultsVisible: itemsByCategory.size === 0 && s.screen === 'catalog',
       noResultsTitle: t['copy.noResults'],
+      menuQuery: s.menuQuery,
+      showMenuSearch: this.flag('search', true),
+      onMenuQuery: (menuQuery) => this.setState({ menuQuery }),
       openFeature: () => {
         if (featured) this.openItem(featured.key);
         else this.go('catalog');
@@ -2181,7 +2347,7 @@ export class OrderingApp extends React.Component<Props, State> {
       addDisabled: !item || miss > 0,
       addBg: miss > 0 ? 'var(--color-neutral-300)' : red,
       addFg: miss > 0 ? 'var(--cc-neutral-700)' : '#fff',
-      addToCart: () => this.addToCart(),
+      addToCart: (event) => this.addToCart(event.currentTarget),
 
       /* cart */
       cartCount: fill(cartQty === 1 ? t['cart.itemsOne'] : t['cart.itemsMany'], { n: cartQty }),
@@ -2221,7 +2387,7 @@ export class OrderingApp extends React.Component<Props, State> {
         fg: s.upsellTab === i ? 'var(--color-bg)' : ink,
         pick: () => this.setState({ upsellTab: i }),
       })),
-      upsell: items.filter((it) => it.category === upsellCategory).map((it): UpsellItemVM => ({
+      upsell: [...new Map([...prioritized, ...upsellItems].map((item) => [item.key, item])).values()].slice(0, 12).map((it): UpsellItemVM => ({
         n: this.nm(it.name), image: it.image || `item.${it.key}`, price: money(it.price), add: () => this.quickAdd(it.key),
       })),
 
@@ -2255,8 +2421,11 @@ export class OrderingApp extends React.Component<Props, State> {
       showFreeHint: this.freeOver > 0 && this.subtotal < this.freeOver && this.subtotal > 0,
       freeHint: fill(t['cart.freeHint'], { amount: money(Math.max(0, this.freeOver - this.subtotal)) }),
       orderingPauseNotice: s.orderingPaused && ['menu', 'catalog', 'cats', 'item', 'cart', 'checkout'].includes(s.screen),
+      closedMessage: this.cfg.quickDesign?.hours.msg || t['checkout.orderingPaused'],
+      busyMessage: this.cfg.quickDesign?.cart.busyMessage || '',
+      offline: s.offline,
       checkoutLabel: s.orderingPaused && !s.pendingOrder ? t['cart.orderingPaused'] : s.busy || s.accountLoading ? t['cart.checking']
-        : this.belowMin ? fill(t['cart.minOrder'], { amount: money(this.minOrder) }) : t['checkout.title'],
+        : this.belowMin ? fill(t['cart.minOrder'], { amount: money(this.minOrder) }) : t['cart.checkoutButton'] || t['checkout.title'],
       checkoutDisabled: this.belowMin || s.busy || s.accountLoading || ((s.orderingPaused || s.deliveryRecovery !== null || deliveryStatus === 'unavailable') && !s.pendingOrder),
 
       /* checkout */
@@ -2385,7 +2554,7 @@ export class OrderingApp extends React.Component<Props, State> {
       notifBg: s.notif ? red : 'transparent',
       notifKnob: s.notif ? '#fff' : '#201e1d',
       notifJustify: s.notif ? 'flex-start' : 'flex-end',
-      toggleNotif: () => this.setState((p) => ({ notif: !p.notif })),
+      toggleNotif: this.toggleOrderNotifications,
 
       /* auth */
       phoneInput: s.phoneInput, code: s.code,
@@ -2396,9 +2565,12 @@ export class OrderingApp extends React.Component<Props, State> {
       onCode: (e: React.ChangeEvent<HTMLInputElement>) =>
         this.setState({ code: westernDigits(e.target.value).replace(/\D/g, '').slice(0, PHONE_CODE_LENGTH), authError: '' }),
       sentPhone: formatIraqiPhone(s.sentPhone),
-      canSendCode: Boolean(normalizeIraqiMobile(s.phoneInput)) && !s.busy,
-      canVerifyCode: s.code.length === PHONE_CODE_LENGTH && !s.busy,
+      canSendCode: !this.props.editorPreview && Boolean(normalizeIraqiMobile(s.phoneInput)) && !s.busy,
+      canVerifyCode: s.code.length === PHONE_CODE_LENGTH && !s.busy && !this.lockSeconds() &&
+        (!this.codeExpiresAt || this.codeExpiresAt > Date.now()),
       resendIn: this.resendIn(),
+      codeLockedFor: this.lockSeconds(),
+      codeExpired: this.codeExpiresAt > 0 && this.codeExpiresAt <= Date.now(),
       changeSignInPhone: this.changeSignInPhone,
       pressCodeKey: (digit: string) => this.setState(previous => ({
         code: digit ? (previous.code + digit).slice(0, PHONE_CODE_LENGTH) : previous.code.slice(0, -1),
@@ -2412,18 +2584,45 @@ export class OrderingApp extends React.Component<Props, State> {
       accountSetup: Boolean(this.accountDestination()),
       loadingAccountSetup: s.accountLoading,
       retryAccountSetup: this.retryAccountSetup,
-      accountLanguage: s.screen === 'language',
+      navigation: this.navigation,
+      accountLanguage: false,
+      coupon: this.cfg.quickDesign?.coupon ?? null,
+      couponSlide: Boolean(quickHome?.codeSlide),
+      legal: s.screen === 'terms' || s.screen === 'privacy' ? {
+        page: s.screen, back: () => {
+          if (window.history.state?.previousScreen || document.referrer === window.location.origin + '/') window.history.back();
+          else this.go('account');
+        },
+      } : null,
+      openLegal: (page) => {
+        this.push(page, undefined, { previousScreen: s.screen });
+        this.setState({ screen: page });
+        window.scrollTo(0, 0);
+      },
+      showLegal: this.cfg.quickDesign?.legal.show !== false,
+      contactPhone: this.cfg.quickDesign?.contact.phone ?? '',
       complaintOpen: s.screen === 'complaint' && s.signedIn,
+      complaintTypes: this.cfg.quickDesign?.complaints.types ?? [],
       complaintOrderNo: complaintOrder?.scope === this.scope && this.scope === readCustomerSession()?.user?.id &&
         typeof complaintOrder.no === 'string' ? complaintOrder.no : null,
       goComplaint: () => this.openComplaint(),
       goOrderComplaint: (orderNo) => this.openComplaint(orderNo),
       profileEditName: s.profileEditName ?? [s.profile?.firstName, s.profile?.lastName].filter(Boolean).join(' '),
+      profileBirth: this.cfg.quickDesign?.account.askDob !== false ? {
+        value: (s.profileDetails.birthDate === undefined ? s.profile?.birthDate : s.profileDetails.birthDate) ?? '',
+        change: (birthDate) => this.setState((state) => ({ profileDetails: { ...state.profileDetails, birthDate: birthDate || null } })),
+      } : null,
+      profileGender: this.cfg.quickDesign?.account.askSex !== false ? {
+        value: (s.profileDetails.gender === undefined ? s.profile?.gender : s.profileDetails.gender) ?? '',
+        change: (gender) => this.setState((state) => ({ profileDetails: { ...state.profileDetails, gender: gender || null } })),
+      } : null,
       openProfile: this.openProfile,
       closeProfile: () => this.go('account'),
       onProfileName: (e: React.ChangeEvent<HTMLInputElement>) => this.setState({ profileEditName: e.target.value }),
       saveProfile: this.saveProfile,
-      canSaveProfile: !s.busy && Boolean(s.profile && s.profileEditName?.trim().match(/^\S+\s+\S/)),
+      canSaveProfile: !s.busy && Boolean(s.profile &&
+        (s.profileEditName ?? [s.profile.firstName, s.profile.lastName].join(' ')).trim().match(/^\S+\s+\S/) &&
+        (s.profileEditName !== null || Object.keys(s.profileDetails).length)),
       otpSendBg: normalizeIraqiMobile(s.phoneInput) ? red : 'var(--color-neutral-300)',
       otpSendFg: normalizeIraqiMobile(s.phoneInput) ? '#fff' : 'var(--color-neutral-600)',
       sendOtp: this.sendPhoneCode,
@@ -2437,7 +2636,7 @@ export class OrderingApp extends React.Component<Props, State> {
       toggleLanguage: () => this.go('language'),
 
       /* shell */
-      showNav: sectionVisible(this.cfg, 'bottomNav') && !['signin', 'phone-code', 'item', 'language', 'address'].includes(s.screen) && !this.accountDestination(),
+      showNav: sectionVisible(this.cfg, 'bottomNav') && !['signin', 'phone-code', 'item', 'language', 'address', 'terms', 'privacy'].includes(s.screen) && !this.accountDestination(),
       tabMenuW: tabOn('menu') ? 800 : 600,
       tabMenuSw: tabOn('menu') ? 2.4 : 1.9,
       tabCartW: tabOn('cart') ? 800 : 600,
@@ -2455,6 +2654,10 @@ export class OrderingApp extends React.Component<Props, State> {
 
   render() {
     return <>
+      {this.state.orderFailureOpen && <OrderFailureSheet
+        dismiss={() => this.setState({ orderFailureOpen: false })}
+        retry={this.placeOrder}
+        cart={() => { this.setState({ orderFailureOpen: false }); this.go('cart'); }} />}
       {this.state.pendingOrder && <aside role="status" data-testid="pending-order" style={{ position: 'sticky', top: 0, zIndex: 1000, padding: 16, background: '#fff3cd', color: '#302600', display: 'flex', alignItems: 'center', gap: 12 }}>
         <span>{this.props.locale === 'ar' ? 'بانتظار تأكيد إرسال طلبك. أعد المحاولة للتحقق من نفس الطلب دون تكراره.' : 'Your order confirmation is pending. Retry to check the same order without duplicating it.'}</span>
         <button type="button" disabled={this.state.busy} onClick={this.placeOrder} style={{ padding: '12px 18px', flexShrink: 0 }}>{this.props.locale === 'ar' ? 'إعادة المحاولة' : 'Retry'}</button>

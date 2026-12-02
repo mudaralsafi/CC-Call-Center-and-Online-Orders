@@ -1,5 +1,6 @@
-import type { ChangeEvent } from 'react';
+import type { ChangeEvent, MouseEvent } from 'react';
 import type { Dictionary } from '../i18n';
+import type { QuickDesign } from '../config/quickDesign';
 import type { ConfirmedDeliveryPin, DeliveryPin } from '../api/cityCenterGateway';
 import type { ConfirmedOrderLine } from './orderDetails';
 
@@ -29,7 +30,7 @@ export interface CategoryStripVM { key: string; short: string; full: string; ima
 export interface MenuItemVM {
   key: string; n: string; d: string; image: string; icon: string; price: string; tag: string;
   prices: { label: string; price: string }[];
-  cartQuantity: number; open: Handler; add: Handler;
+  cartQuantity: number; open: Handler; add: (source: HTMLElement) => void;
 }
 export interface MenuSectionVM { key: string; name: string; count: string; items: MenuItemVM[] }
 
@@ -114,6 +115,7 @@ export interface HistoryRowVM {
  * point. See COMPONENT-INVENTORY.md for where each one appears on screen.
  */
 export interface ViewModel {
+  navigation: 'forward' | 'back' | 'tab' | 'item' | 'fade' | undefined;
   t: Dictionary;
   dir: Dir;
   lang: Locale;
@@ -138,6 +140,7 @@ export interface ViewModel {
   isLanding: boolean;
   menuCurrent: boolean;
   goHome: Handler;
+  drawerOpen: boolean; openDrawer: Handler; closeDrawer: Handler;
   featureImage: string;
   featureIcon: string;
   featureName: string;
@@ -146,6 +149,9 @@ export interface ViewModel {
   homePicks: MenuItemVM[];
   homeFamilies: MenuItemVM[];
   homeNew: MenuItemVM[];
+  homeRows: { title: string; subtitle: string; tinted: boolean; items: MenuItemVM[] }[] | null;
+  homeOffers: { tag: string; title: string; subtitle: string; button: string; style: string; image: string; open: Handler }[];
+  homeTracking: { title: string; detail: string; open: Handler } | null;
   activeMenuCategory: string;
   menuSections: MenuSectionVM[];
   onVisibleCategory: (key: string) => void;
@@ -163,6 +169,7 @@ export interface ViewModel {
   areaList: AreaRowVM[]; noAreaResults: boolean; outsideZone: string;
 
   noResultsVisible: boolean; noResultsTitle: string;
+  menuQuery: string; showMenuSearch: boolean; onMenuQuery: (value: string) => void;
   openFeature: Handler;
 
   /* item */
@@ -179,7 +186,7 @@ export interface ViewModel {
   qtyDownDisabled: boolean;
   trashOp: number; minusOp: number;
   itemTotal: string;
-  addLabel: string; addBg: string; addFg: string; addDisabled: boolean; addToCart: Handler;
+  addLabel: string; addBg: string; addFg: string; addDisabled: boolean; addToCart: (event: MouseEvent<HTMLButtonElement>) => void;
 
   /* cart */
   cartCount: string; cartSubtotal: string;
@@ -203,6 +210,7 @@ export interface ViewModel {
   total: string; feeLabel: string; feeFg: string;
   showFreeHint: boolean; freeHint: string;
   orderingPauseNotice: boolean; checkoutLabel: string; checkoutDisabled: boolean;
+  closedMessage: string; busyMessage: string; offline: boolean;
 
   /* checkout */
   deliveryRecovery: { message: string; retry?: Handler; changeAddress: Handler; busy: boolean; retryDisabled: boolean } | null;
@@ -245,12 +253,22 @@ export interface ViewModel {
   /* auth */
   phoneInput: string; code: string; onPhone: InputHandler; onCode: InputHandler;
   sentPhone: string; canSendCode: boolean; canVerifyCode: boolean; resendIn: number;
+  codeLockedFor: number; codeExpired: boolean;
   accountSetup: boolean; retryAccountSetup: Handler; loadingAccountSetup: boolean;
   changeSignInPhone: Handler;
   pressCodeKey: (digit: string) => void;
   authError: string; accountActionLabel: string; isSignedIn: boolean; profileName: string;
   profileEdit: boolean; profileEditName: string;
+  profileBirth: { value: string; change: (value: string) => void } | null;
+  profileGender: { value: 'male' | 'female' | ''; change: (value: 'male' | 'female' | '') => void } | null;
   accountLanguage: boolean;
+  legal: { page: 'terms' | 'privacy'; back: Handler } | null;
+  openLegal: (page: 'terms' | 'privacy') => void;
+  showLegal: boolean;
+  contactPhone: string;
+  complaintTypes: string[];
+  coupon: QuickDesign['coupon'] | null;
+  couponSlide: boolean;
   complaintOpen: boolean; complaintOrderNo: string | null; goComplaint: Handler;
   goOrderComplaint: (orderNo: string) => void;
   openProfile: Handler; closeProfile: Handler; onProfileName: InputHandler; saveProfile: Handler; canSaveProfile: boolean;

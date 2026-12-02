@@ -18,13 +18,13 @@ function HelpRow({ icon, title, hint }: { icon: keyof typeof paths; title: strin
   </>;
 }
 
-export function AccountHelp({ t, goComplaint }: Pick<ViewModel, 't' | 'goComplaint'>) {
+export function AccountHelp({ t, goComplaint, openLegal, contactPhone }: Pick<ViewModel, 't' | 'goComplaint' | 'openLegal' | 'contactPhone'>) {
   return <>
     <h2 className="cc-account-setting-title">{t['help.title']}</h2>
     <div className="cc-account-help">
       <details>
         <summary><HelpRow icon="contact" title={t['help.contact']} hint={t['help.contactHint']} /></summary>
-        <p>{t['help.contactDraft']}</p>
+        <p>{contactPhone ? <a href={'tel:' + contactPhone.replace(/[^\d+]/g, '')}><bdi dir="ltr">{contactPhone}</bdi></a> : t['help.contactDraft']}</p>
       </details>
       <button type="button" className="cc-help-complaint" onClick={goComplaint} aria-label={t['complaint.title']}>
         <HelpRow icon="complaint" title={t['complaint.title']} hint={t['help.complaintHint']} />
@@ -35,7 +35,8 @@ export function AccountHelp({ t, goComplaint }: Pick<ViewModel, 't' | 'goComplai
       </details>
       <details>
         <summary><HelpRow icon="legal" title={t['help.legal']} /></summary>
-        <p>{t['help.legalDraft']}</p>
+        <p><a href="/terms" onClick={(event) => { event.preventDefault(); openLegal('terms'); }}>الشروط والأحكام</a>{' · '}
+          <a href="/privacy" onClick={(event) => { event.preventDefault(); openLegal('privacy'); }}>سياسة الخصوصية</a></p>
       </details>
     </div>
   </>;

@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { ComplaintError, submitComplaint } from "../_shared/customer-complaints.ts";
+import { customerPushKeys, supportedCustomerPushEndpoint } from "../_shared/customer-web-push.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const CUSTOMER_CHANNEL = "customer_web";
@@ -126,6 +127,8 @@ function publicCustomer(c: any) {
     lastName: c.last_name || "",
     vip: Boolean(c.vip),
     canOrder: !Boolean(c.blacklist),
+    birthDate: c.website_birth_date ?? null,
+    gender: c.website_gender ?? null,
   };
 }
 function publicAddress(a: any) {
@@ -584,6 +587,10 @@ Deno.serve(async (req) => {
     if (action === "complaint-submit" && Number(req.headers.get("content-length")) > 3 * 1024 * 1024)
       return json({ error: "Photo exceeds 2 MB." }, 413);
     const body = await req.json().catch(() => ({}));
+    if (action === "push-public-key") {
+      const publicKey = Deno.env.get("CUSTOMER_PUSH_PUBLIC_KEY");
+      return json({ publicKey: publicKey || null });
+    }
     if (action === "delivery-location") {
       const pin = deliveryPin(body || {});
       if (!pin) return json({ error: "Invalid delivery map pin" }, 400);
@@ -619,6 +626,28 @@ Deno.serve(async (req) => {
     }
     let customer = await ensureCustomer(auth, body.phone);
 
+    if (action === "push-subscribe" || action === "push-unsubscribe") {
+      const endpoint = supportedCustomerPushEndpoint(body.endpoint);
+      if (!endpoint) return json({ error: "Invalid notification subscription" }, 400);
+      const owned = `cc_customer_push_devices?customer_id=eq.${customer.id}&endpoint=eq.${encodeURIComponent(endpoint)}`;
+      if (action === "push-unsubscribe") {
+        const response = await rest(owned, { method: "DELETE" });
+        return response.ok ? json({ success: true }) : json({ error: "Could not turn off notifications" }, 503);
+      }
+      const keys = customerPushKeys(body.keys);
+      if (!keys) return json({ error: "Invalid notification subscription keys" }, 400);
+      const keyFields = { p256dh: keys.p256dh, auth_key: keys.auth, updated_at: new Date().toISOString() };
+      const refresh = await rest(owned, {
+        method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(keyFields),
+      });
+      if (!refresh.ok) return json({ error: "Could not enable notifications" }, 503);
+      if ((await refresh.json()).length) return json({ success: true });
+      const insert = await rest("cc_customer_push_devices", {
+        method: "POST", body: JSON.stringify({ ...keyFields, customer_id: customer.id, endpoint }),
+      });
+      return insert.ok ? json({ success: true }) : json({ error: "Could not register notifications for this account" }, 409);
+    }
+
     if (action === "profile") {
       return json({ customer: publicCustomer(customer), addresses: await addressesFor(customer.id) });
     }
@@ -627,9 +656,25 @@ Deno.serve(async (req) => {
       const firstName = cleanText(body.firstName, 80);
       const lastName = cleanText(body.lastName, 80);
       if (!firstName || !lastName) return json({ error: "First and last name are required" }, 400);
+      const patch: Record<string, unknown> = { first_name: firstName, last_name: lastName, updated_at: new Date().toISOString() };
+      if (body.birthDate !== undefined) {
+        const date = body.birthDate;
+        if (date !== null && (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+            !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date ||
+            date < "1900-01-01" || date > new Date().toISOString().slice(0, 10))) {
+          return json({ error: "تاريخ الميلاد غير صالح." }, 400);
+        }
+        patch.website_birth_date = date;
+      }
+      if (body.gender !== undefined) {
+        if (body.gender !== null && body.gender !== "male" && body.gender !== "female") {
+          return json({ error: "خيار الجنس غير صالح." }, 400);
+        }
+        patch.website_gender = body.gender;
+      }
       const response = await rest(`cc_customers_core?id=eq.${encodeURIComponent(customer.id)}`, {
         method: "PATCH", headers: { Prefer: "return=representation" },
-        body: JSON.stringify({ first_name: firstName, last_name: lastName, updated_at: new Date().toISOString() }),
+        body: JSON.stringify(patch),
       });
       if (!response.ok) return json({ error: "Could not update profile" }, 409);
       const rows = await response.json(); customer = rows[0] || customer;
@@ -717,7 +762,11 @@ Deno.serve(async (req) => {
     }
     if (action === "track") return json({ order: await trackedOrder(customer.id, body.orderNo) });
     if (action === "complaint-submit")
-      return json(await submitComplaint(rest, customer, body, (orderNo) => trackedOrder(customer.id, orderNo)));
+      return json(await submitComplaint(rest, customer, body, (orderNo) => trackedOrder(customer.id, orderNo), async () => {
+        const [theme] = await readRows(`cc_customer_web_theme?select=published_config&channel_code=eq.${CUSTOMER_CHANNEL}&limit=1`);
+        const labels = theme?.published_config?.quickDesign?.complaints?.types;
+        return Array.isArray(labels) ? labels.filter((label) => typeof label === "string") : [];
+      }));
 
     return json({ error: "Not found" }, 404);
   } catch (error) {

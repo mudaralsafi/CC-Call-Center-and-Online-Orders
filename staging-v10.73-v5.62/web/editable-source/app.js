@@ -143,7 +143,7 @@ async function loadOnlineComplaints(){
    number.dir='ltr';
    const metadata=document.createElement('p');
    metadata.textContent=[
-    statusText[complaint.status],types[complaint.category],complaint.customer_name,complaint.contact_phone,
+    statusText[complaint.status],complaint.category_label||types[complaint.category],complaint.customer_name,complaint.contact_phone,
     complaint.order_no?'#'+complaint.order_no:'',complaint.branch,complaint.claimed_label,
    ].filter(Boolean).join(' · ');
    const details=document.createElement('p');

@@ -5,6 +5,7 @@ import '../styles/address-pin-map.css';
 import { customerRequest, type ConfirmedDeliveryPin, type DeliveryLocation, type DeliveryPin } from '../api/cityCenterGateway';
 import type { Dictionary } from '../i18n';
 import { fill, money } from '../lib/format';
+import { loadGoogleMaps } from './googleMaps';
 
 const baghdad: DeliveryPin = { latitude: 33.3128, longitude: 44.3615 };
 
@@ -13,7 +14,7 @@ export default function AddressPinMap({ t, lang, initial, close, confirm }: {
   close: () => void; confirm: (pin: ConfirmedDeliveryPin) => void;
 }) {
   const target = useRef<HTMLDivElement>(null);
-  const map = useRef<L.Map | null>(null);
+  const map = useRef<{ moveTo: (latitude: number, longitude: number) => void } | null>(null);
   const seed = useRef(initial ?? baghdad);
   const back = useRef<HTMLButtonElement>(null);
   const [point, setPoint] = useState(seed.current);
@@ -24,26 +25,70 @@ export default function AddressPinMap({ t, lang, initial, close, confirm }: {
   const [locationError, setLocationError] = useState(false);
 
   useEffect(() => {
-    if (!target.current) return;
+    const container = target.current;
+    if (!container) return;
     const { latitude, longitude } = seed.current;
-    const instance = L.map(target.current, { maxZoom: 19, zoomControl: false }).setView([latitude, longitude], initial ? 16 : 13);
-    L.control.zoom({ position: 'bottomright' }).addTo(instance);
-    map.current = instance;
-    L.tileLayer(import.meta.env.VITE_DELIVERY_MAP_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    }).addTo(instance);
-    instance.on('movestart', () => setMoving(true));
-    instance.on('moveend', () => {
-      const center = instance.getCenter().wrap();
+    const zoom = initial ? 16 : 13;
+    const key = String(import.meta.env.VITE_GOOGLE_MAPS_BROWSER_KEY || '').trim();
+    let active = true;
+    let disposeMap: (() => void) | undefined;
+    const centerChanged = (lat: number, lng: number) => {
       setPoint(previous => {
-        const next = { latitude: Number(center.lat.toFixed(7)), longitude: Number(center.lng.toFixed(7)) };
+        const next = { latitude: Number(lat.toFixed(7)), longitude: Number(lng.toFixed(7)) };
         return previous.latitude === next.latitude && previous.longitude === next.longitude ? previous : next;
       });
       setMoving(false);
-    });
+    };
+    const mountOpenStreetMap = () => {
+      if (!active) return;
+      disposeMap?.();
+      const instance = L.map(container, { maxZoom: 19, zoomControl: false }).setView([latitude, longitude], zoom);
+      L.control.zoom({ position: 'bottomright' }).addTo(instance);
+      L.tileLayer(import.meta.env.VITE_DELIVERY_MAP_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      }).addTo(instance);
+      instance.on('movestart', () => setMoving(true));
+      instance.on('moveend', () => {
+        const center = instance.getCenter().wrap();
+        centerChanged(center.lat, center.lng);
+      });
+      map.current = { moveTo: (lat, lng) => instance.setView([lat, lng], 17) };
+      setMoving(false);
+      disposeMap = () => instance.remove();
+    };
+    if (!key) mountOpenStreetMap();
+    else {
+      setMoving(true);
+      const mapsHost = window as Window & { gm_authFailure?: () => void };
+      const previousFailure = mapsHost.gm_authFailure;
+      let authorizationFailed = false;
+      const onAuthFailure = () => {
+        authorizationFailed = true;
+        mountOpenStreetMap();
+        previousFailure?.();
+      };
+      mapsHost.gm_authFailure = onAuthFailure;
+      loadGoogleMaps(key).then(({ Map }) => {
+        if (!active || authorizationFailed) return;
+        const instance = new Map(container, {
+          center: { lat: latitude, lng: longitude }, zoom, maxZoom: 19,
+          disableDefaultUI: true, zoomControl: true, clickableIcons: false, gestureHandling: 'greedy',
+        });
+        const pan = instance.addListener('center_changed', () => setMoving(true));
+        const idle = instance.addListener('idle', () => {
+          const center = instance.getCenter();
+          if (center) centerChanged(center.lat(), center.lng());
+        });
+        map.current = { moveTo: (lat, lng) => { instance.setCenter({ lat, lng }); instance.setZoom(17); } };
+        disposeMap = () => { pan.remove(); idle.remove(); container.replaceChildren(); };
+      }).catch(() => { if (!authorizationFailed) mountOpenStreetMap(); });
+      const close = () => { if (mapsHost.gm_authFailure === onAuthFailure) mapsHost.gm_authFailure = previousFailure; };
+      back.current?.focus();
+      return () => { active = false; close(); map.current = null; disposeMap?.(); };
+    }
     back.current?.focus();
-    return () => { map.current = null; instance.remove(); };
+    return () => { active = false; map.current = null; disposeMap?.(); };
   }, [initial]);
 
   useEffect(() => {
@@ -66,7 +111,7 @@ export default function AddressPinMap({ t, lang, initial, close, confirm }: {
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
         if (!map.current) return;
-        map.current.setView([coords.latitude, coords.longitude], 17);
+        map.current.moveTo(coords.latitude, coords.longitude);
         setLocating(false);
       },
       () => {

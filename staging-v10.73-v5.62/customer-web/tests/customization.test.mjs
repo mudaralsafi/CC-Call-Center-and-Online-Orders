@@ -50,7 +50,7 @@ test('saved appearance follows new design defaults and keeps edits on stable key
  const originalAccent=defaultConfig.brand.accent;
  const originalPosterOrder=defaultConfig.sections['home.poster'].order;
  try {
-  await saveAdminDraft(config);
+  await saveAdminDraft(config,{publishedAt:null,draftUpdatedAt:null});
   assert.deepEqual(published.siteConfig.brand,{});
   assert.deepEqual(published.siteConfig.sections,{'home.featured':{order:7}});
   assert.deepEqual(published.siteConfig.items,[]);

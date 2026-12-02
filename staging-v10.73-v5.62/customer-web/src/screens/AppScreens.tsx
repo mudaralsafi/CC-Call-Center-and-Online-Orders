@@ -7,7 +7,8 @@ import { DeliveryNotice, Storefront } from './Storefront';
 import { AddressPicker, AddressRemovalDialog } from './AddressPicker';
 import { AccountHelp } from './AccountHelp';
 import { ComplaintScreen } from './ComplaintScreen';
-import { CustomerWelcome } from '../components/CustomerWelcome';
+import { LegalScreen } from './LegalScreen';
+import { WebsiteCoupon } from './WebsiteCoupon';
 import type { ViewModel } from '../app/types';
 import { version } from '../../package.json';
 
@@ -28,13 +29,16 @@ function DeliveryRecovery({ recovery, t }: { recovery: NonNullable<ViewModel['de
 export function AppScreens(v: ViewModel) {
   const T = v.t;
   return (
-    <div data-cc-element="shared.div.001" dir={v.dir} lang={v.lang} className="cc-root" style={sx("margin:0 auto;min-height:100vh;display:flex;flex-direction:column;position:relative")}>
-    {v.orderingPauseNotice && <p className="cc-ordering-paused" role="status">{T['checkout.orderingPaused']}</p>}
+    <div data-cc-element="shared.div.001" data-navigation={v.navigation} dir={v.dir} lang={v.lang} className="cc-root" style={sx("margin:0 auto;min-height:100vh;display:flex;flex-direction:column;position:relative")}>
+    {v.offline && <p className="cc-network-notice" role="status">لا يوجد اتصال بالإنترنت</p>}
+    {v.orderingPauseNotice
+      ? <p className="cc-ordering-paused" role="status">{v.closedMessage}</p>
+      : v.busyMessage && (v.isMenu || v.isCart || v.isCheckout) && <p className="cc-busy-notice" role="status">{v.busyMessage}</p>}
 
     {v.isMenu ? Storefront(v) : null}
     {v.addressPickerOpen && <AddressPicker v={v} />}
     {v.addressRemoval && <AddressRemovalDialog removal={v.addressRemoval} t={T} />}
-    {v.accountLanguage && <CustomerWelcome step="language" onContinue={v.goAccount} onDone={v.goAccount} />}
+    {v.legal && <LegalScreen key={v.legal.page} {...v.legal} phone={v.contactPhone} />}
     {v.complaintOpen && <ComplaintScreen key={v.complaintOrderNo ?? 'general'} v={v} />}
 
     {v.isItem ? (<>
@@ -161,6 +165,7 @@ export function AppScreens(v: ViewModel) {
     <img data-cc-element="cart.img.008" src={v.brandLogo} alt="" style={sx("height:28px;width:auto;max-width:96px;object-fit:contain;flex:none")} />
     </div>
     {!v.deliveryRecovery && !v.orderingPauseNotice && <DeliveryNotice v={v} />}
+    <WebsiteCoupon v={v} surface="cart" />
     {v.deliveryRecovery && <div data-cc-element="cart.div.092" data-testid="delivery-recovery" className="cc-delivery-recovery">
       <DeliveryRecovery recovery={v.deliveryRecovery} t={T} />
     </div>}
@@ -579,6 +584,13 @@ export function AppScreens(v: ViewModel) {
       </div> : <form onSubmit={(event) => { event.preventDefault(); v.saveProfile(); }}>
         <label>{T['profile.name']}<input value={v.profileEditName} onChange={v.onProfileName} autoComplete="name" maxLength={160} /></label>
         <label>{T['common.phoneLabel']}<input value={formatIraqiPhone(v.addrPhone)} dir="ltr" readOnly /> <small>{T['profile.phoneHint']}</small></label>
+        {v.profileBirth && <label>تاريخ الميلاد (اختياري)<input type="date" autoComplete="bday" dir="ltr"
+          min="1900-01-01" max={new Date().toISOString().slice(0, 10)} value={v.profileBirth.value}
+          onChange={(event) => v.profileBirth?.change(event.target.value)} /></label>}
+        {v.profileGender && <label>الجنس (اختياري)<select value={v.profileGender.value}
+          onChange={(event) => v.profileGender?.change(event.target.value as 'male' | 'female' | '')}>
+          <option value="">أفضل عدم التحديد</option><option value="male">ذكر</option><option value="female">أنثى</option>
+        </select></label>}
         <button className="cc-handoff-primary" type="submit" disabled={!v.canSaveProfile}>{T[v.accountSetup ? 'auth.finishAccount' : 'profile.save']}</button>
       </form>}
     </main>}
@@ -610,16 +622,9 @@ export function AppScreens(v: ViewModel) {
     <span data-cc-element="account.span.020" style={sx("flex:1;font:800 13.5px var(--font-heading)")}>{T['account.notifications']}</span>
     <button data-cc-element="account.button.021" type="button" role="switch" aria-label={T['account.notifications']} aria-checked={v.notificationsEnabled} onClick={v.toggleNotif} style={sx(`width:46px;height:26px;border:1px solid var(--color-divider);background:${v.notifBg};cursor:pointer;padding:0;display:flex;align-items:center;justify-content:${v.notifJustify}`)}><span data-cc-element="account.span.022" style={sx(`width:18px;height:18px;background:${v.notifKnob};margin:0 2px`)}></span></button>
     </div>
-    <div data-cc-element="account.div.023" style={sx("display:flex;align-items:center;gap:12px;padding:15px 16px;border-bottom:1px solid var(--color-divider)")}>
-    <span data-cc-element="account.span.024" style={sx("flex:1;font:800 13.5px var(--font-heading)")}>{T['account.language']}</span>
-    <button data-cc-element="account.button.025" onClick={v.toggleLanguage} style={sx("display:flex;gap:2px;border:0;background:none;padding:0;cursor:pointer")}>
-    <span data-cc-element="account.span.026" style={sx(`font:800 11.5px var(--font-heading);padding:8px 12px;${v.lang === 'ar' ? 'background:#201e1d;color:var(--color-bg)' : 'border:2px solid var(--color-divider)'}`)}>{T['account.arabic']}</span>
-    <span data-cc-element="account.span.027" style={sx(`font:800 11.5px var(--font-heading);padding:8px 12px;${v.lang === 'en' ? 'background:#201e1d;color:var(--color-bg)' : 'border:2px solid var(--color-divider)'}`)}>{T['language.english']}</span>
-    </button>
-    </div>
     
     </div>
-    <AccountHelp t={T} goComplaint={v.goComplaint} />
+    <AccountHelp t={T} goComplaint={v.goComplaint} openLegal={v.openLegal} contactPhone={v.contactPhone} />
     {v.isSignedIn && <div data-cc-element="account.div.028" className="cc-account-logout"><button data-cc-element="account.button.029" type="button" onClick={v.goSignin}>
       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4m7 4 5 5-5 5m5-5H9" /></svg>
       {v.accountActionLabel}
@@ -650,7 +655,10 @@ export function AppScreens(v: ViewModel) {
     </div>
     <div data-cc-element="sign-in.div.012" className="cc-auth-submit">
       <button data-cc-element="sign-in.button.013" type="submit" disabled={!v.canSendCode} style={{background:v.otpSendBg,color:v.otpSendFg}}>{T[v.busy ? 'otp.sending' : 'signin.sendCode']}<svg data-cc-element="sign-in.svg.014" aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="m15 18-6-6 6-6"></path></svg></button>
-      <p data-cc-element="sign-in.p.011" className="cc-signin-legal">{T['signin.legal']}</p>
+      {v.showLegal && <p data-cc-element="sign-in.p.011" className="cc-signin-legal">باستخدامك التطبيق أنت موافق على
+        {' '}<a href="/terms" onClick={(event) => { event.preventDefault(); v.openLegal('terms'); }}>الشروط والأحكام</a>
+        {' و'}<a href="/privacy" onClick={(event) => { event.preventDefault(); v.openLegal('privacy'); }}>سياسة الخصوصية</a>.
+      </p>}
     </div>
     </form>
     </div>
@@ -671,18 +679,21 @@ export function AppScreens(v: ViewModel) {
       {Array.from({ length: PHONE_CODE_LENGTH }, (_, index) => <span key={index} aria-hidden="true"
         data-current={index === v.code.length}>{v.code[index] || ''}</span>)}
       <input data-cc-element="password.input.010" type="text" inputMode="numeric" autoComplete="one-time-code" aria-label={T['otp.title']}
-        value={v.code} onChange={v.onCode} disabled={v.busy} />
+        value={v.code} onChange={v.onCode} disabled={v.busy || v.codeLockedFor > 0 || v.codeExpired} />
     </label>
     <div className="cc-phone-code-keypad">
       {['1','2','3','4','5','6','7','8','9','0',''].map(digit => <button type="button" key={digit} onClick={()=>v.pressCodeKey(digit)}
-        aria-label={digit || T['otp.eraseDigit']} disabled={v.busy}>{digit || '⌫'}</button>)}
+        aria-label={digit || T['otp.eraseDigit']} disabled={v.busy || v.codeLockedFor > 0 || v.codeExpired}>{digit || '⌫'}</button>)}
     </div>
     <div className="cc-phone-code-resend">
-      {T['otp.noCode']} <button type="button" disabled={v.resendIn > 0 || v.busy} onClick={v.sendOtp}>
+      {T['otp.noCode']} <button type="button" disabled={v.resendIn > 0 || v.busy || v.codeLockedFor > 0} onClick={v.sendOtp}>
         {v.resendIn ? fill(T['otp.resendCountdown'], { seconds: v.resendIn }) : T['otp.resend']}
       </button>
     </div>
-    {v.authError ? <p data-cc-element="password.p.011" className="cc-phone-code-error" role="alert">{v.authError}</p> : null}
+    {(v.codeLockedFor > 0 || v.codeExpired || v.authError) && <p data-cc-element="password.p.011" className="cc-phone-code-error" role="alert">
+      {v.codeLockedFor > 0 ? <>محاولات كثيرة. حاول مرة أخرى بعد <bdi dir="ltr">{Math.floor(v.codeLockedFor / 60)}:{String(v.codeLockedFor % 60).padStart(2, '0')}</bdi>.</>
+        : v.codeExpired ? 'انتهت صلاحية الرمز. اطلب رمزاً جديداً.' : v.authError}
+    </p>}
     </div>
     <div data-cc-element="password.div.012" className="cc-auth-submit"><button data-cc-element="password.button.013" type="submit" disabled={!v.canVerifyCode} style={{background:v.verifyBg,color:v.verifyFg}}>
       {T[v.busy ? 'otp.checking' : 'otp.verify']}<svg data-cc-element="password.svg.014" aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="m15 18-6-6 6-6"></path></svg>

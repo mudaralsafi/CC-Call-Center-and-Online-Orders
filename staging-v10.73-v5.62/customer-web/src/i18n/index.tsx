@@ -18,7 +18,9 @@ export const translationKeys = Object.keys(dictionaries.ar).sort();
 /** Config copy overrides win over the bundled dictionary. */
 export function buildDictionary(locale: Locale, config?: CCConfig): Dictionary {
   const overrides = Object.fromEntries(Object.entries(config?.copy?.[locale] ?? {}).filter(([, value]) => typeof value === 'string' && value.trim() !== ''));
-  return { ...dictionaries[locale], ...(config?.brand.currency?.[locale] ? { 'common.currency': config.brand.currency[locale] } : {}), ...overrides };
+  const cashLabel = locale === 'ar' && config?.quickDesign?.payment.cashLabel;
+  return { ...dictionaries[locale], ...(config?.brand.currency?.[locale] ? { 'common.currency': config.brand.currency[locale] } : {}),
+    ...overrides, ...(cashLabel ? { 'payment.cash': cashLabel } : {}) };
 }
 
 export const localeDir = (locale: Locale) => (locale === 'ar' ? 'rtl' : 'ltr');

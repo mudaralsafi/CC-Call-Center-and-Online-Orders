@@ -8,6 +8,10 @@ import { adminGroups, type AdminGroup, type Field } from './adminSchema';
 import { dictionaries } from '../i18n';
 import { mediaUploadAdapter } from '../api/media';
 import { ElementsEditor } from './ElementsEditor';
+import { loadDesignState, publishAdminConfig, saveAdminDraft, type DesignRevision } from '../api/cityCenterGateway';
+import { reconcileSettings, type SettingConflict } from './lib/reconcile';
+import { applyQuickSettings, type QuickSettings } from '../config/quickDesign';
+import { PreviewSettingsEditor } from './QuickSettingsApp';
 import {
   AdminButton, AssetControl, ColorControl, FontControl, L10nControl, NumberControl,
   Row, ScheduleControl, SelectControl, TextControl, ToggleControl,
@@ -34,12 +38,17 @@ const previewSizes = { mobile: { width: 390, height: 844 }, desktop: { width: 12
 export function AdminApp() {
   const [draft, setDraft] = useState<CCConfig>(defaultConfig);
   const [baseline, setBaseline] = useState<CCConfig>(defaultConfig);
+  const [publishedBase, setPublishedBase] = useState<CCConfig>(defaultConfig);
+  const [branches, setBranches] = useState<Awaited<ReturnType<typeof loadDesignState>>['branches']>([]);
+  const [revision, setRevision] = useState<DesignRevision>({ publishedAt: null, draftUpdatedAt: null });
+  const [conflictReview, setConflictReview] = useState<{ conflicts: SettingConflict[]; publishedAt: string | null } | null>(null);
+  const [choices, setChoices] = useState<Record<string, 'draft' | 'published'>>({});
   const [state, setState] = useState<SaveState>('clean');
   const [groupId, setGroupId] = useState<string>('brand');
-  const [lang, setLang] = useState<Locale>('ar');
+  const lang = 'ar' as Locale;
   const [device, setDevice] = useState<'mobile' | 'desktop'>('mobile');
   const [previewWidth, setPreviewWidth] = useState(0);
-  const [previewLang, setPreviewLang] = useState<Locale>('ar');
+  const previewLang = 'ar';
   const [navOpen, setNavOpen] = useState(false);
   const [message, setMessage] = useState('');
   const [loaded, setLoaded] = useState(false);
@@ -59,7 +68,10 @@ export function AdminApp() {
   }, []);
 
   useEffect(() => {
-    configAdapter.loadDraft().then((c) => { setDraft(c); setBaseline(c); setLoaded(true); })
+    loadDesignState('draft').then((result) => {
+      setDraft(result.config); setBaseline(result.config); setPublishedBase(result.base); setRevision(result.revision); setLoaded(true);
+      setBranches(result.branches);
+    })
       .catch((cause) => setMessage(cause instanceof Error ? cause.message : String(cause)));
   }, []);
 
@@ -92,19 +104,45 @@ export function AdminApp() {
 
   const edit = useCallback((path: string, value: any) => {
     setDraft((d) => setPath(d, path, value));
+    setConflictReview(null);
+    setChoices({});
     setState('dirty');
   }, []);
+  function editSettings(settings: QuickSettings) {
+    setDraft((previous) => applyQuickSettings(previous, settings));
+    setConflictReview(null);
+    setChoices({});
+    setState('dirty');
+  }
 
   const group = adminGroups.find((g) => g.id === groupId) ?? adminGroups[0];
 
   async function saveDraft() {
     setState('saving');
-    try { await configAdapter.saveDraft(draft); setBaseline(draft); setState('saved'); setMessage(''); }
+    try {
+      const latest = await loadDesignState('draft');
+      if (revision.draftUpdatedAt !== latest.revision.draftUpdatedAt) throw new Error('تغيّرت المسودة في نافذة أخرى. افتح أحدث مسودة قبل الحفظ.');
+      setRevision(await saveAdminDraft(draft, latest.revision)); setBaseline(draft); setState('saved'); setMessage('');
+    }
     catch (cause) { setState('error'); setMessage(cause instanceof Error ? cause.message : String(cause)); }
   }
   async function publish() {
     setState('saving');
-    try { await configAdapter.publish(draft); setBaseline(draft); setState('published'); setMessage(''); }
+    try {
+      const latest = await loadDesignState('draft');
+      if (revision.draftUpdatedAt !== latest.revision.draftUpdatedAt) throw new Error('تغيّرت المسودة في نافذة أخرى. افتح أحدث مسودة قبل النشر.');
+      const useChoices = conflictReview?.publishedAt === latest.revision.publishedAt ? choices : {};
+      const merged = reconcileSettings(publishedBase, draft, latest.published, useChoices);
+      if (merged.conflicts.length) {
+        setConflictReview({ conflicts: merged.conflicts, publishedAt: latest.revision.publishedAt });
+        setChoices(useChoices);
+        setState('dirty');
+        return;
+      }
+      const result = await publishAdminConfig(merged.settings, latest.revision);
+      setRevision(result); setDraft(merged.settings); setBaseline(merged.settings); setPublishedBase(merged.settings);
+      setConflictReview(null); setChoices({}); setState('published'); setMessage('');
+    }
     catch (cause) { setState('error'); setMessage(cause instanceof Error ? cause.message : String(cause)); }
   }
   async function resetAll() {
@@ -137,23 +175,16 @@ export function AdminApp() {
           style={sx('border:2px solid #201e1d;background:#fff;padding:8px 11px;font-weight:800;cursor:pointer')}>☰</button>
         <strong style={sx('font:800 15px var(--font-heading)')}>{lang === 'ar' ? 'إعدادات موقع ستي سنتر' : 'City Center site settings'}</strong>
         <span style={sx('font:700 10px var(--font-heading);border:' + HAIR + ';padding:5px 7px;color:var(--color-neutral-700)')}>
-          {(lang === 'ar' ? 'الإعدادات المنشورة' : 'Published settings') + ': ' + configAdapter.storage}
+          {configAdapter.kind === 'http' ? 'الإعدادات محفوظة على خادم ستي سنتر' : 'معاينة محلية'}
         </span>
         <span style={sx('font:700 10px var(--font-heading);border:' + HAIR + ';padding:5px 7px;color:' + (mediaUploadAdapter.persistent ? 'var(--color-neutral-700)' : 'var(--color-accent-700)'))}>
           {(lang === 'ar' ? 'الصور' : 'Images') + ': ' + (mediaUploadAdapter.persistent ? (lang === 'ar' ? 'خدمة الصور' : 'media service') : (lang === 'ar' ? 'معاينة محلية' : 'local preview'))}
         </span>
         <span style={sx('flex:1')} />
-        <span style={sx('display:flex;gap:2px')}>
-          {(['ar', 'en'] as Locale[]).map((l) => (
-            <button key={l} type="button" onClick={() => setLang(l)}
-              style={sx('cursor:pointer;font:800 11px var(--font-heading);padding:8px 11px;border:' + (lang === l ? '0' : HAIR) + ';background:' + (lang === l ? INK : 'transparent') + ';color:' + (lang === l ? '#f3f2f2' : INK))}>
-              {l === 'ar' ? 'واجهة عربية' : 'English UI'}
-            </button>
-          ))}
-        </span>
         <span style={sx('font:700 10.5px var(--font-heading);color:' + (dirty ? 'var(--color-accent-700)' : 'var(--color-neutral-600)'))}>
           {dirty ? '● ' : ''}{statusLabel[state]}
         </span>
+        <a href="/admin/quick-settings" style={sx('font:800 10.5px var(--font-heading);border:' + HAIR + ';padding:8px 10px;text-decoration:none;color:' + INK)}>الإعدادات السريعة</a>
         <a href="https://city-center-call-center-staging.netlify.app/" target="_blank" rel="noreferrer"
           style={sx('font:800 10.5px var(--font-heading);border:' + HAIR + ';padding:8px 10px;text-decoration:none;color:' + INK)}>
           {lang === 'ar' ? 'القائمة والأسعار والتوصيل' : 'Menu, pricing & delivery'}
@@ -164,6 +195,19 @@ export function AdminApp() {
       </div>
 
       {message ? <button type="button" onClick={() => setMessage('')} role="alert" style={sx('border:0;border-bottom:' + RULE + ';background:#fff1ef;color:#ae1800;text-align:start;padding:11px 16px;font-weight:700;cursor:pointer')}>{message}</button> : null}
+      {conflictReview ? <section aria-label="مراجعة تعارض الإعدادات" style={{ padding: 16, background: '#fff2ef' }}>
+        <h2>اختر القيمة التي تريد نشرها</h2>
+        {conflictReview.conflicts.map(({ path, published, draft: draftValue }) => {
+          const key = JSON.stringify(path);
+          return <fieldset key={key}>
+            <legend>{path.join(' › ')}</legend>
+            <label><input type="radio" name={key} checked={choices[key] === 'published'}
+              onChange={() => setChoices({ ...choices, [key]: 'published' })} /> المنشور: {JSON.stringify(published) ?? 'محذوف'}</label>
+            <label><input type="radio" name={key} checked={choices[key] === 'draft'}
+              onChange={() => setChoices({ ...choices, [key]: 'draft' })} /> المسودة: {JSON.stringify(draftValue) ?? 'محذوف'}</label>
+          </fieldset>;
+        })}
+      </section> : null}
       <div className="cc-admin-layout">
         {/* sidebar */}
         <nav className={'cc-admin-nav ' + (navOpen ? 'is-open' : '')} style={sx('border-inline-end:' + RULE + ';background:#fff;min-height:100%')}>
@@ -182,7 +226,7 @@ export function AdminApp() {
           <header style={sx('display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:' + RULE)}>
             <h2 style={sx('margin:0;font-size:18px')}>{group.label[lang]}</h2>
             <span style={sx('flex:1')} />
-            {!['items','categories'].includes(group.list || '') ? <AdminButton onClick={() => resetGroup(group)}>{lang === 'ar' ? 'استعادة هذا القسم' : 'Reset this section'}</AdminButton> : null}
+            {group.id !== 'website-settings' && !['items','categories'].includes(group.list || '') ? <AdminButton onClick={() => resetGroup(group)}>{lang === 'ar' ? 'استعادة هذا القسم' : 'Reset this section'}</AdminButton> : null}
           </header>
 
           {group.fields.map((f) => (
@@ -190,6 +234,8 @@ export function AdminApp() {
               <FieldControl field={f} draft={draft} lang={lang} edit={edit} />
             </Row>
           ))}
+          {group.id === 'website-settings' && loaded && <PreviewSettingsEditor
+            key={revision.publishedAt ?? 'initial'} config={draft} branches={branches} onEdit={editSettings} />}
 
           {group.list === 'sections' ? <SectionsEditor draft={draft} lang={lang} edit={edit} /> : null}
           {group.list === 'items' ? <ItemsEditor draft={draft} lang={lang} edit={edit} /> : null}
@@ -212,12 +258,6 @@ export function AdminApp() {
               <button key={d} type="button" aria-pressed={device === d} onClick={() => setDevice(d)}
                 style={sx('cursor:pointer;font:800 10.5px var(--font-heading);padding:7px 9px;border:' + (device === d ? '0' : HAIR) + ';background:' + (device === d ? INK : 'transparent') + ';color:' + (device === d ? '#f3f2f2' : INK))}>
                 {d === 'mobile' ? (lang === 'ar' ? 'موبايل 390' : 'Mobile 390') : (lang === 'ar' ? 'سطح المكتب' : 'Desktop')}
-              </button>
-            ))}
-            {(['ar', 'en'] as Locale[]).map((l) => (
-              <button key={l} type="button" aria-pressed={previewLang === l} onClick={() => setPreviewLang(l)}
-                style={sx('cursor:pointer;font:800 10.5px var(--font-heading);padding:7px 9px;border:' + (previewLang === l ? '0' : HAIR) + ';background:' + (previewLang === l ? 'var(--color-accent)' : 'transparent') + ';color:' + (previewLang === l ? '#fff' : INK))}>
-                {l.toUpperCase()}
               </button>
             ))}
           </div>

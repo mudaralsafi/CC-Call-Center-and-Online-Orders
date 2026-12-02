@@ -30,6 +30,8 @@ export function ComplaintScreen({ v }: { v: ViewModel }) {
   const requestId = useRef('');
   const submitting = useRef(false);
   const remaining = [...details.trim()].length < 10;
+  const availableTypes = v.complaintTypes.length ? Array.from(new Set(v.complaintTypes)).map(label => ({ id: label, label }))
+    : types.map(id => ({ id, label: t['complaint.type.' + id] }));
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -41,7 +43,9 @@ export function ComplaintScreen({ v }: { v: ViewModel }) {
       const attachment = photo ? { type: photo.type, data: await readPhoto(photo) } : undefined;
       requestId.current ||= crypto.randomUUID();
       const result = await customerRequest<{ reference: string }>('complaint-submit', {
-        requestId: requestId.current, category, details, orderNo: linkedOrder || order || undefined, photo: attachment,
+        requestId: requestId.current, category: v.complaintTypes.length ? 'other' : category,
+        ...(v.complaintTypes.length ? { categoryLabel: category } : {}),
+        details, orderNo: linkedOrder || order || undefined, photo: attachment,
       });
       if (!/^CP-\d+$/.test(result.reference)) throw new Error('Invalid complaint confirmation');
       setReference(result.reference);
@@ -78,7 +82,7 @@ export function ComplaintScreen({ v }: { v: ViewModel }) {
         <div className="cc-complaint-field">
           <h2 id="cc-complaint-type-label">{t['complaint.type']} <span className="cc-complaint-required">*</span></h2>
           <div className="cc-complaint-options" role="group" aria-labelledby="cc-complaint-type-label">
-            {types.map((code) => <button key={code} type="button" aria-pressed={code === category} onClick={() => setCategory(code)}>{t['complaint.type.' + code]}</button>)}
+            {availableTypes.map(({ id, label }) => <button key={id} type="button" aria-pressed={id === category} onClick={() => setCategory(id)}>{label}</button>)}
           </div>
         </div>
         {linkedOrder ? <div className="cc-complaint-field">

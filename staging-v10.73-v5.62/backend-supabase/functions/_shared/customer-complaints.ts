@@ -6,7 +6,7 @@ const PHOTO_BYTE_LIMIT = 2 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TABLE = "cc_customer_complaints";
 const LIST_FIELDS =
-  "id,reference_no,category,details,order_no,branch,customer_name,contact_phone,photo_type,status,claimed_by,claimed_label,created_at";
+  "id,reference_no,category,category_label,details,order_no,branch,customer_name,contact_phone,photo_type,status,claimed_by,claimed_label,created_at";
 type Rest = (path: string, init?: RequestInit) => Promise<Response>;
 type SafeFields = { id: string; reference_no: number; status: string; claimed_by: string | null };
 type ComplaintUser = { id: string; role: string; label: string };
@@ -46,6 +46,7 @@ export async function submitComplaint(
   rest: Rest, customer: { id: string; first_name?: string; last_name?: string; phone?: string; phone_e164?: string },
   body: Record<string, unknown>,
   findOrder: (orderNo: string) => Promise<{ orderNo: string | number; branch: string }>,
+  findCustomCategories?: () => Promise<string[]>,
 ) {
   const requestId = typeof body.requestId === "string" ? body.requestId : "";
   if (!UUID.test(requestId)) throw new ComplaintError("Invalid complaint request.");
@@ -56,6 +57,9 @@ export async function submitComplaint(
 
   const category = String(body.category || "");
   if (!complaintCategories.some((value) => value === category)) throw new ComplaintError("Choose a complaint type.");
+  const categoryLabel = typeof body.categoryLabel === "string" ? body.categoryLabel.trim() : "";
+  if (categoryLabel && (category !== "other" || categoryLabel.length > 80 ||
+      !(await findCustomCategories?.())?.includes(categoryLabel))) throw new ComplaintError("Choose a complaint type.");
   const details = typeof body.details === "string" ? body.details.trim() : "";
   if ([...details].length < 10 || [...details].length > 500) throw new ComplaintError("Enter 10 to 500 characters.");
   const phone = String(customer.phone_e164 || customer.phone || "");
@@ -76,6 +80,7 @@ export async function submitComplaint(
     headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
     body: JSON.stringify({
       customer_id: customer.id, request_id: requestId, category, details,
+      ...(categoryLabel ? { category_label: categoryLabel } : {}),
       order_no: order ? String(order.orderNo) : null, branch: order?.branch || null,
       customer_name: [customer.first_name, customer.last_name].filter(Boolean).join(" "),
       contact_phone: phone, ...photo,

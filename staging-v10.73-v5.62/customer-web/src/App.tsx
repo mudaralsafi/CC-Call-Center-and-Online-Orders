@@ -4,7 +4,6 @@ import { I18nProvider, buildDictionary, localeDir } from './i18n';
 import { OrderingApp } from './app/OrderingApp';
 import { SplashScreen } from './components/SplashScreen';
 import { CustomerWelcome } from './components/CustomerWelcome';
-import { AdminApp } from './admin/AdminApp';
 import { isAdminPath } from './app/router';
 import { attachCustomerViewport } from './app/mobileViewport';
 import { defaultConfig } from './config/defaultConfig';
@@ -17,22 +16,9 @@ import {
   signInAdmin,
 } from './api/cityCenterGateway';
 
-const LOCALE_KEY = 'cc.locale';
 const WELCOME_KEY = 'cc.welcome.completed';
-
-/**
- * Which language to render.
- * Precedence: ?lang= in the URL  ->  the visitor's last choice  ->  config default.
- * The language row is interactive in both directions so the complete interface can be
- * switched between Arabic and English from the account screen.
- */
-function initialLocale(config: CCConfig): Locale {
-  const fromUrl = new URLSearchParams(window.location.search).get('lang');
-  if (fromUrl === 'ar' || fromUrl === 'en') return fromUrl;
-  const stored = localStorage.getItem(LOCALE_KEY);
-  if (stored === 'ar' || stored === 'en') return stored;
-  return config.locale.default;
-}
+const AdminApp = React.lazy(() => import('./admin/AdminApp').then(module => ({ default: module.AdminApp })));
+const QuickSettingsApp = React.lazy(() => import('./admin/QuickSettingsApp').then(module => ({ default: module.QuickSettingsApp })));
 
 /** Push the configured theme into the CSS custom properties the design reads. */
 function applyTheme(config: CCConfig) {
@@ -58,29 +44,24 @@ function applyTheme(config: CCConfig) {
 
 function CustomerSite() {
   const { config, ready, error, reload } = useConfig();
-  const inDesignPreview = useRef(window.parent !== window && new URLSearchParams(window.location.search).get('preview') === 'design').current;
-  const [locale, setLocale] = useState<Locale>(() => initialLocale(config));
+  const editorPreview = useRef(window.parent !== window && new URLSearchParams(window.location.search).get('preview') === 'design').current;
+  const locale: Locale = 'ar';
   const [splashDone, setSplashDone] = useState(() => window.parent !== window);
-  const [welcome, setWelcome] = useState<'language' | 'welcome' | null>(() => {
-    const languageLink = new URLSearchParams(window.location.search).get('lang');
-    return window.parent === window
+  const [welcome, setWelcome] = useState(() => window.parent === window
       && window.location.pathname === '/'
-      && languageLink !== 'ar' && languageLink !== 'en'
+      && !new URLSearchParams(window.location.search).has('lang')
       && !localStorage.getItem(WELCOME_KEY)
-      && !readCustomerSession()
-      ? 'language' : null;
-  });
-  const explicitLocale = useRef(Boolean(new URLSearchParams(window.location.search).get('lang') || localStorage.getItem(LOCALE_KEY)));
+      && !readCustomerSession());
+  const loadingStarted = useRef(Date.now());
 
   useEffect(attachCustomerViewport, []);
   useEffect(() => {
-    if (splashDone) return;
-    const timer = window.setTimeout(() => setSplashDone(true), 2200);
+    if (splashDone || !ready) return;
+    const duration = config.quickDesign?.splash.ms ?? 1800;
+    const timer = window.setTimeout(() => setSplashDone(true), Math.max(0, duration - (Date.now() - loadingStarted.current)));
     return () => window.clearTimeout(timer);
-  }, [splashDone]);
+  }, [splashDone, ready, config.quickDesign?.splash.ms]);
 
-  useEffect(() => { if (ready && !explicitLocale.current) setLocale(config.locale.default); }, [ready, config.locale.default]);
-  useEffect(() => { if (ready && !inDesignPreview) localStorage.setItem(LOCALE_KEY, locale); }, [locale, ready, inDesignPreview]);
   useEffect(() => {
     document.documentElement.lang = locale;
     document.documentElement.dir = localeDir(locale);
@@ -88,12 +69,11 @@ function CustomerSite() {
   useEffect(() => { applyTheme(config); }, [config]);
 
   const t = useMemo(() => buildDictionary(locale, config), [locale, config]);
-  const chooseLocale = (next: Locale) => { explicitLocale.current = true; setLocale(next); };
-  const i18n = { locale, t, setLocale: chooseLocale };
+  const i18n = { locale, t, setLocale: () => {} };
   const finishWelcome = (signIn: boolean) => {
     localStorage.setItem(WELCOME_KEY, '1');
     if (signIn) window.history.pushState({ screen: 'signin' }, '', '/sign-in');
-    setWelcome(null);
+    setWelcome(false);
   };
 
   return (
@@ -101,8 +81,8 @@ function CustomerSite() {
       {!ready || error || !splashDone
         ? <SplashScreen retry={error ? reload : undefined} />
         : welcome
-          ? <CustomerWelcome step={welcome} onContinue={() => setWelcome('welcome')} onDone={finishWelcome} />
-          : <OrderingApp config={config} locale={locale} dir={localeDir(locale)} t={t} />}
+          ? <CustomerWelcome onDone={finishWelcome} />
+          : <OrderingApp config={config} locale={locale} dir={localeDir(locale)} t={t} editorPreview={editorPreview} />}
     </I18nProvider>
   );
 }
@@ -116,7 +96,7 @@ function AdminLogin({ onReady }: { onReady: () => void }) {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true); setError('');
-    try { await signInAdmin(username.trim(), password); onReady(); }
+    try { await signInAdmin(username.trim(), password); await loadAdminConfig('draft'); onReady(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setBusy(false); }
   }
@@ -126,7 +106,7 @@ function AdminLogin({ onReady }: { onReady: () => void }) {
       <form onSubmit={submit} style={{ width: 'min(420px, 100%)', boxSizing: 'border-box', background: '#fff', border: '2px solid #201e1d', padding: 24 }}>
         <img src="/assets/logo-tight.png" alt="City Center" style={{ height: 58 }} />
         <h1 style={{ fontSize: 22 }}>إدارة موقع الزبون</h1>
-        <p style={{ color: '#6c6767' }}>استخدم نفس اسم المستخدم وكلمة المرور لحساب إدارة Staging.</p>
+        <p style={{ color: '#6c6767' }}>استخدم اسم المستخدم وكلمة المرور لحساب مالك الموقع.</p>
         <label style={{ display: 'block', fontWeight: 800, marginTop: 16 }}>اسم المستخدم</label>
         <input autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required style={{ width: '100%', boxSizing: 'border-box', border: '2px solid #201e1d', padding: 12, marginTop: 6 }} />
         <label style={{ display: 'block', fontWeight: 800, marginTop: 14 }}>كلمة المرور</label>
@@ -147,9 +127,11 @@ function ProtectedAdmin() {
     if (!readAdminToken()) { setChecking(false); return; }
     loadAdminConfig('draft').then(() => setReady(true)).catch(() => saveAdminToken('')).finally(() => setChecking(false));
   }, []);
-  if (checking) return <main style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>Loading…</main>;
+  if (checking) return <main lang="ar" dir="rtl" style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>جاري التحقق…</main>;
   if (!ready) return <AdminLogin onReady={() => setReady(true)} />;
-  return <AdminApp />;
+  return <React.Suspense fallback={<main lang="ar" dir="rtl">جاري تحميل الإعدادات…</main>}>
+    {window.location.pathname.replace(/\/+$/, '') === '/admin/quick-settings' ? <QuickSettingsApp /> : <AdminApp />}
+  </React.Suspense>;
 }
 
 export function App() {

@@ -130,7 +130,8 @@ test('published customization and media are server-backed', () => {
   assert.match(publicApi, /published_config/);
   assert.match(adminApi, /site-config-draft/);
   assert.match(adminApi, /site-config-publish/);
-  assert.match(adminApi, /site-config-reset/);
+  assert.match(adminApi, /site-config-quick/);
+  assert.match(adminApi, /CUSTOMER_WEB_OWNER_ID/);
   assert.match(adminApi, /theme-asset/);
   assert.match(migration, /published_config jsonb/);
   assert.match(migration, /draft_config jsonb/);
