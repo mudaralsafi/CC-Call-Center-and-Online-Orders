@@ -626,14 +626,20 @@ export function AppScreens(v: ViewModel) {
           <button type="button" className="cc-handoff-primary" onClick={v.retryAccountSetup}>{T['auth.retryAccount']}</button>}
       </div> : <form onSubmit={(event) => { event.preventDefault(); v.saveProfile(); }}>
         <div className="cc-profile-names">
-          <label>الاسم الأول<input value={v.firstName} onChange={e => v.changeProfileName('firstName', e.target.value)} placeholder="مثال: علي" autoComplete="given-name" maxLength={80} required /></label>
-          <label>الاسم الأخير<input value={v.lastName} onChange={e => v.changeProfileName('lastName', e.target.value)} placeholder="مثال: حسن" autoComplete="family-name" maxLength={80} required /></label>
+          <label>الاسم الأول<input value={v.firstName} onChange={e => v.changeProfileText('firstName', e.target.value)} placeholder="مثال: علي" autoComplete="given-name" maxLength={80} required /></label>
+          <label>الاسم الأخير<input value={v.lastName} onChange={e => v.changeProfileText('lastName', e.target.value)} placeholder="مثال: حسن" autoComplete="family-name" maxLength={80} required /></label>
         </div>
         <label><span id="profile-phone-label">{T['common.phoneLabel']}</span><span className="cc-profile-phone" dir="ltr">
           {profilePhone.startsWith('+964 ') && <IraqDialCode />}
           <input type="tel" value={profilePhone.replace(/^\+964 /,'')} dir="ltr" readOnly aria-labelledby="profile-phone-label" aria-describedby="profile-phone-hint" />
         </span></label>
         <small id="profile-phone-hint">{T['profile.phoneHint']}</small>
+        {!v.accountSetup && <label>البريد الإلكتروني (اختياري)
+          <input type="email" autoComplete="email" dir="ltr" placeholder="name@example.com" maxLength={254}
+            pattern={String.raw`[^\s@]+@[^\s@]+\.[^\s@]+`} value={v.profileEmail}
+            onInvalid={e => e.currentTarget.setCustomValidity('أدخل بريداً إلكترونياً صحيحاً.')}
+            onChange={e => { e.currentTarget.setCustomValidity(''); v.changeProfileText('contactEmail', e.target.value); }} />
+        </label>}
         {v.profileBirth && <ProfileBirthday {...v.profileBirth} />}
         {v.profileGender && <fieldset className="cc-profile-choice">
           <legend>الجنس <span>(اختياري)</span></legend>

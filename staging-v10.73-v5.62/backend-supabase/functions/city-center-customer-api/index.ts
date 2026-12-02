@@ -67,15 +67,14 @@ async function rpc(name: string, args: any) {
   return { response, body };
 }
 
-async function ensureCustomer(auth: any, providedPhone: unknown = "") {
-  const byUid = await readRows(`cc_customers_core?select=*&auth_user_id=eq.${encodeURIComponent(auth.uid)}&limit=1`);
+async function ensureCustomer(auth: any) {
+  const byAccount = `cc_customers_core?select=*&auth_user_id=eq.${encodeURIComponent(auth.uid)}&limit=1`;
+  const byUid = await readRows(byAccount);
   if (byUid.length) return byUid[0];
 
   const verifiedPhone = cleanText(auth.phone, 40);
-  const suppliedPhone = cleanText(providedPhone, 40);
-  if (!verifiedPhone && !suppliedPhone) throw new Error("Phone number is required for first account setup");
-  const phone = normalizedPhone(verifiedPhone || suppliedPhone);
-  const isVerifiedPhone = Boolean(verifiedPhone);
+  if (!verifiedPhone) throw new Error("تحقّق من رقم واتساب أولاً لإكمال التسجيل.");
+  const phone = normalizedPhone(verifiedPhone);
 
   let existing: any[] = [];
   existing = await readRows(`cc_customers_core?select=*&phone_e164=eq.${encodeURIComponent(phone.e164)}&limit=1`);
@@ -84,16 +83,18 @@ async function ensureCustomer(auth: any, providedPhone: unknown = "") {
 
   if (existing.length) {
     const row = existing[0];
-    if (!isVerifiedPhone) throw new Error("This phone number already belongs to a customer. Phone verification is required to link it.");
     if (row.auth_user_id && row.auth_user_id !== auth.uid) throw new Error("This phone is linked to another customer account");
-    const response = await rest(`cc_customers_core?id=eq.${encodeURIComponent(row.id)}`, {
+    if (row.auth_user_id === auth.uid) return row;
+    const response = await rest(`cc_customers_core?id=eq.${encodeURIComponent(row.id)}&auth_user_id=is.null`, {
       method: "PATCH",
       headers: { Prefer: "return=representation" },
       body: JSON.stringify({ auth_user_id: auth.uid, phone_e164: phone.e164, normalized_phone: phone.digits, updated_at: new Date().toISOString() }),
     });
     if (!response.ok) throw new Error("Could not link customer profile");
     const rows = await response.json();
-    return rows[0] || row;
+    const linked = rows[0] || (await readRows(byAccount))[0];
+    if (!linked) throw new Error("تعذّر ربط حساب الزبون. حاول مرة أخرى.");
+    return linked;
   }
 
   const response = await rest("cc_customers_core", {
@@ -109,11 +110,15 @@ async function ensureCustomer(auth: any, providedPhone: unknown = "") {
       legacy_present: false,
       legacy_payload: {
         source: "customer_web",
-        accountBootstrap: isVerifiedPhone ? "verified_phone" : "staging_email_placeholder",
-        phoneVerified: isVerifiedPhone,
+        accountBootstrap: "verified_phone",
+        phoneVerified: true,
       },
     }),
   });
+  if (response.status === 409) {
+    const linked = (await readRows(byAccount))[0];
+    if (linked) return linked;
+  }
   if (!response.ok) throw new Error("Could not create customer profile");
   const rows = await response.json();
   if (!Array.isArray(rows) || !rows.length) throw new Error("Customer profile was not created");
@@ -129,6 +134,7 @@ function publicCustomer(c: any) {
     canOrder: !Boolean(c.blacklist),
     birthDate: c.website_birth_date ?? null,
     gender: c.website_gender ?? null,
+    contactEmail: c.website_contact_email ?? null,
   };
 }
 function publicAddress(a: any) {
@@ -635,7 +641,7 @@ Deno.serve(async (req) => {
         return json({ availability: { available: false } });
       return json({ error: "Could not check delivery availability" }, 503);
     }
-    let customer = await ensureCustomer(auth, body.phone);
+    let customer = await ensureCustomer(auth);
 
     if (action === "push-subscribe" || action === "push-unsubscribe") {
       const endpoint = supportedCustomerPushEndpoint(body.endpoint);
@@ -668,6 +674,13 @@ Deno.serve(async (req) => {
       const lastName = cleanText(body.lastName, 80);
       if (!firstName || !lastName) return json({ error: "First and last name are required" }, 400);
       const patch: Record<string, unknown> = { first_name: firstName, last_name: lastName, updated_at: new Date().toISOString() };
+      if (body.contactEmail !== undefined) {
+        const email = body.contactEmail;
+        if (email !== null && (typeof email !== "string" || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email))) {
+          return json({ error: "أدخل بريداً إلكترونياً صحيحاً." }, 400);
+        }
+        patch.website_contact_email = email;
+      }
       if (body.birthDate !== undefined) {
         const date = body.birthDate;
         if (date !== null && (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
@@ -683,12 +696,14 @@ Deno.serve(async (req) => {
         }
         patch.website_gender = body.gender;
       }
-      const response = await rest(`cc_customers_core?id=eq.${encodeURIComponent(customer.id)}`, {
+      const response = await rest(`cc_customers_core?id=eq.${encodeURIComponent(customer.id)}&auth_user_id=eq.${encodeURIComponent(auth.uid)}`, {
         method: "PATCH", headers: { Prefer: "return=representation" },
         body: JSON.stringify(patch),
       });
       if (!response.ok) return json({ error: "Could not update profile" }, 409);
-      const rows = await response.json(); customer = rows[0] || customer;
+      const rows = await response.json();
+      if (!rows[0]) return json({ error: "تعذّر حفظ الملف. سجّل الدخول مجدداً." }, 409);
+      customer = rows[0];
       return json({ customer: publicCustomer(customer) });
     }
 

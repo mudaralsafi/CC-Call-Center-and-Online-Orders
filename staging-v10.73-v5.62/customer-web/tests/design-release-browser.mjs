@@ -246,10 +246,12 @@ try {
   assert.equal(published.quickDesign.coupon.code, 'CITY15');
 
   await customer.goto(base + '/sign-in');
+  await expect(customer.locator('input[type=email], input[type=password]')).toHaveCount(0);
   await customer.locator('input[type=tel]').fill('07701234567');
   await customer.locator('form button[type=submit]').click();
   const code = customer.locator('input[autocomplete=one-time-code]');
   await code.waitFor();
+  await expect(customer.locator('input[type=email], input[type=password]')).toHaveCount(0);
   for (let attempt = 1; attempt <= 3; attempt++) {
     await code.fill('123456');
     await customer.locator('form button[type=submit]').click();
@@ -363,6 +365,12 @@ try {
   await ordering.getByLabel('الاسم الأول').fill('عبد الرحمن');
   await ordering.getByLabel('الاسم الأخير').fill('آل اختبار');
   const saveProfile = ordering.getByRole('button', {name:'احفظ التغييرات'});
+  const contactEmail = ordering.getByRole('textbox', {name:/البريد الإلكتروني/});
+  await contactEmail.fill('incomplete');
+  await saveProfile.click();
+  await expect(contactEmail).toBeFocused();
+  assert.equal(await contactEmail.evaluate(input => input.validationMessage), 'أدخل بريداً إلكترونياً صحيحاً.');
+  await contactEmail.fill('qa@example.test');
   const datePart = name => ordering.getByRole('textbox', {name, exact:true});
   await datePart('يوم').fill('٢٩');
   await datePart('شهر').fill('٢');
@@ -380,6 +388,8 @@ try {
   await expect(accountPhone).toHaveValue('770 123 4567');
   await expect(female).toHaveAttribute('aria-pressed','true');
   assert.equal(fixtureCustomer.birthDate, '2000-02-29');
+  await expect(contactEmail).toHaveValue('qa@example.test');
+  await contactEmail.fill('');
   assert.equal(fixtureCustomer.gender, 'female');
   await datePart('يوم').fill('');
   await datePart('شهر').fill('');
@@ -389,6 +399,7 @@ try {
   await ordering.locator('.cc-account-profile button').click();
   assert.equal(fixtureCustomer.birthDate, null);
   assert.equal(fixtureCustomer.gender, null);
+  assert.equal(fixtureCustomer.contactEmail, null);
   await expect(accountPhone).toHaveValue('770 123 4567');
   console.log('PASS verified profile phone stays read-only through name changes, birthday validation, Arabic digit input and clearing optional fields');
   const remove = ordering.getByRole('button', { name: 'حذف الحساب', exact: true });

@@ -221,7 +221,7 @@ interface State {
   signedIn: boolean;
   accountLoading: boolean;
   profile: CustomerProfile | null;
-  profileDetails: Partial<Pick<CustomerProfile, 'firstName' | 'lastName' | 'birthDate' | 'gender'>>;
+  profileDetails: Partial<Pick<CustomerProfile, 'firstName' | 'lastName' | 'contactEmail' | 'birthDate' | 'gender'>>;
   addresses: CustomerAddress[];
   selectedAddressId: string | null;
   addressAvailability: AddressAvailability | null;
@@ -1138,6 +1138,7 @@ export class OrderingApp extends React.Component<Props, State> {
     try {
       const response = await customerRequest<{ customer: CustomerProfile }>('profile-update', {
         firstName, lastName,
+        ...(profileDetails.contactEmail !== undefined ? { contactEmail: profileDetails.contactEmail?.trim() || null } : {}),
         birthDate,
         ...(this.cfg.quickDesign?.account.askSex !== false ? { gender: profileDetails.gender } : {}),
       });
@@ -2681,6 +2682,7 @@ export class OrderingApp extends React.Component<Props, State> {
       goComplaint: () => this.openComplaint(),
       goOrderComplaint: (orderNo) => this.openComplaint(orderNo),
       firstName, lastName,
+      profileEmail: (s.profileDetails.contactEmail === undefined ? s.profile?.contactEmail : s.profileDetails.contactEmail) ?? '',
       profileBirth: this.cfg.quickDesign?.account.askDob !== false ? {
         value: (s.profileDetails.birthDate === undefined ? s.profile?.birthDate : s.profileDetails.birthDate) ?? '',
         change: (birthDate) => this.setState((state) => ({ profileDetails: { ...state.profileDetails, birthDate: birthDate || null } })),
@@ -2691,7 +2693,7 @@ export class OrderingApp extends React.Component<Props, State> {
       } : null,
       openProfile: this.openProfile,
       closeProfile: () => this.go('account'),
-      changeProfileName: (field, value) => this.setState(state => ({ profileDetails: { ...state.profileDetails, [field]: value } })),
+      changeProfileText: (field, value) => this.setState(state => ({ profileDetails: { ...state.profileDetails, [field]: value } })),
       saveProfile: this.saveProfile,
       canSaveProfile: !s.busy && Boolean(s.profile && firstName.trim() && lastName.trim() && Object.keys(s.profileDetails).length) &&
         (this.cfg.quickDesign?.account.askDob === false || !s.profileDetails.birthDate || Boolean(profileBirthDate(s.profileDetails.birthDate))),

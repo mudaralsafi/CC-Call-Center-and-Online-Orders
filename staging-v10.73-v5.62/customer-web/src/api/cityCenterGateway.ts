@@ -41,6 +41,7 @@ export interface CustomerProfile {
   vip: boolean;
   canOrder: boolean;
   birthDate?: string | null;
+  contactEmail?: string | null;
   gender?: 'male' | 'female' | null;
 }
 

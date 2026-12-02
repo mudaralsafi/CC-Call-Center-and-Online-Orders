@@ -436,6 +436,44 @@ test('customer tracking returns details only for the owning account and uses the
   assert.equal(reads.filter(([table]) => table === 'cc_order_events').length, 1);
 });
 
+test('customer profile contact email is optional and saving the profile keeps the verified phone', async () => {
+  const customer = { id: 'profile-fixture', auth_user_id: 'signed-in', phone_e164: '+9647700000000' };
+  let writes = 0;
+  const h = edge('city-center-customer-api', async (raw, init) => {
+    const url = new URL(raw);
+    assert.equal(url.pathname, '/rest/v1/cc_customers_core');
+    assert.equal(url.searchParams.get('auth_user_id'), 'eq.signed-in');
+    if (init.method === 'PATCH') {
+      assert.equal(url.searchParams.get('id'), 'eq.profile-fixture');
+      const patch = JSON.parse(init.body);
+      assert.deepEqual(Object.keys(patch).sort(), ['first_name', 'last_name', 'updated_at', 'website_contact_email']);
+      Object.assign(customer, patch);
+      writes++;
+    }
+    return Response.json([customer]);
+  });
+  h.claims = () => ({ uid: 'signed-in', phone: customer.phone_e164 });
+  const save = contactEmail => h.handler(new Request('https://synthetic.invalid/profile-update', {
+    method: 'POST', body: JSON.stringify({ firstName: 'QA', lastName: 'Customer', contactEmail }),
+  }));
+  assert.equal((await save('incomplete')).status, 400);
+  assert.equal(writes, 0);
+  const result = await (await save('qa@example.test')).json();
+  assert.equal(result.customer.phone, customer.phone_e164);
+  assert.equal(result.customer.contactEmail, 'qa@example.test');
+  assert.equal((await (await save(null)).json()).customer.contactEmail, null);
+  assert.equal(writes, 2);
+});
+
+test('a first website profile requires a verified phone on the signed-in account', async () => {
+  const h = edge('city-center-customer-api', async (raw, init) => {
+    assert.equal(new URL(raw).searchParams.get('auth_user_id'), 'eq.new-account');
+    assert.equal(init.method, undefined);
+    return Response.json([]);
+  });
+  await assert.rejects(h.ensureCustomer({ uid: 'new-account', phone: '' }), /تحقّق من رقم واتساب/);
+});
+
 test('visible late commit is returned even with timestamp before cursor',async()=>{
  let fingerprint='before',snapshots=0;
  const h=edge('city-center-live-api',async url=>{

@@ -33,10 +33,12 @@ async function run() {
     await db.exec(migration('20261130144148_customer_order_history_pagination'));
     await db.exec(migration('20261202095000_customer_order_web_push').split('create function public.cc_claim_customer_push_v1()')[0] + 'commit;');
     await db.exec(migration('20261202160000_customer_account_deletion'));
+    await db.exec(migration('20261202171500_customer_website_contact_email'));
     await db.exec(`
       insert into auth.users values ('${account}');
       insert into auth.sessions values ('${session}','${account}');
       insert into cc_customers_core(id,auth_user_id) values ('${customer}','${account}'),('${otherCustomer}',null);
+      update cc_customers_core set website_contact_email='profile@example.test' where id='${customer}';
       insert into cc_customer_addresses_core(customer_id) values ('${customer}'),('${otherCustomer}');
       insert into cc_customer_push_devices(customer_id, endpoint, p256dh, auth_key) values ('${customer}','fixture','key','auth');
       insert into cc_orders values ('qa-order','101','accepted','{"finalTotal":6000}','${customer}','customer_web',now()-interval '1 day',now());
@@ -55,6 +57,7 @@ async function run() {
     await db.exec('reset role;');
     assert.equal((await query('select * from auth.users')).length, 0);
     assert.equal((await query('select * from auth.sessions')).length, 0);
+    assert.deepEqual(await query(`select website_contact_email from cc_customers_core where id='${customer}'`), [{website_contact_email: null}]);
     assert.deepEqual(await query('select customer_id from cc_customer_addresses_core'), [{ customer_id: otherCustomer }]);
     assert.deepEqual(await query('select * from cc_orders'), orderSnapshot);
     assert.equal((await query('select * from cc_orders_core')).length, 1);

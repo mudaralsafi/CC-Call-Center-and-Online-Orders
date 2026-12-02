@@ -273,6 +273,7 @@ export interface ViewModel {
   pressCodeKey: (digit: string) => void;
   authError: string; accountActionLabel: string; isSignedIn: boolean; profileName: string;
   profileEdit: boolean; firstName: string; lastName: string;
+  profileEmail: string;
   profileBirth: { value: string; change: (value: string) => void } | null;
   profileGender: { value: 'male' | 'female' | ''; change: (value: 'male' | 'female' | '') => void } | null;
   accountLanguage: boolean;
@@ -285,7 +286,7 @@ export interface ViewModel {
   couponSlide: boolean;
   complaintOpen: boolean; complaintOrderNo: string | null; goComplaint: Handler;
   goOrderComplaint: (orderNo: string) => void;
-  openProfile: Handler; closeProfile: Handler; changeProfileName: (field: 'firstName' | 'lastName', value: string) => void; saveProfile: Handler; canSaveProfile: boolean;
+  openProfile: Handler; closeProfile: Handler; changeProfileText: (field: 'firstName' | 'lastName' | 'contactEmail', value: string) => void; saveProfile: Handler; canSaveProfile: boolean;
   otpSendBg: string; otpSendFg: string; sendOtp: Handler;
   verifyBg: string; verifyFg: string; verifyOtp: Handler;
 
