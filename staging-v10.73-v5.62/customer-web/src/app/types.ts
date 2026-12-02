@@ -249,6 +249,7 @@ export interface ViewModel {
   deleteMyAccount: () => Promise<void>;
   isAddressList: boolean; manageAddresses: Handler;
   addrBack: Handler; saveAddress: Handler; addressSaveLabel: string; canSaveAddress: boolean;
+  addressDefault: { checked: boolean; toggle: Handler } | null;
   addressMap: { open: boolean; pin: DeliveryPin | null; show: Handler; close: Handler; confirm: (pin: ConfirmedDeliveryPin) => void } | null;
   addressPinned: boolean;
   askToRemoveAddress?: Handler;

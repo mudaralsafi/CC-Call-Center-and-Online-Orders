@@ -64,7 +64,7 @@ export default {
   'cart.saveItem': 'Save changes',
   'profile.edit': 'Edit profile',
   'profile.name': 'Name',
-  'profile.phoneHint': 'Changing your number requires a new verification code',
+  'profile.phoneHint': 'This is your verified WhatsApp sign-in number. You can view it here.',
   'profile.optionalEmail': 'Email address (optional)',
   'profile.save': 'Save changes',
   'sheet.close': 'Close',

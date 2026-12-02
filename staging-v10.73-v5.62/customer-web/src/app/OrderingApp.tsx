@@ -238,7 +238,7 @@ interface State {
   orderNote: string;
   kitchenNoteOpen: boolean;
   areaQuery: string;
-  addr: { street: Text; landmark: Text; label: Text };
+  addr: { street: Text; landmark: Text; label: Text; useAsDefault?: boolean };
   history: HistoryOrder[];
   historyNextCursor: CustomerHistoryCursor | null;
   historyPaged: boolean;
@@ -1713,6 +1713,7 @@ export class OrderingApp extends React.Component<Props, State> {
     const scope = this.scope;
     const { editingAddressId } = this.state;
     const previous = this.state.addresses.find((address) => address.id === editingAddressId);
+    const requestedDefault = this.state.addr.useAsDefault;
     if (editingAddressId && !previous) {
       this.setState({ error: this.t['address.saveFailed'] });
       return;
@@ -1738,7 +1739,11 @@ export class OrderingApp extends React.Component<Props, State> {
           !body.addresses.some(address => address.id === body.address.id)) throw new Error(this.t['address.saveFailed']);
       const editing = this.state.screen === 'address' && this.state.editingAddressId === editingAddressId;
       const currentId = this.state.selectedAddressId;
-      const preferred = currentId ?? (!editingAddressId && editing ? body.address.id : null);
+      let preferred = currentId ?? (!editingAddressId && editing ? body.address.id : null);
+      if (editing && previous && requestedDefault !== undefined) {
+        if (requestedDefault) preferred = previous.id;
+        else if (currentId === previous.id) preferred = body.addresses.find(address => address.id !== previous.id)?.id ?? previous.id;
+      }
       const chosen = body.addresses.find(address => address.id === preferred);
       const selectedAddressId = chosen?.id ?? null;
       const selectedChanged = selectedAddressId !== currentId || selectedAddressId === body.address.id;
@@ -2537,6 +2542,12 @@ export class OrderingApp extends React.Component<Props, State> {
       isAddressList: s.screen === 'addresses',
       manageAddresses: () => this.go('addresses'),
       addrBack: this.backFromAddress,
+      addressDefault: addressBeingEdited ? {
+        checked: s.addr.useAsDefault ?? (s.selectedAddressId === addressBeingEdited.id),
+        toggle: () => this.setState(state => ({
+          addr: { ...state.addr, useAsDefault: !(state.addr.useAsDefault ?? (state.selectedAddressId === addressBeingEdited.id)) },
+        })),
+      } : null,
       saveAddress: this.saveAddress,
       askToRemoveAddress: addressBeingEdited ? this.askToRemoveAddress : undefined,
       addressRemoval: addressBeingEdited && s.addressRemoval ? {

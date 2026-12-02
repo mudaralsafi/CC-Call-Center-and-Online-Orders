@@ -157,8 +157,15 @@
 .cc-profile-edit { flex: 1; }
 .cc-profile-edit h1 { margin: 0; font: 700 16px var(--font-body); }
 .cc-profile-names { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.cc-default-address { padding: 16px 16px 0; }
+.cc-default-address button { width:100%; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 16px; border:0; border-radius:16px; background:#fff; color:var(--cc-ink); box-shadow:var(--cc-card-shadow); cursor:pointer; font:600 14px var(--font-heading); }
+.cc-default-address button span { position:relative; width:50px; height:30px; border-radius:999px; background:var(--color-neutral-400); transition:background .2s; }
+.cc-default-address button[aria-checked=true] span { background:var(--color-accent); }
+.cc-default-address button i { position:absolute; top:3px; right:3px; width:24px; height:24px; border-radius:50%; background:white; box-shadow:0 1px 3px rgba(0,0,0,.2); }
+.cc-default-address button[aria-checked=true] i { right:auto; left:3px; }
 .cc-profile-edit form { display: grid; gap: 14px; padding: 16px 16px 22px; }
 .cc-profile-edit label { display: grid; gap: 6px; color: var(--cc-muted); font-weight: 600; font-size: var(--cc-fs-small); }
+.cc-profile-edit #profile-phone-hint { margin: -8px 4px 0; color: var(--color-neutral-600); font-size: 11.5px; }
 .cc-profile-edit input { box-sizing: border-box; width: 100%; height: 52px; padding: 0 13px; border: 1.5px solid var(--cc-divider); border-radius: var(--cc-r-input); background: var(--cc-surface); color: var(--cc-ink); font-weight: 500; }
 .cc-profile-edit button[type="submit"] { margin-top: 8px; }
 .cc-root [data-cc-section="checkout.eta"] { margin: 2px 16px 12px; min-height: 44px; }

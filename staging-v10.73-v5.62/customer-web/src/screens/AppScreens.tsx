@@ -536,6 +536,8 @@ export function AppScreens(v: ViewModel) {
     </React.Fragment>))}
     </div></div>
     </div>
+    {v.addressDefault && <div className="cc-default-address"><button type="button" role="switch" aria-checked={v.addressDefault.checked}
+      disabled={v.busy} onClick={v.addressDefault.toggle}>العنوان الافتراضي<span aria-hidden="true"><i /></span></button></div>}
     <div data-cc-element="address.div.040" style={sx("padding:20px 16px 22px")}><button data-cc-element="address.button.041" disabled={!v.canSaveAddress} onClick={v.saveAddress} className="cc-handoff-primary">{v.addressSaveLabel}<svg data-cc-element="address.svg.042" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button>
     {v.askToRemoveAddress && <button data-cc-element="address.button.043" type="button" disabled={v.busy}
       className="cc-address-remove-button" onClick={v.askToRemoveAddress}>{T['address.remove']}</button>}
@@ -595,7 +597,8 @@ export function AppScreens(v: ViewModel) {
           <label>الاسم الأول<input value={v.firstName} onChange={e => v.changeProfileName('firstName', e.target.value)} placeholder="مثال: علي" autoComplete="given-name" maxLength={80} required /></label>
           <label>الاسم الأخير<input value={v.lastName} onChange={e => v.changeProfileName('lastName', e.target.value)} placeholder="مثال: حسن" autoComplete="family-name" maxLength={80} required /></label>
         </div>
-        <label>{T['common.phoneLabel']}<input value={formatIraqiPhone(v.addrPhone)} dir="ltr" readOnly /> <small>{T['profile.phoneHint']}</small></label>
+        <label>{T['common.phoneLabel']}<input type="tel" value={formatIraqiPhone(v.addrPhone)} dir="ltr" readOnly aria-describedby="profile-phone-hint" /></label>
+        <small id="profile-phone-hint">{T['profile.phoneHint']}</small>
         {v.profileBirth && <label>تاريخ الميلاد (اختياري)<input type="date" autoComplete="bday" dir="ltr"
           min="1900-01-01" max={new Date().toISOString().slice(0, 10)} value={v.profileBirth.value}
           onChange={(event) => v.profileBirth?.change(event.target.value)} /></label>}

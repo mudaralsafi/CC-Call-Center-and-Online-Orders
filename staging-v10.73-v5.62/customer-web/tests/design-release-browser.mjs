@@ -38,6 +38,10 @@ const otpRequests = [];
 const orderAttempts = [];
 let deletionRequests = 0;
 let fixtureCustomer = { id: 'fixture-customer', firstName: 'طلب', lastName: 'اختبار', phone: '+9647701234567', canOrder: true };
+const fixtureAddresses = [
+  { id: 'fixture-address', label: 'البيت', city: 'بغداد', area: 'Fixture area', street: 'عنوان اختباري', details: '' },
+  { id: 'fixture-office', label: 'العمل', city: 'بغداد', area: 'Fixture area', street: 'شارع العمل', details: '' },
+];
 const checkedPoints = [];
 const mapRequests = [];
 const stamp = () => new Date(Date.UTC(2026, 11, 2, 9, 0, writes++)).toISOString();
@@ -96,11 +100,13 @@ async function context(options) {
       const order = { orderNo: '20001', status: 'waiting', finalTotal: 6000, subtotal: 5000, eta: 30, items: [] };
       if (action === 'profile') return fulfill({
         customer: fixtureCustomer,
-        addresses: [{ id: 'fixture-address', label: 'البيت', city: 'بغداد', area: 'Fixture area', street: 'عنوان اختباري', details: '' }],
+        addresses: fixtureAddresses,
       });
+      if (action === 'address-save') return fulfill({ address: fixtureAddresses.find(a => a.id === body().id), addresses: fixtureAddresses });
       if (action === 'profile-update') {
         assert.equal(body().firstName,'عبد الرحمن');
         assert.equal(body().lastName,'آل اختبار');
+        assert.equal('phone' in body(),false);
         fixtureCustomer = { ...fixtureCustomer, ...body() };
         return fulfill({ customer: fixtureCustomer });
       }
@@ -273,7 +279,7 @@ try {
   const ordering = await orderContext.newPage();
   await ordering.goto(base);
   await ordering.locator('.cc-delivery-pill button').click();
-  await ordering.locator('.cc-sheet-address-edit').click();
+  await ordering.locator('.cc-sheet-address-edit').first().click();
   await ordering.getByRole('button', { name: 'اختيار الموقع على الخريطة' }).click();
   await expect(ordering.getByTestId('delivery-pin-map')).toHaveClass(/leaflet-container/);
   await expect.poll(() => mapRequests.length).toBeGreaterThan(0);
@@ -317,14 +323,34 @@ try {
   await expect(ordering.locator('input[value="عنوان اختباري"]')).toBeVisible();
   await ordering.goBack();
   await expect(ordering.getByRole('button', { name: /عنوان اختباري/ })).toBeVisible();
+  const officeRow=ordering.getByRole('button', { name: /شارع العمل/ });
+  await officeRow.click();
+  const defaultSwitch=ordering.getByRole('switch', { name: 'العنوان الافتراضي' });
+  await expect(defaultSwitch).not.toBeChecked();
+  await defaultSwitch.click();
+  await ordering.locator('[data-cc-element="address.button.041"]').click();
+  await expect(officeRow).toContainText('الافتراضي');
+  await ordering.reload();
+  await expect(officeRow).toContainText('الافتراضي');
+  await officeRow.click();
+  await expect(defaultSwitch).toBeChecked();
+  await defaultSwitch.click();
+  await ordering.locator('[data-cc-element="address.button.041"]').click();
+  await expect(ordering.getByRole('button', { name: /عنوان اختباري/ })).toContainText('الافتراضي');
+  console.log('PASS default address changes after saving, survives reload, and falls back to the other saved address when cleared');
   await ordering.getByRole('button', { name: 'رجوع' }).click();
   await ordering.locator('.cc-account-profile button').click();
+  const accountPhone=ordering.getByRole('textbox',{name:'رقم الهاتف',exact:true});
+  await expect(accountPhone).toHaveJSProperty('readOnly',true);
+  await expect(accountPhone).toHaveAccessibleDescription(/رقم واتساب المعتمد لتسجيل الدخول/);
+  const originalPhone=await accountPhone.inputValue();
   await ordering.getByLabel('الاسم الأول').fill('عبد الرحمن');
   await ordering.getByLabel('الاسم الأخير').fill('آل اختبار');
   await ordering.getByRole('button',{name:'احفظ التغييرات'}).click();
   await ordering.locator('.cc-account-profile button').click();
   await expect(ordering.getByLabel('الاسم الأول')).toHaveValue('عبد الرحمن');
   await expect(ordering.getByLabel('الاسم الأخير')).toHaveValue('آل اختبار');
+  await expect(accountPhone).toHaveValue(originalPhone);
   console.log('PASS profile saves multiword first and last names independently');
   const remove = ordering.getByRole('button', { name: 'حذف الحساب', exact: true });
   await remove.click();

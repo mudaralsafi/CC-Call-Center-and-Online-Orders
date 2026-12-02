@@ -18,12 +18,12 @@ export function AddressListScreen({ v }: { v: ViewModel }) {
       <h1 style={sx('margin:0;font:700 17px var(--font-heading)')}>عناوين التوصيل</h1>
     </header>
     {v.hasSaved ? <div style={sx('margin:4px 16px 0;background:#fff;border-radius:16px;overflow:hidden;box-shadow:var(--cc-card-shadow)')}>
-      {v.savedList.map((address, position) => <button key={address.id} type="button" onClick={address.edit}
+      {v.savedList.map(address => <button key={address.id} type="button" onClick={address.edit}
         style={sx('display:flex;align-items:center;gap:12px;width:100%;text-align:right;background:none;border:0;border-bottom:1px solid var(--color-divider);padding:14px 16px;cursor:pointer')}>
         <span style={sx('flex:none;width:40px;height:40px;border-radius:50%;background:var(--color-accent-100);display:grid;place-items:center')}><AddressIcon label={address.label} /></span>
         <span style={sx('flex:1;min-width:0')}>
           <span style={sx('display:flex;align-items:center;gap:7px;font:700 14.5px var(--font-heading)')}>{address.label}
-            {position === 0 && <small style={sx('font:700 10.5px var(--font-heading);background:var(--color-accent-100);color:var(--color-accent-700);border-radius:999px;padding:3px 9px')}>الافتراضي</small>}
+            {address.selected && <small style={sx('font:700 10.5px var(--font-heading);background:var(--color-accent-100);color:var(--color-accent-700);border-radius:999px;padding:3px 9px')}>الافتراضي</small>}
           </span>
           <span style={sx('display:block;font-size:12.5px;line-height:1.6;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap')}>{address.street}</span>
           <span style={sx('display:block;font-size:11.5px;color:var(--color-neutral-600)')}>{address.area}</span>
