@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ImageArea } from '../components/ImageArea';
 import type { CategoryStripVM, MenuItemVM, ViewModel } from '../app/types';
 import { sx } from '../lib/sx';
+import { WebsiteCoupon } from './WebsiteCoupon';
+import { StoreDrawer } from './StoreDrawer';
 
 function PromoRail({ children, label }: { children: React.ReactNode; label: string }) {
   const [active, setActive] = useState(0);
@@ -12,16 +14,28 @@ function PromoRail({ children, label }: { children: React.ReactNode; label: stri
   const pause = () => { pauseUntil.current = Date.now() + 7000; };
   useEffect(() => {
     if (slides.length < 2) return;
+    const element = rail.current;
+    if (!element) return;
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    let visible = false;
+    let restoreSnap: number | undefined;
+    const observer = new IntersectionObserver(([entry]) => { visible = entry?.isIntersecting === true; });
+    observer.observe(element);
     const timer = window.setInterval(() => {
-      const element = rail.current;
-      if (!element || reducedMotion.matches || document.hidden || Date.now() < pauseUntil.current) return;
+      if (!visible || reducedMotion.matches || document.hidden || Date.now() < pauseUntil.current) return;
       const first = element.firstElementChild;
       if (!first || element.contains(document.activeElement)) return;
       const direction = getComputedStyle(element).direction === 'rtl' ? -1 : 1;
+      element.style.scrollSnapType = 'none';
       element.scrollTo({ left: direction * ((index.current + 1) % slides.length) * (first.clientWidth + 10), behavior: 'smooth' });
+      restoreSnap = window.setTimeout(() => { element.style.removeProperty('scroll-snap-type'); }, 800);
     }, 4000);
-    return () => window.clearInterval(timer);
+    return () => {
+      observer.disconnect();
+      window.clearInterval(timer);
+      window.clearTimeout(restoreSnap);
+      element.style.removeProperty('scroll-snap-type');
+    };
   }, [slides.length]);
   return (
     <>
@@ -138,7 +152,7 @@ function productCard(v: ViewModel, item: MenuItemVM, horizontal: boolean) {
         <button type="button" className="cc-product-photo" onClick={item.open} aria-label={T['menu.productDetails'] + ' ' + item.n}>
           <ImageArea slot={item.image} fallback={item.icon} lazy />
         </button>
-        <button type="button" className="cc-product-plus" onClick={item.add} data-in-cart={item.cartQuantity > 0}
+        <button type="button" className="cc-product-plus" onClick={(event) => item.add(event.currentTarget)} data-in-cart={item.cartQuantity > 0}
           aria-label={T['menu.addProduct'] + ' ' + item.n}>
           <span className="cc-product-plus-icon" aria-hidden="true">{item.cartQuantity > 0 ? <bdi>×{item.cartQuantity}</bdi> : '+'}</span>
         </button>
@@ -163,8 +177,7 @@ function categoryChip(v: ViewModel, category: CategoryStripVM) {
     aria-label={category.full} aria-current={!v.isLanding && category.key === v.activeMenuCategory ? 'true' : undefined}
     className={v.isLanding ? 'cc-home-category' : 'cc-category-chip'}>
     <span className="cc-category-art">
-      {v.isLanding ? <ImageArea slot={category.image} fallback={category.icon} lazy />
-        : <img src={category.icon} alt="" decoding="async" />}
+      <ImageArea slot={category.image} fallback={category.icon} lazy />
     </span>
     <span className={v.isLanding ? 'cc-home-category-label' : undefined}>{v.isLanding ? category.full : category.short}
       {v.isLanding && <span className="cc-home-category-arrow" aria-hidden="true">
@@ -175,18 +188,19 @@ function categoryChip(v: ViewModel, category: CategoryStripVM) {
 }
 
 function categoryList(v: ViewModel) {
+  const arrow = <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>;
   return <section data-cc-element="menu.div.035" data-cc-section="home.categoryNav" className={v.isLanding ? 'cc-home-categories' : 'cc-catalog-categories'}>
     {v.isLanding && <header className="cc-store-section-heading">
       <h2>{v.t['home.chooseCategory']}</h2>
-      <p>{v.t['home.categoriesHint']}</p>
+      <button data-cc-element="menu.button.038" type="button" onClick={v.goCats} className="cc-all-categories">{v.t['menu.allCategories']} {arrow}</button>
     </header>}
     <div data-cc-element="menu.div.036" className={v.isLanding ? 'cc-home-category-grid' : 'cc-category-strip cc-x'} role="group" aria-label={v.t['categories.title']}>
-      {v.cats.map((category) => categoryChip(v, category))}
+      {(v.isLanding ? v.cats.slice(0, 6) : v.cats).map((category) => categoryChip(v, category))}
     </div>
-    {v.isLanding && <button data-cc-element="menu.button.038" type="button" onClick={v.goCats} className="cc-link-pill">
-      <svg data-cc-element="menu.svg.039" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></svg>
-      {v.t['menu.allCategories']}
-    </button>}
+    {v.isLanding && <div className="cc-categories-footer"><button type="button" onClick={v.goCats}>
+      تصفّح كل الأقسام <span>({v.cats.length})</span>
+      <svg data-cc-element="menu.svg.039" aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
+    </button></div>}
   </section>;
 }
 
@@ -210,30 +224,36 @@ function deliveryPill(v: ViewModel) {
   </div>;
 }
 
-function storeHeader(v: ViewModel) {
+function storeHeader(v: ViewModel, openDrawer?: () => void) {
   const T = v.t;
   return <header data-cc-element="menu.div.002" data-cc-section="header" className={v.isLanding ? 'cc-store-header cc-home-header' : 'cc-store-header cc-catalog-header'}>
     {!v.isLanding && <h1>{T['nav.menu']}</h1>}
-    {brandLogo(v)}
-    {v.isLanding && deliveryPill(v)}
     {v.isLanding && <div data-cc-element="menu.div.004">
-      <button data-cc-element="menu.button.006" type="button" onClick={v.goCart} aria-label={T['nav.cart']} className="cc-header-cart">
-        <span data-cc-element="menu.span.007"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4ZM3 6h18m-5 4a4 4 0 0 1-8 0" /></svg></span>
-        {v.hasCart && <span data-cc-element="menu.span.008" className="cc-header-cart-count">{v.cartQty}</span>}
+      <button data-cc-element="menu.button.006" type="button" onClick={openDrawer} aria-label="القائمة" className="cc-header-menu">
+        <span data-cc-element="menu.span.007"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg></span>
+        <span data-cc-element="menu.span.008" className="cc-visually-hidden">{T['nav.menu']}</span>
       </button>
     </div>}
+    {v.isLanding && deliveryPill(v)}
+    {brandLogo(v)}
   </header>;
 }
 
 function home(v: ViewModel) {
   const T = v.t;
   return <>
-    {storeHeader(v)}
+    {storeHeader(v, v.openDrawer)}
+    {v.drawerOpen && <StoreDrawer v={v} onClose={v.closeDrawer} />}
     <DeliveryNotice v={v} />
-    {(v.showHero || v.showPoster) && <section className="cc-store-promos">
+    {v.homeTracking && <button type="button" className="cc-home-tracking" onClick={v.homeTracking.open}>
+      <span className="cc-home-tracking-dot" aria-hidden="true" />
+      <span><strong>{v.homeTracking.title}</strong><small>{v.homeTracking.detail}</small></span>
+      <span>تتبّع الطلب</span>
+    </button>}
+    {v.showPoster && <section className="cc-store-promos">
       <header className="cc-store-section-heading">
         <h2>{T['home.offers']}</h2>
-        {v.showHero && v.showPoster && <small>{T['home.swipeOffers']}</small>}
+        <small>{T['home.swipeOffers']}</small>
       </header>
       <PromoRail label={T['home.offers']}>
         {v.showHero && <div key="featured" data-cc-element="menu.div.026" data-cc-section="home.featured" className="cc-promo-feature">
@@ -247,30 +267,55 @@ function home(v: ViewModel) {
           <span className="cc-feature-photo"><ImageArea slot="home.hero" fallbackSlot={v.featureImage} fallback={v.featureIcon} /></span>
           </button>
         </div>}
-        {v.showPoster && <div key="poster" data-cc-element="menu.div.009" data-cc-section="home.poster" className="cc-promo-brand">
+        {v.homeOffers.map((offer, index) => <div key={index} className="cc-owner-offer" data-palette={offer.style}>
+          <div><span>{offer.tag}</span><h3>{offer.title}</h3><p>{offer.subtitle}</p>
+            <button type="button" onClick={offer.open}>{offer.button} <span aria-hidden="true">‹</span></button>
+          </div>
+          {offer.image && <img src={offer.image} alt="" />}
+        </div>)}
+        {!v.homeOffers.length && <div key="poster" data-cc-element="menu.div.009" data-cc-section="home.poster" className="cc-promo-brand">
           <span data-cc-element="menu.div.010" className="cc-promo-kicker">{v.posterKicker}</span>
           <h2 data-cc-element="menu.h1.011">{v.posterLine1}<small>{v.posterLine2}</small></h2>
           <button className="cc-promo-link" type="button" onClick={v.goMenu}>{T['home.browseMenu']}</button>
         </div>}
+        {v.couponSlide && v.coupon?.code && v.coupon.percent > 0 ? <WebsiteCoupon key="coupon" v={v} surface="slide" /> : null}
       </PromoRail>
     </section>}
-    {v.homePicks.length > 0 && <section data-cc-section="home.itemList" className="cc-home-products">{productSection(v, T['home.picks'], v.homePicks, true)}</section>}
+    <WebsiteCoupon v={v} surface="home" />
+    {v.homeRows ? v.homeRows.slice(0, 1).filter((row) => row.items.length).map((row) =>
+      <section key={row.title} className="cc-home-products" data-cc-section="home.itemList">{productSection(v, row.title, row.items, true, row.subtitle)}</section>)
+      : v.homePicks.length > 0 && <section data-cc-section="home.itemList" className="cc-home-products">{productSection(v, T['home.picks'], v.homePicks, true)}</section>}
     {categoryList(v)}
-    {v.homeFamilies.length > 0 && <section data-cc-section="home.itemList" className="cc-home-products cc-home-family">{productSection(v, T['home.family'], v.homeFamilies, true, T['home.familyHint'])}</section>}
-    {v.homeNew.length > 0 && <section data-cc-section="home.itemList" className="cc-home-products">{productSection(v, T['home.newMenu'], v.homeNew, true)}</section>}
+    {v.homeRows ? v.homeRows.slice(1).filter((row) => row.items.length).map((row) =>
+      <section key={row.title} className={row.tinted ? 'cc-home-products cc-home-family' : 'cc-home-products'} data-cc-section="home.itemList">{productSection(v, row.title, row.items, true, row.subtitle)}</section>) : <>
+      {v.homeFamilies.length > 0 && <section data-cc-section="home.itemList" className="cc-home-products cc-home-family">{productSection(v, T['home.family'], v.homeFamilies, true, T['home.familyHint'])}</section>}
+      {v.homeNew.length > 0 && <section data-cc-section="home.itemList" className="cc-home-products">{productSection(v, T['home.newMenu'], v.homeNew, true)}</section>}
+    </>}
   </>;
 }
 
 function catalog(v: ViewModel) {
   const T = v.t;
+  const query = v.showMenuSearch ? v.menuQuery.trim() : '';
+  const matches = query ? v.menuSections.flatMap(section => section.items) : [];
   return <CatalogFrame onCategory={v.onVisibleCategory} topLabel={T['nav.toTop']}>
     <div className="cc-catalog-sticky">
       {storeHeader(v)}
       <DeliveryNotice v={v} />
-      {/* DESIGN-QUESTION: Config lists search. Approved screens 08–10 omit the control. */}
-      {categoryList(v)}
+      {v.showMenuSearch && <label className="cc-catalog-search">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2.2"><circle cx="11" cy="11" r="6" /><path d="m16 16 4 4" /></svg>
+        <input type="search" inputMode="search" enterKeyHint="search" autoComplete="off" value={v.menuQuery}
+          aria-label={T['copy.searchPlaceholder']} placeholder={T['copy.searchPlaceholder']} onChange={(e) => v.onMenuQuery(e.target.value)} />
+        {query && <button type="button" className="cc-clear-search" aria-label="مسح البحث" onClick={() => v.onMenuQuery('')}>×</button>}
+      </label>}
+      {!query && categoryList(v)}
     </div>
-    {v.menuSections.map((section) => <section key={section.key} className="cc-catalog-section" id={`cc-category-${section.key}`} data-category-id={section.key} data-cc-section="home.itemList">
+    <WebsiteCoupon v={v} surface="menu" />
+    {query && matches.length > 0 && <section className="cc-search-matches" data-cc-section="home.itemList">
+      <p aria-live="polite">{matches.length} نتيجة لـ «{query}»</p>
+      <div className="cc-product-list">{matches.map(item => productCard(v,item,false))}</div>
+    </section>}
+    {!query && v.menuSections.map((section) => <section key={section.key} className="cc-catalog-section" id={`cc-category-${section.key}`} data-category-id={section.key} data-cc-section="home.itemList">
         {productSection(v, section.name, section.items, false, section.count)}
     </section>)}
     {v.noResultsVisible && <div data-cc-element="menu.div.050" data-cc-section="home.itemList" className="cc-empty-results">

@@ -50,3 +50,6 @@ verify_jwt = false
 
 [functions.city-center-whatsapp-auth-hook]
 verify_jwt = false
+
+[functions.city-center-customer-push]
+verify_jwt = false

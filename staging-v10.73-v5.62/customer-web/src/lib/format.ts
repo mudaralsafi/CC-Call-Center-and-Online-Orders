@@ -30,3 +30,13 @@ export function formatIraqiPhone(value: string): string {
 export function fill(template: string, vars: Record<string, string | number>): string {
   return template.replace(/\{(\w+)\}/g, (_m, k) => String(vars[k] ?? ''));
 }
+
+/** The profile editor accepts a one- or two-digit day and month. The API takes ISO dates. */
+export function profileBirthDate(draft: string): string | null {
+  const parts = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(draft);
+  if (!parts) return null;
+  const iso = `${parts[1]}-${parts[2].padStart(2, '0')}-${parts[3].padStart(2, '0')}`;
+  const date = new Date(iso);
+  return iso >= '1900-01-01' && iso <= new Date().toISOString().slice(0, 10) &&
+    Number.isFinite(date.getTime()) && date.toISOString().startsWith(iso + 'T') ? iso : null;
+}

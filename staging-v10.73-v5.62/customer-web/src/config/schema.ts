@@ -13,6 +13,8 @@
  *    instead of pretending the screen exists.
  */
 
+import type { QuickDesign } from './quickDesign';
+
 export type Locale = 'ar' | 'en';
 
 /** A translated string. Both languages are mandatory — see tests/i18n.spec.ts. */
@@ -52,6 +54,7 @@ export interface AreaConfig {
   key: string; name: L10n;
   /** Stable backend routing value. Display names may be translated independently. */
   routingKey?: string;
+  primaryBranchId?: string;
   hasPublishedBoundary?: boolean;
   /** IQD. The frontend displays this; the backend remains the source of truth. */
   deliveryFee: number;
@@ -108,6 +111,7 @@ export interface ThemeConfig {
 }
 
 export interface CCConfig {
+  quickDesign?: QuickDesign;
   /** Stable visual element IDs; business data and callbacks cannot be replaced here. */
   elements?: Record<string, ElementConfig>;
   version: number;

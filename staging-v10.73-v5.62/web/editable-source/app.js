@@ -143,7 +143,7 @@ async function loadOnlineComplaints(){
    number.dir='ltr';
    const metadata=document.createElement('p');
    metadata.textContent=[
-    statusText[complaint.status],types[complaint.category],complaint.customer_name,complaint.contact_phone,
+    statusText[complaint.status],complaint.category_label||types[complaint.category],complaint.customer_name,complaint.contact_phone,
     complaint.order_no?'#'+complaint.order_no:'',complaint.branch,complaint.claimed_label,
    ].filter(Boolean).join(' · ');
    const details=document.createElement('p');
@@ -728,9 +728,8 @@ function adminTabsForRole(){
  if(role==='Admin')return Object.keys(adminTabPanels);
  return role==='Supervisor'?['branch','audit']:[];
 }
-function openStorefrontEditor(){
+function openStorefrontEditor(shortcut=$('adminNavigation')?.querySelector('[data-customer-admin-url]')){
  if(currentRole()!=='Admin')return;
- const shortcut=$('adminNavigation')?.querySelector('[data-customer-admin-url]');
  if(shortcut)window.open(shortcut.dataset.customerAdminUrl,'_blank','noopener,noreferrer');
 }
 function setSettingsTab(tab){
@@ -3388,7 +3387,7 @@ document.querySelectorAll('.branch-tabs button').forEach(b=>b.onclick=()=>{state
 document.querySelectorAll('.admin-tabs button').forEach(button=>{
  button.onclick=()=>{
   if(button.classList.contains('hidden'))return;
-  if(button.dataset.customerAdminUrl){openStorefrontEditor();return}
+  if(button.dataset.customerAdminUrl){openStorefrontEditor(button);return}
   if(button.dataset.atab==='branch'){
    state.branchSettingsBranch=null;
    if(!state.branchDirectoryEdit?.busy)closeBranchDirectoryEdit();
@@ -3408,7 +3407,7 @@ document.querySelectorAll('[data-admin-shortcut]').forEach(button=>{
   if(heading){heading.tabIndex=-1;heading.focus()}
  };
 });
-if($('adminContinueStorefront'))$('adminContinueStorefront').onclick=openStorefrontEditor;
+if($('adminContinueStorefront'))$('adminContinueStorefront').onclick=()=>openStorefrontEditor();
 adminSidebarMedia?.addEventListener?.('change',()=>{
  if(!$('adminApp').classList.contains('hidden'))setAdminSidebarCollapsed(true);
 });

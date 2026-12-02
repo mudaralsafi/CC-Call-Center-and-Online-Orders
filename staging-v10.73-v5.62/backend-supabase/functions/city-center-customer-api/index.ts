@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { ComplaintError, submitComplaint } from "../_shared/customer-complaints.ts";
+import { customerPushKeys, supportedCustomerPushEndpoint } from "../_shared/customer-web-push.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const CUSTOMER_CHANNEL = "customer_web";
@@ -66,15 +67,14 @@ async function rpc(name: string, args: any) {
   return { response, body };
 }
 
-async function ensureCustomer(auth: any, providedPhone: unknown = "") {
-  const byUid = await readRows(`cc_customers_core?select=*&auth_user_id=eq.${encodeURIComponent(auth.uid)}&limit=1`);
+async function ensureCustomer(auth: any) {
+  const byAccount = `cc_customers_core?select=*&auth_user_id=eq.${encodeURIComponent(auth.uid)}&limit=1`;
+  const byUid = await readRows(byAccount);
   if (byUid.length) return byUid[0];
 
   const verifiedPhone = cleanText(auth.phone, 40);
-  const suppliedPhone = cleanText(providedPhone, 40);
-  if (!verifiedPhone && !suppliedPhone) throw new Error("Phone number is required for first account setup");
-  const phone = normalizedPhone(verifiedPhone || suppliedPhone);
-  const isVerifiedPhone = Boolean(verifiedPhone);
+  if (!verifiedPhone) throw new Error("تحقّق من رقم واتساب أولاً لإكمال التسجيل.");
+  const phone = normalizedPhone(verifiedPhone);
 
   let existing: any[] = [];
   existing = await readRows(`cc_customers_core?select=*&phone_e164=eq.${encodeURIComponent(phone.e164)}&limit=1`);
@@ -83,16 +83,18 @@ async function ensureCustomer(auth: any, providedPhone: unknown = "") {
 
   if (existing.length) {
     const row = existing[0];
-    if (!isVerifiedPhone) throw new Error("This phone number already belongs to a customer. Phone verification is required to link it.");
     if (row.auth_user_id && row.auth_user_id !== auth.uid) throw new Error("This phone is linked to another customer account");
-    const response = await rest(`cc_customers_core?id=eq.${encodeURIComponent(row.id)}`, {
+    if (row.auth_user_id === auth.uid) return row;
+    const response = await rest(`cc_customers_core?id=eq.${encodeURIComponent(row.id)}&auth_user_id=is.null`, {
       method: "PATCH",
       headers: { Prefer: "return=representation" },
       body: JSON.stringify({ auth_user_id: auth.uid, phone_e164: phone.e164, normalized_phone: phone.digits, updated_at: new Date().toISOString() }),
     });
     if (!response.ok) throw new Error("Could not link customer profile");
     const rows = await response.json();
-    return rows[0] || row;
+    const linked = rows[0] || (await readRows(byAccount))[0];
+    if (!linked) throw new Error("تعذّر ربط حساب الزبون. حاول مرة أخرى.");
+    return linked;
   }
 
   const response = await rest("cc_customers_core", {
@@ -108,11 +110,15 @@ async function ensureCustomer(auth: any, providedPhone: unknown = "") {
       legacy_present: false,
       legacy_payload: {
         source: "customer_web",
-        accountBootstrap: isVerifiedPhone ? "verified_phone" : "staging_email_placeholder",
-        phoneVerified: isVerifiedPhone,
+        accountBootstrap: "verified_phone",
+        phoneVerified: true,
       },
     }),
   });
+  if (response.status === 409) {
+    const linked = (await readRows(byAccount))[0];
+    if (linked) return linked;
+  }
   if (!response.ok) throw new Error("Could not create customer profile");
   const rows = await response.json();
   if (!Array.isArray(rows) || !rows.length) throw new Error("Customer profile was not created");
@@ -126,6 +132,9 @@ function publicCustomer(c: any) {
     lastName: c.last_name || "",
     vip: Boolean(c.vip),
     canOrder: !Boolean(c.blacklist),
+    birthDate: c.website_birth_date ?? null,
+    gender: c.website_gender ?? null,
+    contactEmail: c.website_contact_email ?? null,
   };
 }
 function publicAddress(a: any) {
@@ -492,10 +501,11 @@ class CustomerOrderNotFound extends Error {
   constructor() { super("Order not found"); }
 }
 
-async function trackedOrder(customerId: string, orderNoRaw: unknown) {
+async function trackedOrder(customerId: string, orderNoRaw: unknown, historyAfter?: string | null) {
   const orderNo = cleanText(orderNoRaw, 40);
   if (!orderNo) throw new Error("Order number is required");
-  const channelRows = await readRows(`cc_orders?select=order_id,order_no,status,snapshot,created_at,updated_at&customer_id=eq.${encodeURIComponent(customerId)}&source_code=eq.customer_web&order_no=eq.${encodeURIComponent(orderNo)}&limit=1`);
+  const range = historyAfter ? `&created_at=gt.${encodeURIComponent(historyAfter)}` : "";
+  const channelRows = await readRows(`cc_orders?select=order_id,order_no,status,snapshot,created_at,updated_at&customer_id=eq.${encodeURIComponent(customerId)}&source_code=eq.customer_web&order_no=eq.${encodeURIComponent(orderNo)}${range}&limit=1`);
   if (channelRows.length) {
     const current = channelRows[0];
     const snapshot = current.snapshot || {};
@@ -525,7 +535,7 @@ async function trackedOrder(customerId: string, orderNoRaw: unknown) {
       events,
     };
   }
-  const orders = await readRows(`cc_orders_core?select=*&customer_id=eq.${encodeURIComponent(customerId)}&order_no=eq.${encodeURIComponent(orderNo)}&limit=1`);
+  const orders = await readRows(`cc_orders_core?select=*&customer_id=eq.${encodeURIComponent(customerId)}&order_no=eq.${encodeURIComponent(orderNo)}${range}&limit=1`);
   if (!orders.length) throw new CustomerOrderNotFound();
   const o = orders[0];
   const [items, legacyEvents, currentRows] = await Promise.all([
@@ -584,6 +594,20 @@ Deno.serve(async (req) => {
     if (action === "complaint-submit" && Number(req.headers.get("content-length")) > 3 * 1024 * 1024)
       return json({ error: "Photo exceeds 2 MB." }, 413);
     const body = await req.json().catch(() => ({}));
+    if (action === "account-delete") {
+      if (body.confirm !== true || body.expectedAccount !== auth.uid) return json({ error: "تأكد من الحساب وأعد المحاولة." }, 400);
+      // Run as the customer. PostgREST verifies the JWT and the RPC derives both IDs from it.
+      const result = await fetch(`${SUPABASE_URL}/rest/v1/rpc/cc_delete_my_website_account_v1`, {
+        method: "POST", headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${auth.token}`, "Content-Type": "application/json" },
+        body: "{}",
+      });
+      if (!result.ok || await result.json() !== true) return json({ error: "تعذّر حذف الحساب." }, result.status === 401 || result.status === 403 ? 401 : 409);
+      return json({ deleted: true });
+    }
+    if (action === "push-public-key") {
+      const publicKey = Deno.env.get("CUSTOMER_PUSH_PUBLIC_KEY");
+      return json({ publicKey: publicKey || null });
+    }
     if (action === "delivery-location") {
       const pin = deliveryPin(body || {});
       if (!pin) return json({ error: "Invalid delivery map pin" }, 400);
@@ -617,7 +641,29 @@ Deno.serve(async (req) => {
         return json({ availability: { available: false } });
       return json({ error: "Could not check delivery availability" }, 503);
     }
-    let customer = await ensureCustomer(auth, body.phone);
+    let customer = await ensureCustomer(auth);
+
+    if (action === "push-subscribe" || action === "push-unsubscribe") {
+      const endpoint = supportedCustomerPushEndpoint(body.endpoint);
+      if (!endpoint) return json({ error: "Invalid notification subscription" }, 400);
+      const owned = `cc_customer_push_devices?customer_id=eq.${customer.id}&endpoint=eq.${encodeURIComponent(endpoint)}`;
+      if (action === "push-unsubscribe") {
+        const response = await rest(owned, { method: "DELETE" });
+        return response.ok ? json({ success: true }) : json({ error: "Could not turn off notifications" }, 503);
+      }
+      const keys = customerPushKeys(body.keys);
+      if (!keys) return json({ error: "Invalid notification subscription keys" }, 400);
+      const keyFields = { p256dh: keys.p256dh, auth_key: keys.auth, updated_at: new Date().toISOString() };
+      const refresh = await rest(owned, {
+        method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(keyFields),
+      });
+      if (!refresh.ok) return json({ error: "Could not enable notifications" }, 503);
+      if ((await refresh.json()).length) return json({ success: true });
+      const insert = await rest("cc_customer_push_devices", {
+        method: "POST", body: JSON.stringify({ ...keyFields, customer_id: customer.id, endpoint }),
+      });
+      return insert.ok ? json({ success: true }) : json({ error: "Could not register notifications for this account" }, 409);
+    }
 
     if (action === "profile") {
       return json({ customer: publicCustomer(customer), addresses: await addressesFor(customer.id) });
@@ -627,12 +673,37 @@ Deno.serve(async (req) => {
       const firstName = cleanText(body.firstName, 80);
       const lastName = cleanText(body.lastName, 80);
       if (!firstName || !lastName) return json({ error: "First and last name are required" }, 400);
-      const response = await rest(`cc_customers_core?id=eq.${encodeURIComponent(customer.id)}`, {
+      const patch: Record<string, unknown> = { first_name: firstName, last_name: lastName, updated_at: new Date().toISOString() };
+      if (body.contactEmail !== undefined) {
+        const email = body.contactEmail;
+        if (email !== null && (typeof email !== "string" || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email))) {
+          return json({ error: "أدخل بريداً إلكترونياً صحيحاً." }, 400);
+        }
+        patch.website_contact_email = email;
+      }
+      if (body.birthDate !== undefined) {
+        const date = body.birthDate;
+        if (date !== null && (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+            !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date ||
+            date < "1900-01-01" || date > new Date().toISOString().slice(0, 10))) {
+          return json({ error: "تاريخ الميلاد غير صالح." }, 400);
+        }
+        patch.website_birth_date = date;
+      }
+      if (body.gender !== undefined) {
+        if (body.gender !== null && body.gender !== "male" && body.gender !== "female") {
+          return json({ error: "خيار الجنس غير صالح." }, 400);
+        }
+        patch.website_gender = body.gender;
+      }
+      const response = await rest(`cc_customers_core?id=eq.${encodeURIComponent(customer.id)}&auth_user_id=eq.${encodeURIComponent(auth.uid)}`, {
         method: "PATCH", headers: { Prefer: "return=representation" },
-        body: JSON.stringify({ first_name: firstName, last_name: lastName, updated_at: new Date().toISOString() }),
+        body: JSON.stringify(patch),
       });
       if (!response.ok) return json({ error: "Could not update profile" }, 409);
-      const rows = await response.json(); customer = rows[0] || customer;
+      const rows = await response.json();
+      if (!rows[0]) return json({ error: "تعذّر حفظ الملف. سجّل الدخول مجدداً." }, 409);
+      customer = rows[0];
       return json({ customer: publicCustomer(customer) });
     }
 
@@ -715,9 +786,13 @@ Deno.serve(async (req) => {
       if (body.cursor != null && !cursor) return json({ error: "Invalid order history cursor" }, 400);
       return json(await orderHistory(customer.id, cursor, body.refreshOrderNos));
     }
-    if (action === "track") return json({ order: await trackedOrder(customer.id, body.orderNo) });
+    if (action === "track") return json({ order: await trackedOrder(customer.id, body.orderNo, customer.website_history_after) });
     if (action === "complaint-submit")
-      return json(await submitComplaint(rest, customer, body, (orderNo) => trackedOrder(customer.id, orderNo)));
+      return json(await submitComplaint(rest, customer, body, (orderNo) => trackedOrder(customer.id, orderNo, customer.website_history_after), async () => {
+        const [theme] = await readRows(`cc_customer_web_theme?select=published_config&channel_code=eq.${CUSTOMER_CHANNEL}&limit=1`);
+        const labels = theme?.published_config?.quickDesign?.complaints?.types;
+        return Array.isArray(labels) ? labels.filter((label) => typeof label === "string") : [];
+      }));
 
     return json({ error: "Not found" }, 404);
   } catch (error) {

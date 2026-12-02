@@ -8,6 +8,7 @@ const SECRET_KEYS = (() => {
 })();
 const SERVICE_KEY = SECRET_KEYS.default || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const CHANNEL = "customer_web";
+const CUSTOMER_WEB_OWNER_ID = Deno.env.get("CUSTOMER_WEB_OWNER_ID");
 const CARD_BUCKET = "customer-web-cards";
 const CARD_SECTIONS = new Set(["service", "exclusive", "category", "loyalty", "bestseller", "deal", "banner"]);
 const CARD_TARGETS = new Set(["none", "view", "service", "category", "item", "promotion"]);
@@ -244,6 +245,7 @@ function siteConfigObject(value: unknown) {
   const serialized = JSON.stringify(value);
   if (serialized.length > 2_000_000) throw new Error("Site configuration is too large");
   const parsed = JSON.parse(serialized);
+  delete parsed._publishedBase;
   if (!Number.isFinite(Number(parsed.schemaVersion)) || !parsed.brand || !parsed.theme || !parsed.sections || !parsed.assets) {
     throw new Error("Site configuration is missing required design fields");
   }
@@ -253,6 +255,35 @@ function siteConfigObject(value: unknown) {
   parsed.updatedAt = new Date().toISOString();
   parsed.version = Math.max(1, Math.round(number(parsed.version, 1)));
   return parsed as Record<string, unknown>;
+}
+
+async function readDesignRow() {
+  return (await readRows(
+    `cc_customer_web_theme?select=published_config,draft_config,published_at,draft_updated_at&channel_code=eq.${CHANNEL}&limit=1`,
+  ))[0] || null;
+}
+
+async function updateDesignRow(row: Record<string, unknown> | null, changes: Record<string, unknown>) {
+  const versions = ["published_at", "draft_updated_at"].map((column) => {
+    const previous = row?.[column];
+    return previous ? `&${column}=eq.${encodeURIComponent(String(previous))}` : `&${column}=is.null`;
+  }).join("");
+  const response = row
+    ? await rest(`cc_customer_web_theme?channel_code=eq.${CHANNEL}${versions}`, {
+        method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(changes),
+      })
+    : await rest("cc_customer_web_theme?on_conflict=channel_code", {
+        method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
+        body: JSON.stringify({ ...changes, channel_code: CHANNEL }),
+      });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    if (body?.message === "Invalid or duplicate website promo code") throw new Error("تحقق من أكواد الخصم. يجب أن يكون كل كود صالحاً ومختلفاً.");
+    if (body?.message === "Promo code is already managed by the main system") throw new Error("هذا الكود موجود في النظام الرئيسي. اختر كوداً مختلفاً.");
+    throw new Error(`Design save failed (${response.status})`);
+  }
+  const rows = await response.json();
+  return Array.isArray(rows) && rows.length === 1;
 }
 
 async function audit(session: any, action: string, type: string, id: unknown, before: unknown, after: unknown) {
@@ -290,7 +321,7 @@ async function adminBootstrap() {
     readRows("cc_area_routes_core?active=eq.true&select=id,area,primary_branch_id&order=area.asc"),
     readRows(`cc_channel_item_availability?select=*&channel_code=eq.${CHANNEL}`),
     readRows(`cc_customer_home_cards?select=*&channel_code=eq.${CHANNEL}&order=section_key.asc,sort_order.asc`),
-    readRows(`cc_customer_web_theme?select=*&channel_code=eq.${CHANNEL}&limit=1`),
+    readRows(`cc_customer_web_theme?select=copy_ar,copy_en,typography,colors,assets,updated_at&channel_code=eq.${CHANNEL}&limit=1`),
     readRows("cc_customer_promotions?select=id,code,title_en,title_ar,active&order=sort_order.asc,title_en.asc"),
     readRows(`cc_channel_admin_audit?select=id,actor_label,action,resource_type,resource_id,created_at&channel_code=eq.${CHANNEL}&order=created_at.desc&limit=100`),
     readRows("cc_menu_categories_core?select=id,legacy_name&legacy_present=is.true"),
@@ -341,6 +372,7 @@ Deno.serve(async (req) => {
     const parts = url.pathname.split("/").filter(Boolean);
     const slugIndex = parts.lastIndexOf("city-center-customer-admin-api");
     const action = slugIndex >= 0 ? (parts[slugIndex + 1] || "bootstrap") : (parts.at(-1) || "bootstrap");
+    const owner = CUSTOMER_WEB_OWNER_ID && session.user.id === CUSTOMER_WEB_OWNER_ID;
     if (action === "bootstrap" && req.method === "GET") return json(req, await adminBootstrap());
 
     if (action === "branch-response-timeout" && ["GET", "POST"].includes(req.method)) {
@@ -398,6 +430,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "theme-asset") {
+      if (!owner) return json(req, { error: "إعدادات الموقع متاحة لصاحب الحساب فقط." }, 403);
       const form = await req.formData();
       const file = form.get("file");
       const assetKey = text(form.get("assetKey"), 80);
@@ -499,73 +532,52 @@ Deno.serve(async (req) => {
       return json(req, boundary);
     }
 
-    if (action === "site-config" && req.method === "GET") {
-      const row = (await readRows(
-        `cc_customer_web_theme?select=published_config,published_at&channel_code=eq.${CHANNEL}&limit=1`,
-      ))[0] || null;
-      return json(req, { config: row?.published_config || null, publishedAt: row?.published_at || null });
-    }
-
-    if (action === "site-config-draft" && req.method === "GET") {
-      const row = (await readRows(
-        `cc_customer_web_theme?select=draft_config,published_config,draft_updated_at,published_at&channel_code=eq.${CHANNEL}&limit=1`,
-      ))[0] || null;
-      return json(req, {
-        config: row?.draft_config || row?.published_config || null,
-        draftUpdatedAt: row?.draft_updated_at || null,
-        publishedAt: row?.published_at || null,
-      });
-    }
-
-    if (action === "site-config-draft" && req.method === "PUT") {
+    if (["site-config", "site-config-draft", "site-config-publish", "site-config-quick"].includes(action)) {
+      if (!owner) {
+        return json(req, { error: "إعدادات الموقع متاحة لصاحب الحساب فقط." }, 403);
+      }
+      const row = await readDesignRow();
+      const published = row?.published_config ?? null;
+      const { _publishedBase: base = published, ...storedDraft } = row?.draft_config ?? {};
+      const draft = row?.draft_config ? storedDraft : published;
+      const publishedAt = row?.published_at ? new Date(row.published_at).toISOString() : null;
+      const draftUpdatedAt = row?.draft_updated_at ? new Date(row.draft_updated_at).toISOString() : null;
+      if (action === "site-config" && req.method === "GET") return json(req, { config: published, publishedAt, draftUpdatedAt });
+      if (action === "site-config-draft" && req.method === "GET") {
+        return json(req, { config: draft, base, published, publishedAt, draftUpdatedAt });
+      }
+      const saveDraft = action === "site-config-draft" && req.method === "PUT";
+      const publish = action === "site-config-publish" && req.method === "POST";
+      const quick = action === "site-config-quick" && req.method === "POST";
+      if (!saveDraft && !publish && !quick) return json(req, { error: "Method not allowed" }, 405);
+      const conflict = () => json(req, { error: "تغيّرت الإعدادات أثناء الحفظ. راجع أحدث التغييرات وحاول مرة أخرى." }, 409);
+      if (body.publishedAt !== publishedAt || body.draftUpdatedAt !== draftUpdatedAt) return conflict();
       const config = siteConfigObject(body.config);
-      const before = (await readRows(
-        `cc_customer_web_theme?select=draft_config&channel_code=eq.${CHANNEL}&limit=1`,
-      ))[0]?.draft_config || null;
-      const now = new Date().toISOString();
-      await writeRow("cc_customer_web_theme", {
-        channel_code: CHANNEL, draft_config: config, draft_updated_at: now, updated_at: now,
-      }, "channel_code");
-      await audit(session, "save_draft", "site_config", CHANNEL, before, config);
-      return json(req, { config, draftUpdatedAt: now });
-    }
-
-    if (action === "site-config-publish" && req.method === "POST") {
-      const config = siteConfigObject(body.config);
-      const before = (await readRows(
-        `cc_customer_web_theme?select=published_config&channel_code=eq.${CHANNEL}&limit=1`,
-      ))[0]?.published_config || null;
-      const now = new Date().toISOString();
-      await writeRow("cc_customer_web_theme", {
-        channel_code: CHANNEL,
-        published_config: config,
-        draft_config: config,
-        published_at: now,
-        draft_updated_at: now,
-        updated_at: now,
-      }, "channel_code");
-      await audit(session, "publish", "site_config", CHANNEL, before, config);
-      return json(req, { config, publishedAt: now });
-    }
-
-    if (action === "site-config-reset" && req.method === "POST") {
-      const before = (await readRows(
-        `cc_customer_web_theme?select=published_config,draft_config&channel_code=eq.${CHANNEL}&limit=1`,
-      ))[0] || null;
-      const now = new Date().toISOString();
-      await writeRow("cc_customer_web_theme", {
-        channel_code: CHANNEL,
-        published_config: null,
-        draft_config: null,
-        published_at: null,
-        draft_updated_at: now,
-        updated_at: now,
-      }, "channel_code");
-      await audit(session, "reset", "site_config", CHANNEL, before, null);
-      return json(req, { config: null, draftUpdatedAt: now });
+      const now = new Date(Math.max(Date.now(), (Date.parse(publishedAt || "") || 0) + 1,
+        (Date.parse(draftUpdatedAt || "") || 0) + 1)).toISOString();
+      const changes: Record<string, unknown> = { updated_at: now };
+      if (saveDraft) {
+        changes.draft_config = { ...config, _publishedBase: base };
+        changes.draft_updated_at = now;
+      } else {
+        changes.published_config = config;
+        changes.published_at = now;
+        if (publish) {
+          changes.draft_config = null;
+          changes.draft_updated_at = now;
+        } else if (row?.draft_config && !Object.hasOwn(row.draft_config, "_publishedBase")) {
+          changes.draft_config = { ...storedDraft, _publishedBase: base };
+          changes.draft_updated_at = now;
+        }
+      }
+      if (!await updateDesignRow(row, changes)) return conflict();
+      await audit(session, saveDraft ? "save_draft" : quick ? "quick_publish" : "publish", "site_config",
+        CHANNEL, saveDraft ? draft : published, config);
+      return json(req, { config, publishedAt: changes.published_at ?? publishedAt, draftUpdatedAt: changes.draft_updated_at ?? draftUpdatedAt });
     }
 
     if (action === "theme") {
+      if (!owner) return json(req, { error: "إعدادات الموقع متاحة لصاحب الحساب فقط." }, 403);
       const before = (await readRows(`cc_customer_web_theme?select=*&channel_code=eq.${CHANNEL}&limit=1`))[0] || null;
       const saved = await writeRow("cc_customer_web_theme", {
         channel_code: CHANNEL,
@@ -924,10 +936,16 @@ Deno.serve(async (req) => {
       if (!branchId) return json(req, { error: "Branch is required" }, 400);
       const before = (await readRows(`cc_channel_branches?select=*&channel_code=eq.${CHANNEL}&branch_id=eq.${branchId}&limit=1`))[0] || null;
       if (!before) return json(req, { error: "Customer-web branch was not found" }, 404);
+      const phone = body.supportPhone === undefined ? undefined : String(body.supportPhone ?? "").trim()
+        .replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 0x660))
+        .replace(/[۰-۹]/g, digit => String(digit.charCodeAt(0) - 0x6f0))
+        .replace(/[\s()-]/g, "");
+      if (phone && !/^\+?[0-9]{7,15}$/.test(phone)) return json(req, { code: "invalid_branch_phone", error: "رقم هاتف الفرع غير صالح. أدخل من 7 إلى 15 رقماً." }, 400);
       const nameEn = text(body.nameEn || before.name_en, 160);
       const nameAr = text(body.nameAr || before.name_ar, 160);
       if (!nameEn || !hasArabicText(nameAr)) return json(req, { error: "English name and a valid Arabic branch name are required" }, 400);
       const rows = await patchRows("cc_channel_branches", `channel_code=eq.${CHANNEL}&branch_id=eq.${branchId}`, {
+        ...(phone === undefined ? {} : { support_phone: phone || null }),
         name_en: nameEn,
         name_ar: nameAr,
         provider_id: optionalUuid(body.providerId),

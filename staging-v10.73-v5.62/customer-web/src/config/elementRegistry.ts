@@ -3700,51 +3700,6 @@ export const elementRegistry: Array<{key:string;page:string;tag:string;translati
     "kind": "layout"
   },
   {
-    "key": "account.div.023",
-    "page": "Account",
-    "tag": "div",
-    "translation": "",
-    "hint": "",
-    "textEditable": false,
-    "kind": "layout"
-  },
-  {
-    "key": "account.span.024",
-    "page": "Account",
-    "tag": "span",
-    "translation": "account.language",
-    "hint": "",
-    "textEditable": true,
-    "kind": "text"
-  },
-  {
-    "key": "account.button.025",
-    "page": "Account",
-    "tag": "button",
-    "translation": "",
-    "hint": "",
-    "textEditable": false,
-    "kind": "button"
-  },
-  {
-    "key": "account.span.026",
-    "page": "Account",
-    "tag": "span",
-    "translation": "account.arabic",
-    "hint": "",
-    "textEditable": true,
-    "kind": "text"
-  },
-  {
-    "key": "account.span.027",
-    "page": "Account",
-    "tag": "span",
-    "translation": "language.english",
-    "hint": "",
-    "textEditable": true,
-    "kind": "text"
-  },
-  {
     "key": "account.div.028",
     "page": "Account",
     "tag": "div",

@@ -42,6 +42,11 @@ const addresses=[
   {id:'qa-address-other',area:'QA2',street:'Other street',details:'',city:'Baghdad',label:'Other address'},
 ];
 const bootstrap={categories:[{id:'qa-cat',name_ar:'اختبار',name_en:'Test'}],items:[{id:'qa-meal',sku:'QA-1',category_id:'qa-cat',name_ar:'وجبة اختبار',name_en:'QA meal',price:5000}],modifierGroups:[{id:'qa-group',item_id:'qa-meal',name_ar:'اختيارات',name_en:'Choices',min_select:4,max_select:4}],modifierOptions:[{id:'salad',group_id:'qa-group',name_ar:'سلطة',name_en:'Salad',price_delta:0,repeatable:true,max_quantity:4},{id:'hummus',group_id:'qa-group',name_ar:'حمص',name_en:'Hummus',price_delta:0,repeatable:true,max_quantity:1}],areas:[{id:'qa-area',area:'QA',name_ar:'اختبار',name_en:'QA',delivery_fee:1000},{id:'qa-area-other',area:'QA2',name_ar:'منطقة أخرى',name_en:'Other QA area',delivery_fee:2000}],settings:{default_min_order:0},paymentMethods:['cash'],services:['delivery']};
+bootstrap.branches=[
+  {legacy_name:'Test branch',name_ar:'فرع الاختبار',support_phone:'+12025550101'},
+  {legacy_name:'Alternate branch',name_ar:'الفرع البديل',support_phone:'+12025550102'},
+  {legacy_name:'Unlisted phone',name_ar:'فرع بدون رقم',support_phone:null},
+];
 const context=await browser.newContext({viewport:{width:430,height:900},deviceScaleFactor:2});
 context.setDefaultTimeout(8000);
 const mockCustomer=async route=>{
@@ -123,11 +128,11 @@ const reviewScreens=process.env.CC_COMPLAINT_REVIEW_DIR;
 async function capture(name,target=page){
   if(reviewScreens){
     await target.evaluate(()=>document.fonts.ready);
-    await target.screenshot({path:path.join(reviewScreens,name+'.png'),fullPage:true});
+    await target.screenshot({path:path.join(reviewScreens,name+'.png'),fullPage:true,animations:'disabled'});
   }
 }
-try {
-  await page.goto(base+'/menu?lang=en');await el('menu.button.041').click();
+async function runScenarios() {
+  await page.goto(base+'/menu?lang=ar');await el('menu.button.041').click();
   await el('item.button.043').nth(1).click();
   await el('item.button.043').nth(1).click(); // Its single portion still counts as one choice.
   for(let i=0;i<4;i++)await el('item.button.043').nth(0).click(); // The fourth attempt exceeds the group cap.
@@ -136,16 +141,16 @@ try {
   await el('shared.button.004').click();
   const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('cc.customer.cart.v1:qa-user')));
   assert.deepEqual(saved.cart[0].optionIds,['salad','salad','salad','hummus']);assert.equal(saved.cart[0].note,'No salt');
-  assert.equal(saved.cart[0].notes[0], '3 × Salad، 1 × Hummus');
+  assert.equal(saved.cart[0].notes[0], '3 × سلطة، 1 × حمص');
   assert.equal(await el('cart.div.015').evaluate(element=>getComputedStyle(element).display),'block');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true,'Filled cart fits the mobile viewport');
   const notice=page.getByTestId('delivery-notice');
-  await page.getByText(/QA · 55 min/).waitFor();
+  await el('cart.span.007').filter({hasText:/55 دقيقة/}).waitFor();
   assert.equal(quoteRequests,0,'Checking an address never requests an order quote');
-  await el('shared.button.010').click();
-  await page.getByRole('heading', { name: 'Menu', exact: true }).waitFor();
+  await el('cart.button.020').click();
+  await page.getByRole('heading', { name: 'قائمة الطعام', exact: true }).waitFor();
   assert.equal(await notice.getAttribute('data-visible'), 'false', 'The menu does not repeat the delivery estimate');
-  await page.goto(base+'/?lang=en');
+  await page.goto(base+'/?lang=ar');
   await el('menu.span.022').filter({hasText:'55'}).waitFor();
   let releaseFirst, primaryStarted, primaryResponse;
   const primaryInFlight=new Promise(resolve=>{primaryStarted=resolve;});
@@ -165,20 +170,20 @@ try {
     response.url().endsWith('/delivery-availability') && (await response.json()).availability?.eta===99);
   await el('menu.button.013').click();
   await page.getByRole('dialog').getByRole('button',{name:/Other address/}).first().click();
-  await notice.getByText('Delivery is temporarily unavailable in this area.').waitFor();
+  await notice.getByText('التوصيل غير متاح حالياً لهذه المنطقة.').waitFor();
   releaseFirst();
   await primaryResponse;
   await el('shared.button.004').click();
   assert.equal(await el('cart.button.088').isDisabled(),true);
-  assert.equal(await page.getByText('99 min', {exact:true}).count(),0);
-  assert.equal(await page.getByText(/3 × Salad/).count(),1);
+  assert.doesNotMatch(await el('cart.span.007').innerText(), /99 دقيقة/);
+  assert.equal(await page.getByText(/3 × سلطة/).count(),1);
   addressCheck=()=>null;
-  await notice.getByRole('button',{name:'Check again'}).click();
-  await notice.getByText('Could not check delivery availability.').waitFor();
+  await notice.getByRole('button',{name:'إعادة التحقق'}).click();
+  await notice.getByText('تعذر التحقق من توفر التوصيل.').waitFor();
   assert.equal(await el('cart.button.088').isEnabled(),true,'A failed precheck still allows the authoritative quote');
   addressCheck=()=>({available:true,eta:62});
-  await notice.getByRole('button',{name:'Check again'}).click();
-  await el('cart.span.007').filter({hasText:'62 min'}).waitFor();
+  await notice.getByRole('button',{name:'إعادة التحقق'}).click();
+  await el('cart.span.007').filter({hasText:'62 دقيقة'}).waitFor();
   assert.equal(quoteRequests,0);
   await page.goto(base+'/?lang=ar');
   addressCheck=()=>({available:false});
@@ -188,7 +193,7 @@ try {
   addressCheck=undefined;
   await el('menu.button.013').click();
   await page.getByRole('dialog').locator('.cc-sheet-address-select').first().click();
-  await page.goto(base+'/cart?lang=en');
+  await page.goto(base+'/cart?lang=ar');
   console.log('PASS: signed-in customer sees ETA before checkout, unavailable address retains cart, stale and failed checks recover, and Arabic status is translated');
   let resumeProfile;
   profilePause=new Promise(resolve=>{resumeProfile=resolve});
@@ -199,18 +204,18 @@ try {
     resumeProfile();
     profilePause=undefined;
   }
-  assert.match(await page.locator('body').innerText(),/Salad/);
+  assert.match(await page.locator('body').innerText(),/3 × سلطة/);
   const pauseNotice=page.locator('.cc-ordering-paused');
   const pulse=()=>page.evaluate(()=>window.dispatchEvent(new Event('focus')));
   const readCart=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('cc.customer.cart.v1:qa-user')));
   acceptingOrders=false;
-  await pulse();await pauseNotice.filter({hasText:'Online ordering is temporarily paused'}).waitFor();
+  await pulse();await pauseNotice.filter({hasText:'الطلبات أونلاين متوقفة مؤقتاً'}).waitFor();
   assert.equal(await el('cart.button.088').isDisabled(),true);
   assert.deepEqual(await readCart(),saved);
   await page.goto(base+'/menu?lang=ar');
   await pauseNotice.filter({hasText:'الطلبات أونلاين متوقفة مؤقتاً'}).waitFor();
   await el('menu.button.041').waitFor();
-  await page.goto(base+'/cart?lang=en');await pauseNotice.waitFor();
+  await page.goto(base+'/cart?lang=ar');await pauseNotice.waitFor();
   assert.deepEqual(await readCart(),saved);
   acceptingOrders=true;
   await pulse();await pauseNotice.waitFor({state:'hidden'});
@@ -222,12 +227,14 @@ try {
   assert.deepEqual(await readCart(),saved);
   acceptingOrders=true;
   await pulse();await pauseNotice.waitFor({state:'hidden'});
-  console.log('PASS: online pause is bilingual, keeps the same cart across reload, and checkout reopens with the same order details');
+  console.log('PASS: online ordering pause preserves the cart across reload and checkout resumes with the same details');
   await el('cart.button.088').click();
   assert.match(await el('checkout.div.010').innerText(),/\b30\b/);
   await el('checkout.button.058').click();
   await page.getByTestId('pending-order').getByRole('button').waitFor({state:'visible'});
   await page.waitForFunction(()=>!document.querySelector('[data-testid="pending-order"] button').disabled);
+  assert.equal(sent.length, 1, 'Only one submission was sent before the retry');
+  assert.equal(orders.size, 1, 'The server saved the order before the confirmation was lost');
   acceptingOrders=false;
   trackingOffline=true;
   await page.reload();await pauseNotice.waitFor();await page.getByTestId('pending-order').getByRole('button').click();
@@ -235,10 +242,10 @@ try {
   acceptingOrders=true;
   await pulse();
   assert.match(await el('confirmation.div.008').innerText(),/\b55\b/);
-  const originalLine=el('confirmation.div.018').filter({hasText:'QA meal'});
+  const originalLine=el('confirmation.div.018').filter({hasText:'وجبة اختبار'});
   await originalLine.getByRole('listitem').filter({hasText:'3 × سلطة لهانة'}).waitFor();
   await originalLine.getByRole('listitem').filter({hasText:'1 × حمص'}).waitFor();
-  await originalLine.getByText('Note: No salt',{exact:true}).waitFor();
+  await originalLine.getByText('ملاحظة: No salt',{exact:true}).waitFor();
   await el('confirmation.div.014').getByText('Original delivery area',{exact:false}).waitFor();
   const originalProfileStreet=addresses[0].street;
   addresses[0].street='Updated profile street';
@@ -247,7 +254,7 @@ try {
   await (await updatedProfile).finished();
   assert.match(await el('confirmation.div.008').innerText(),/\b55\b/);
   await originalLine.getByRole('listitem').filter({hasText:'3 × سلطة لهانة'}).waitFor();
-  await originalLine.getByText('Note: No salt',{exact:true}).waitFor();
+  await originalLine.getByText('ملاحظة: No salt',{exact:true}).waitFor();
   assert.match(await el('confirmation.div.014').innerText(),/Original delivery street/);
   assert.doesNotMatch(await el('confirmation.div.014').innerText(),/Updated profile street/);
   addresses[0].street=originalProfileStreet;
@@ -259,6 +266,10 @@ try {
   assert.equal(orders.size,1);assert.equal(sent.length,2);assert.deepEqual(sent[0],sent[1]);
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('cc.customer.cart.v1:qa-user')).cart.length),0);
   console.log('PASS: cart/options/notes survive refresh; lost response retries one identical order after refresh');
+  if (process.argv.includes('--checkout-recovery')) {
+    assert.deepEqual(errors, []);
+    return;
+  }
   const tracked=[...orders.values()][0];
   const currentStatus=page.getByTestId('confirmed-order-status');
   await page.evaluate(orderNo=>{
@@ -270,24 +281,24 @@ try {
   },String(tracked.orderNo));
   const trackingStarted=page.waitForResponse(response=>response.url().endsWith('/track'));
   await page.reload();
-  await currentStatus.filter({hasText:'Waiting for branch acceptance'}).waitFor({state:'attached'});
+  await currentStatus.filter({hasText:'بانتظار قبول الفرع'}).waitFor({state:'attached'});
   await (await trackingStarted).finished();
   await el('confirmation.button.020').click();
-  await el('orders.div.009').getByRole('status').filter({hasText:'Waiting for branch acceptance'}).waitFor();
+  await el('orders.div.009').getByRole('status').filter({hasText:'بانتظار قبول الفرع'}).waitFor();
   tracked.deliveryDelayed=true;
   tracked.eta=null;
   tracked.stateUpdatedAt=new Date(Date.now()+1000).toISOString();
   await page.clock.fastForward(16_000);
   const historyOrder=el('orders.div.005');
-  await historyOrder.getByRole('status').filter({hasText:'Your order is delayed.'}).waitFor();
-  assert.equal(await historyOrder.getByText(/Expected arrival/).count(),0);
+  await historyOrder.getByRole('status').filter({hasText:'تأخر طلبك.'}).waitFor();
+  assert.equal(await historyOrder.getByText(/الوصول المتوقع/).count(),0);
   trackingOffline=true;
   await page.goBack();
-  await currentStatus.filter({hasText:'Your order is delayed.'}).waitFor();
+  await currentStatus.filter({hasText:'تأخر طلبك.'}).waitFor();
   assert.equal(await el('confirmation.div.008').count(),0);
   await page.reload();
-  await currentStatus.filter({hasText:'Your order is delayed.'}).waitFor();
-  await page.getByText('Could not refresh the order status. Showing the last available update.').waitFor();
+  await currentStatus.filter({hasText:'تأخر طلبك.'}).waitFor();
+  await page.getByText('تعذّر تحديث حالة الطلب. نعرض آخر تحديث متاح.').waitFor();
   assert.equal(await el('confirmation.div.008').count(),0,'A delayed order must not restore its original ETA after refresh');
   trackingOffline=false;
   tracked.deliveryDelayed=false;
@@ -296,7 +307,7 @@ try {
   tracked.expectedAt=new Date(await page.evaluate(()=>Date.now())+62*60_000-10_000).toISOString();
   await page.evaluate(()=>window.dispatchEvent(new Event('online')));
   await el('confirmation.div.008').filter({hasText:'62'}).waitFor();
-  assert.equal(await currentStatus.textContent(),'Waiting for branch acceptance');
+  assert.equal(await currentStatus.textContent(),'بانتظار قبول الفرع');
   assert.equal(orders.size,1,'A branch reassignment updates the original confirmation');
   tracked.status='accepted';
   const originalItems=tracked.items;
@@ -305,79 +316,79 @@ try {
     modifiers:[{optionId:'hummus',name:'حمص',quantity:2},{name:'بدون بصل',quantity:1}],
   },{name:'Side dish',qty:1,note:'Serve separately'}];
   await page.clock.fastForward(16_000);
-  await currentStatus.filter({hasText:'Preparing your order'}).waitFor({state:'attached'});
+  await currentStatus.filter({hasText:'قيد التحضير'}).waitFor({state:'attached'});
   const replacement=el('confirmation.div.018').filter({hasText:'2× Branch replacement'});
   await replacement.getByRole('listitem').filter({hasText:'2 × حمص'}).waitFor();
-  await replacement.getByText('Note: بدون ملح',{exact:true}).waitFor();
-  await el('confirmation.div.018').filter({hasText:'Side dish'}).getByText('Note: Serve separately',{exact:true}).waitFor();
+  await replacement.getByText('ملاحظة: بدون ملح',{exact:true}).waitFor();
+  await el('confirmation.div.018').filter({hasText:'Side dish'}).getByText('ملاحظة: Serve separately',{exact:true}).waitFor();
   assert.equal(await replacement.getByText('Serve separately',{exact:false}).count(),0);
   assert.equal(await replacement.getByText('سلطة لهانة',{exact:false}).count(),0);
-  assert.equal(await el('confirmation.div.018').filter({hasText:'QA meal'}).count(),0);
+  assert.equal(await el('confirmation.div.018').filter({hasText:'وجبة اختبار'}).count(),0);
   trackingOffline=true;
   await page.reload();
   await replacement.getByRole('listitem').filter({hasText:'2 × حمص'}).waitFor();
-  await replacement.getByText('Note: بدون ملح',{exact:true}).waitFor();
+  await replacement.getByText('ملاحظة: بدون ملح',{exact:true}).waitFor();
   assert.match(await el('confirmation.div.014').innerText(),/Original delivery street/);
   tracked.items=originalItems;
   await page.clock.fastForward(16_000);
-  await page.getByText('Could not refresh the order status. Showing the last available update.').waitFor();
-  assert.equal(await currentStatus.textContent(),'Preparing your order');
+  await page.getByText('تعذّر تحديث حالة الطلب. نعرض آخر تحديث متاح.').waitFor();
+  assert.equal(await currentStatus.textContent(),'قيد التحضير');
   trackingOffline=false;
   tracked.expectedAt=new Date(await page.evaluate(()=>Date.now())+10_000).toISOString();
   await page.evaluate(()=>window.dispatchEvent(new Event('online')));
-  await el('confirmation.div.008').filter({hasText:'1 min'}).waitFor();
+  await el('confirmation.div.008').filter({hasText:'1 دقيقة'}).waitFor();
   trackingOffline=true;
   const trackedBeforeDeadline=trackingRequests;
   await page.clock.fastForward(11_000);
-  await page.getByRole('status').filter({hasText:'Your order is past its estimated arrival time.'}).waitFor();
+  await page.getByRole('status').filter({hasText:'طلبك متأخر عن الوقت المتوقع.'}).waitFor();
   assert.equal(trackingRequests,trackedBeforeDeadline,'The local clock shows overdue before the next server poll');
-  assert.equal(await currentStatus.textContent(),'Preparing your order');
+  assert.equal(await currentStatus.textContent(),'قيد التحضير');
   assert.equal(await el('confirmation.div.008').count(),0);
-  await page.getByRole('button',{name:'Contact support',exact:true}).waitFor();
+  await page.getByRole('button',{name:'تواصل مع الدعم',exact:true}).waitFor();
   trackingOffline=false;
   tracked.expectedAt=new Date(await page.evaluate(()=>Date.now())+9*60_000-10_000).toISOString();
   tracked.status='dispatched';
   await page.evaluate(()=>window.dispatchEvent(new Event('online')));
-  await currentStatus.filter({hasText:'Out for delivery'}).waitFor({state:'attached'});
-  await el('confirmation.div.008').filter({hasText:'9 min'}).waitFor();
-  assert.equal(await page.getByText('Your order is past its estimated arrival time.').count(),0);
-  assert.equal(await page.getByRole('button',{name:'Contact support',exact:true}).count(),0);
+  await currentStatus.filter({hasText:'خرج للتوصيل'}).waitFor({state:'attached'});
+  await el('confirmation.div.008').filter({hasText:'9 دقيقة'}).waitFor();
+  assert.equal(await page.getByText('طلبك متأخر عن الوقت المتوقع.').count(),0);
+  assert.equal(await page.getByRole('button',{name:'تواصل مع الدعم',exact:true}).count(),0);
   tracked.status='delivered';
   await page.clock.fastForward(16_000);
-  await currentStatus.filter({hasText:'Delivered'}).waitFor({state:'attached'});
-  assert.equal(await page.locator('.cc-confirmation-steps [aria-current="step"]').textContent(),'✓Delivered');
+  await currentStatus.filter({hasText:'تم التوصيل'}).waitFor({state:'attached'});
+  assert.equal(await page.locator('.cc-confirmation-steps [aria-current="step"]').textContent(),'✓تم التوصيل');
   const stopped=trackingRequests;
   await page.clock.fastForward(45_000);
   assert.equal(trackingRequests,stopped,'Polling stops after delivery');
   trackingOffline=true;
   await page.reload();
-  await currentStatus.filter({hasText:'Delivered'}).waitFor({state:'attached'});
+  await currentStatus.filter({hasText:'تم التوصيل'}).waitFor({state:'attached'});
   assert.equal(await el('confirmation.div.008').count(),0,'Completed orders do not show an arrival estimate');
-  await page.getByText('Could not refresh the order status. Showing the last available update.').waitFor();
+  await page.getByText('تعذّر تحديث حالة الطلب. نعرض آخر تحديث متاح.').waitFor();
   trackingOffline=false;
   tracked.status='accepted';
   tracked.expectedAt=new Date(await page.evaluate(()=>Date.now())+42*60_000-10_000).toISOString();
   await el('confirmation.button.020').click();
-  await el('orders.div.009').getByRole('status').filter({hasText:'Accepted'}).waitFor();
-  await el('orders.div.005').getByText(/Expected arrival · 42 min/).waitFor();
+  await el('orders.div.009').getByRole('status').filter({hasText:'تم قبول الطلب'}).waitFor();
+  await el('orders.div.005').getByText(/الوصول المتوقع · 42 دقيقة/).waitFor();
   tracked.expectedAt=new Date(await page.evaluate(()=>Date.now())-1000).toISOString();
   await page.clock.fastForward(16_000);
-  await historyOrder.getByRole('status').filter({hasText:'Your order is past its estimated arrival time.'}).waitFor();
-  await historyOrder.getByRole('status').filter({hasText:'Accepted'}).waitFor();
-  assert.equal(await historyOrder.getByText(/Expected arrival/).count(),0);
-  await historyOrder.getByRole('button',{name:'Contact support',exact:true}).click();
+  await historyOrder.getByRole('status').filter({hasText:'طلبك متأخر عن الوقت المتوقع.'}).waitFor();
+  await historyOrder.getByRole('status').filter({hasText:'تم قبول الطلب'}).waitFor();
+  assert.equal(await historyOrder.getByText(/الوصول المتوقع/).count(),0);
+  await historyOrder.getByRole('button',{name:'تواصل مع الدعم',exact:true}).click();
   await page.getByTestId('complaint-linked-order').filter({hasText:'CC-12345'}).waitFor();
   tracked.status='cancelled';
   await page.goBack();
-  await el('orders.div.009').getByRole('status').filter({hasText:'Order cancelled'}).waitFor();
-  assert.equal(await el('orders.div.005').getByText(/Expected arrival/).count(),0);
-  await page.getByRole('button',{name:'Contact support',exact:true}).waitFor();
+  await el('orders.div.009').getByRole('status').filter({hasText:'تم إلغاء الطلب'}).waitFor();
+  assert.equal(await el('orders.div.005').getByText(/الوصول المتوقع/).count(),0);
+  await page.getByRole('button',{name:'تواصل مع الدعم',exact:true}).waitFor();
   tracked.status='failed';
   await page.goBack();
-  await currentStatus.filter({hasText:'Delivery unsuccessful'}).waitFor({state:'attached'});
+  await currentStatus.filter({hasText:'تعذّر التوصيل'}).waitFor({state:'attached'});
   assert.equal(await page.locator('.cc-confirmation-steps').count(),0);
   assert.equal(await el('confirmation.div.008').count(),0);
-  await page.getByRole('button',{name:'Contact support',exact:true}).click();
+  await page.getByRole('button',{name:'تواصل مع الدعم',exact:true}).click();
   await page.waitForURL('**/account/complaints');
   await page.getByTestId('complaint-linked-order').filter({hasText:'CC-12345'}).waitFor();
   await page.reload();
@@ -387,7 +398,7 @@ try {
     history.replaceState({...entry,complaintOrder:{...entry.complaintOrder,scope:'other-account'}},'');
   });
   await page.reload();
-  await page.getByRole('button',{name:'Other',exact:true}).waitFor();
+  await page.getByRole('button',{name:'أخرى',exact:true}).waitFor();
   assert.equal(await page.getByTestId('complaint-linked-order').count(),0);
   await page.goto(base+'/orders?lang=ar');
   await el('orders.div.009').getByRole('status').filter({hasText:'تعذر التوصيل'}).waitFor();
@@ -399,20 +410,22 @@ try {
   tracked.eta=null;
   await page.reload();
   await el('orders.div.009').getByRole('status').filter({hasText:'تأخر طلبك.'}).waitFor();
-  assert.equal(await historyOrder.getByText(/الوقت المتوقع/).count(),0);
+  assert.equal(await historyOrder.getByText(/الوصول المتوقع/).count(),0);
   tracked.deliveryDelayed=false;
   tracked.eta=64;
   console.log('PASS: a delay hides the old ETA on both screens, survives an offline refresh and clears when a new ETA arrives');
   console.log('PASS: overdue orders show linked support on both screens and Confirmation refreshes items and keeps the saved address');
   console.log('PASS: tracking advances on both screens, recovers from a dropped connection, stops after delivery and offers support for terminal failures');
-
   tracked.status='accepted';
   tracked.expectedAt=null;
+  tracked.createdAt='2026-12-02T09:00:00Z';
+  tracked.acceptedAt='2026-12-02T09:03:00Z';
+  tracked.branch='Test branch';
   orders.set('archived-for-order-links',{
     orderNo:'CC-987',status:'delivered',finalTotal:8500,
     address:{street:'Archived delivery street',area:'QA'},
     items:[{
-      name_snapshot:'Archived meal',quantity:2,item_note:'Archive note',
+      name_snapshot:'Archived meal',quantity:2,unit_price:4000,item_note:'Archive note',
       modifiers_snapshot:[
         {option_id:'retired-salad',name:'سلطة لهانة',qty:1},
         {option_id:'retired-salad',name:'سلطة لهانة',qty:2},
@@ -429,27 +442,60 @@ try {
     return route.fulfill({contentType:'application/json',body:JSON.stringify({order})});
   };
   await context.route('**/track',trackLinkedOrder);
-  await page.goto(base+'/orders?lang=en');
-  const activeLink=historyOrder.filter({hasText:'CC-12345'}).getByRole('link',{name:'Track order',exact:true});
-  const completedLink=historyOrder.filter({hasText:'CC-987'}).getByRole('link',{name:'View order',exact:true});
+  await page.goto(base+'/orders?lang=ar');
+  const activeLink=historyOrder.filter({hasText:'CC-12345'}).getByRole('link',{name:'تتبّع الطلب',exact:true});
+  const completedLink=historyOrder.filter({hasText:'CC-987'}).getByRole('link',{name:'عرض الطلب',exact:true});
   assert.equal(await activeLink.getAttribute('href'),'/orders/12345');
   assert.equal(await completedLink.getAttribute('href'),'/orders/CC-987');
   await activeLink.click();
   await page.waitForURL('**/orders/12345');
-  await currentStatus.filter({hasText:'Preparing your order'}).waitFor({state:'attached'});
-  await el('confirmation.div.014').filter({hasText:'Original delivery street'}).waitFor();
+  await page.getByRole('heading',{name:'جارٍ تحضير طلبك'}).waitFor();
+  await page.getByText('02/12/2026 · 12:00',{exact:true}).waitFor();
+  await page.getByText('Original delivery street',{exact:true}).waitFor();
+  const timeline = page.getByRole('list',{name:'حالة الطلب'});
+  assert.equal(await timeline.getByRole('listitem').count(),4);
+  await timeline.getByText('12:00',{exact:true}).waitFor();
+  await page.getByText('يتابع طلبك فرع الاختبار').waitFor();
+  const callBranch=page.getByRole('link',{name:'اتصل بالمطعم'});
+  assert.equal(await callBranch.getAttribute('href'),'tel:+12025550101');
+  await capture('H02-order-detail-active');
+  for (const [state,title,image] of [
+    ['waiting','تم استلام طلبك','H07-order-detail-received'],
+    ['accepted','جارٍ تحضير طلبك','S13-tracking-preparing'],
+    ['dispatched','طلبك في الطريق','H09-order-detail-onway'],
+    ['cancelled','ملغي','H04-order-detail-cancelled'],
+  ]) {
+    tracked.status=state;
+    if (state==='waiting') tracked.branch='Unlisted phone';
+    if (state==='accepted') tracked.branch='Test branch';
+    if (state==='dispatched') tracked.branch='Alternate branch';
+    await page.clock.fastForward(16_000);
+    await page.getByText(title,{exact:true}).first().waitFor();
+    if (state==='waiting') {
+      await page.getByText('يتابع طلبك فرع بدون رقم').waitFor();
+      assert.equal(await callBranch.count(),0);
+    }
+    if (state==='dispatched') assert.equal(await callBranch.getAttribute('href'),'tel:+12025550102');
+    await capture(image);
+    if (state==='dispatched') await capture('S14-tracking-on-the-way');
+  }
+  console.log('PASS tracking hides Call for a branch without a number and dials the newly assigned branch after a transfer');
+  tracked.status='accepted';
   await page.reload();
-  await currentStatus.filter({hasText:'Preparing your order'}).waitFor({state:'attached'});
+  await page.getByRole('heading',{name:'جارٍ تحضير طلبك'}).waitFor();
   await page.goBack();
   await activeLink.waitFor();
   const newTab=await context.newPage();
   await newTab.goto(base+await completedLink.getAttribute('href'));
-  await newTab.getByText('2× Archived meal',{exact:true}).waitFor();
+  await newTab.getByText('Archived meal',{exact:true}).waitFor();
+  await newTab.getByText('×2',{exact:true}).waitFor();
+  await newTab.getByText('8,000 د.ع',{exact:true}).waitFor();
   await newTab.getByText('Archived delivery street',{exact:false}).waitFor();
   await newTab.getByRole('listitem').filter({hasText:'3 × سلطة لهانة'}).waitFor();
   await newTab.getByRole('listitem').filter({hasText:'1 × حمص'}).waitFor();
   await newTab.getByText(/(?:Note|ملاحظة): Archive note/).waitFor();
   assert.equal(await newTab.locator('[data-cc-element="confirmation.div.008"]').count(),0);
+  await capture('H03-order-detail-delivered',newTab);
   await newTab.close();
 
   const linkGuest=await browser.newContext({viewport:{width:430,height:900}});
@@ -457,30 +503,30 @@ try {
   await linkGuest.route('**/track',trackLinkedOrder);
   const linked=await linkGuest.newPage();
   try {
-    await linked.goto(base+'/orders/CC-987?lang=en');
+    await linked.goto(base+'/orders/CC-987?lang=ar');
     await linked.waitForURL('**/sign-in?order=CC-987');
     await linked.reload();
     await linked.locator('input[autocomplete="tel-national"]').fill('0770 123 4567');
-    await linked.getByRole('button',{name:'Send code',exact:true}).click();
+    await linked.getByRole('button',{name:'أرسل الرمز',exact:true}).click();
     await linked.waitForURL('**/verify-phone?order=CC-987');
     await linked.reload();
     await linked.waitForURL('**/sign-in?order=CC-987');
     await linked.locator('input[autocomplete="tel-national"]').fill('0770 123 4567');
-    await linked.getByRole('button',{name:'Send code',exact:true}).click();
+    await linked.getByRole('button',{name:'أرسل الرمز',exact:true}).click();
     await linked.locator('input[autocomplete="one-time-code"]').fill('314159');
-    await linked.getByRole('button',{name:'Verify and continue',exact:true}).click();
+    await linked.getByRole('button',{name:'تحقّق وابدأ',exact:true}).click();
     await linked.waitForURL('**/orders/CC-987');
-    await linked.getByText('2× Archived meal',{exact:true}).waitFor();
+    await linked.getByText('Archived meal',{exact:true}).waitFor();
 
     const accountTab=await linkGuest.newPage();
     await accountTab.goto(base+'/menu');
     await accountTab.evaluate(()=>localStorage.setItem('cc.customer.session.v1',JSON.stringify({
       access_token:'other-account-fixture',expires_at:Date.now()/1000+3600,user:{id:'different-qa-account'},
     })));
-    const blocked=linked.getByRole('status').filter({hasText:'This order is unavailable for this account.'});
+    const blocked=linked.getByRole('status').filter({hasText:'هذا الطلب غير متاح لهذا الحساب.'});
     await blocked.waitFor();
     assert.equal(await linked.getByText('Archived delivery street',{exact:false}).count(),0);
-    assert.equal(await linked.getByText('2× Archived meal',{exact:true}).count(),0);
+    assert.equal(await linked.getByText('Archived meal',{exact:true}).count(),0);
     await linked.goto(base+'/orders/missing-order');
     await blocked.waitFor();
   } finally {
@@ -490,6 +536,10 @@ try {
   orders.delete('archived-for-order-links');
   console.log('PASS: Order History opens the right active or completed order after refresh, in a new tab and after sign-in, while other accounts are blocked.');
   console.log('PASS: saved portions and per-item notes appear after checkout, approval, offline refresh and reopening a historical order.');
+  if (process.argv.includes('--order-tracking')) {
+    assert.deepEqual(errors, []);
+    return;
+  }
 
   const historyRows=Array.from({length:105},(_,i)=>{
     const orderNo=String(51105-i);
@@ -1316,7 +1366,8 @@ try {
   await notificationSwitch.click();
   assert.equal(await notificationSwitch.getAttribute('aria-checked'),'false');
   await page.getByRole('button',{name:'Edit',exact:true}).click();
-  await page.getByRole('textbox',{name:'Name',exact:true}).fill('QA Revised');
+  await page.getByLabel('الاسم الأول').fill('QA');
+  await page.getByLabel('الاسم الأخير').fill('Revised');
   assert.equal(await page.getByRole('textbox',{name:/Phone/}).getAttribute('readonly'),'');
   await page.getByRole('button',{name:'Save changes',exact:true}).click();
   await page.getByText('QA Revised',{exact:true}).waitFor();
@@ -1487,7 +1538,8 @@ try {
   await guestPage.getByRole('button',{name:'Verify and continue',exact:true}).click();
   await guestPage.getByRole('heading',{name:'Complete your account'}).waitFor();
   await guestPage.reload();
-  await guestPage.locator('input[autocomplete="name"]').fill('Fixture Customer');
+  await guestPage.getByLabel('الاسم الأول').fill('Fixture');
+  await guestPage.getByLabel('الاسم الأخير').fill('Customer');
   deliveryUnavailable=true;
   await guestPage.getByRole('button',{name:'Save and continue',exact:true}).click();
   await guestPage.getByRole('alert').filter({hasText:'Delivery is temporarily unavailable for this address'}).waitFor();
@@ -1520,7 +1572,7 @@ try {
     await capture('19-candidate-orders');
     await page.goto(base+'/account/edit-profile?lang=ar');
     await page.getByRole('heading',{level:1}).waitFor();
-    await page.waitForFunction(()=>document.querySelector('.cc-profile-edit input[autocomplete="name"]')?.value==='QA Revised');
+    await page.waitForFunction(()=>document.querySelector('.cc-profile-edit input[autocomplete="family-name"]')?.value==='Revised');
     await capture('22-candidate-edit-profile');
     await page.goto(base+'/account?lang=ar');
     await el('account.button.005').click();
@@ -1597,4 +1649,6 @@ try {
   assert.equal(await inbox.locator('.online-complaint-row').count(),0);
   console.log('PASS: staff inbox counts, claims, opens a private photo, resolves and clears data at sign-out');
   assert.deepEqual(errors,[]);
-} finally {await browser.close();await new Promise(r=>server.close(r));}
+}
+try { await runScenarios(); }
+finally {await browser.close();await new Promise(r=>server.close(r));}

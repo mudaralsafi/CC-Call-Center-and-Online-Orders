@@ -64,7 +64,7 @@ export default {
   'cart.saveItem': 'حفظ التغييرات',
   'profile.edit': 'معلوماتي',
   'profile.name': 'الاسم',
-  'profile.phoneHint': 'إذا غيّرت الرقم نرسل رمز تحقق للرقم الجديد',
+  'profile.phoneHint': 'هذا هو رقم واتساب المعتمد لتسجيل الدخول. لا يمكن تغييره من هنا.',
   'profile.optionalEmail': 'البريد الإلكتروني (اختياري)',
   'profile.save': 'احفظ التغييرات',
   'sheet.close': 'إغلاق',

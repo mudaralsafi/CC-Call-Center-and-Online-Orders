@@ -3,21 +3,29 @@ import type { ViewModel } from '../app/types';
 
 export function AddressPicker({ v }: { v: ViewModel }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const closeTimer = useRef<number>();
   const T = v.t;
   useLayoutEffect(() => {
     const sheet = dialog.current;
     sheet?.showModal();
-    return () => sheet?.close();
+    return () => { window.clearTimeout(closeTimer.current); sheet?.close(); };
   }, []);
 
+  function close() {
+    if (closeTimer.current !== undefined) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { v.closeAddressPicker(); return; }
+    dialog.current?.setAttribute('data-closing', '');
+    closeTimer.current = window.setTimeout(v.closeAddressPicker, 240);
+  }
+
   return <dialog ref={dialog} className="cc-address-picker" aria-labelledby="cc-address-picker-title"
-    onCancel={(event) => { event.preventDefault(); v.closeAddressPicker(); }}
-    onClick={(event) => { if (event.currentTarget === event.target) v.closeAddressPicker(); }}>
+    onCancel={(event) => { event.preventDefault(); close(); }}
+    onClick={(event) => { if (event.currentTarget === event.target) close(); }}>
     <div className="cc-address-picker-body">
       <span className="cc-sheet-handle" aria-hidden="true" />
       <header>
         <h2 id="cc-address-picker-title">{T['common.deliverTo']}</h2>
-        <button type="button" className="cc-sheet-close" onClick={v.closeAddressPicker} aria-label={T['sheet.close']} autoFocus>
+        <button type="button" className="cc-sheet-close" onClick={close} aria-label={T['sheet.close']} autoFocus>
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
         </button>
       </header>

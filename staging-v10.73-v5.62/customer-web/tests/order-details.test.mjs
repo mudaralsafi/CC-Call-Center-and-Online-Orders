@@ -15,10 +15,10 @@ test('saved item labels, modifier quantities and notes are used without consulti
   ], () => assert.fail('Stored names must be used even when the menu changes'));
   assert.deepEqual(details, [
     {
-      title: '2× مقبلات وسط', note: 'بدون ملح',
+      title: '2× مقبلات وسط', name: 'مقبلات وسط', quantity: 2, amount: undefined, note: 'بدون ملح',
       modifiers: [{ name: 'سلطة لهانة', quantity: 3 }, { name: 'حمص', quantity: 1 }],
     },
-    { title: 'مشروب', modifiers: [], note: '' },
+    { title: 'مشروب', name: 'مشروب', quantity: 1, amount: undefined, modifiers: [], note: '' },
   ]);
 });
 
@@ -35,7 +35,7 @@ test('historical item fields and repeated selections retain the exact saved coun
     ],
   }], () => ({ name: 'Current menu name', modifierName: id => id === 'known' ? 'Known option' : '' }));
   assert.deepEqual(details, [{
-    title: '2× Archived platter', note: 'Serve separately',
+    title: '2× Archived platter', name: 'Archived platter', quantity: 2, amount: undefined, note: 'Serve separately',
     modifiers: [
       { name: 'Retired selection', quantity: 3 },
       { name: 'Without onions', quantity: 1 },

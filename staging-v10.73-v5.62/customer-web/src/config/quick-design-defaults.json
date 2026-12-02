@@ -1,0 +1,169 @@
+{
+  "brand": {
+    "name": "ستي سنتر",
+    "accent": "#d42a10",
+    "logo": ""
+  },
+  "features": {
+    "poster": true,
+    "featuredBanner": true,
+    "search": true,
+    "upsell": true,
+    "promoCodes": true,
+    "savedAddresses": true,
+    "guestCheckout": true
+  },
+  "home": {
+    "offerWeek": {
+      "on": true,
+      "item": "طبق ستي سنتر"
+    },
+    "offers": [
+      {
+        "on": true,
+        "tag": "عرض اليوم",
+        "title": "خصم 20% على كل البيتزا",
+        "sub": "لحد نهاية الأسبوع",
+        "btn": "اطلب الآن",
+        "link": "cat:6",
+        "style": "red",
+        "photoCat": 6,
+        "img": ""
+      },
+      {
+        "on": true,
+        "tag": "عروض الويكند",
+        "title": "وجبات العائلة بسعر خاص",
+        "sub": "كل خميس وجمعة",
+        "btn": "تصفّح القائمة",
+        "link": "menu",
+        "style": "white",
+        "photoCat": 8,
+        "img": ""
+      }
+    ],
+    "codeSlide": true,
+    "rows": [
+      {
+        "on": true,
+        "title": "الأكثر طلباً",
+        "sub": "",
+        "badge": "الأكثر طلباً",
+        "tint": false,
+        "items": [
+          "كنتاكي 5 قطع",
+          "بيتزا بيبروني",
+          "ساندويتش شاورما لحم",
+          "ريزو كلاسيك",
+          "تويستر",
+          "زنجر"
+        ]
+      },
+      {
+        "on": true,
+        "title": "للعائلة",
+        "sub": "أطباق وأحجام تكفي الجَمعة",
+        "badge": "للعائلة",
+        "tint": true,
+        "items": [
+          "طبق ستي سنتر",
+          "كنتاكي 10 قطع",
+          "كيلو شاورما لحم",
+          "كيلو شاورما دجاج",
+          "وجبة سكالوب"
+        ]
+      },
+      {
+        "on": true,
+        "title": "جديد المنيو",
+        "sub": "",
+        "badge": "جديد",
+        "tint": false,
+        "items": [
+          "وجبة صحية",
+          "سلطة سيزر",
+          "لازانيا",
+          "خبز بالثوم"
+        ]
+      }
+    ]
+  },
+  "coupon": {
+    "on": true,
+    "code": "CENTER10",
+    "percent": 10,
+    "minOrder": 15000,
+    "title": "",
+    "details": "لغاية 31 ديسمبر",
+    "screens": "الرئيسية فقط",
+    "closable": false
+  },
+  "promo": {
+    "codes": []
+  },
+  "upsell": {
+    "sides": "",
+    "drinks": "",
+    "rules": "كنتاكي = بطاطا بالجبن، 5 صمون كنتاكي ; شاورما = بطاطا كبير"
+  },
+  "ordering": {
+    "minOrder": 0,
+    "freeDeliveryOver": 0,
+    "addonMax": 10,
+    "itemNoteMaxLength": 150,
+    "orderNoteMaxLength": 150,
+    "busyMessage": ""
+  },
+  "hours": {
+    "auto": false,
+    "open": "11:00",
+    "close": "02:00",
+    "off": [],
+    "closedNow": false,
+    "msg": ""
+  },
+  "payment": {
+    "cashLabel": "نقداً عند التوصيل"
+  },
+  "account": {
+    "askDob": true,
+    "askSex": true
+  },
+  "contact": {
+    "phone": "0780 000 0000"
+  },
+  "complaints": {
+    "types": [
+      "تأخير بالتوصيل",
+      "الطلب ناقص أو غلط",
+      "جودة الأكل",
+      "تعامل السائق",
+      "مشكلة بالتطبيق",
+      "اقتراح",
+      "أخرى"
+    ]
+  },
+  "splash": {
+    "ms": 1800,
+    "sec": 1.8
+  },
+  "legal": {
+    "show": true
+  },
+  "copy": {
+    "offersTitle": "العروض",
+    "catsTitle": "شنو تحب اليوم؟",
+    "menuSearchPh": "ابحث عن أكلة… شاورما، زنجر، بيتزا",
+    "checkoutLabel": "تابع للدفع",
+    "welcomeSignin": "تسجيل الدخول برقم الهاتف",
+    "welcomeGuest": "تصفّح كضيف",
+    "emptyCartTitle": "السلة فارغة",
+    "emptyCartBody": "اختر شي من قائمة الطعام ونوصله لباب البيت.",
+    "itemNotesTitle": "طلبات خاصة",
+    "itemNotesHint": "نمرر ملاحظتك للمطبخ ونسوي المستطاع، بس ما نكدر نضمنها.",
+    "noResults": "ما لقينا شي",
+    "outsideZone": "ما لقينا هاي المنطقة",
+    "promoTitle": "وفّر على طلبك",
+    "promoPlaceholder": "عندك كود؟ اكتبه هنا"
+  }
+}

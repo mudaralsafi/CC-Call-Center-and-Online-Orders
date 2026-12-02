@@ -3,10 +3,14 @@ const fs=require('fs'),path=require('path'),assert=require('node:assert/strict')
 const read=file=>fs.readFileSync(path.join(__dirname,file),'utf8');
 const html=read('index.html'),admin=read('customer_channel_admin.js'),app=read('app.js'),i18n=read('i18n.js');
 const links=[...html.matchAll(/data-customer-admin-url="([^"]+)"/g)];
-assert.equal(links.length,1);
-assert.equal(links[0][1],'https://city-center-customer-web-staging.netlify.app/admin');
+assert.deepEqual(links.map(([,url])=>url),[
+  'https://city-center-customer-web-staging.netlify.app/admin',
+  'https://city-center-customer-web-staging.netlify.app/admin/quick-settings',
+]);
 assert.ok(i18n.includes("'Design & Content':'التصميم والمحتوى'"));
-assert.match(app,/function openStorefrontEditor\(\)\{\s*if\(currentRole\(\)!=='Admin'\)return;[\s\S]*?window\.open\(shortcut\.dataset\.customerAdminUrl,'_blank','noopener,noreferrer'\)/);
+assert.ok(i18n.includes("'Website Quick Settings':'الإعدادات السريعة للموقع'"));
+assert.match(app,/function openStorefrontEditor\(shortcut=.*\)\{\s*if\(currentRole\(\)!=='Admin'\)return;[\s\S]*?window\.open\(shortcut\.dataset\.customerAdminUrl,'_blank','noopener,noreferrer'\)/);
+assert.match(app,/openStorefrontEditor\(button\)/);
 assert.ok(!/data-customer-channel-tab="(?:home|design)"/.test(html));
 assert.ok(!/data-cc-(?:save-theme|upload-theme-asset|save-home-card|upload-home-card)/.test(admin));
 assert.ok(html.includes('id="menuCatalog"')&&html.includes('id="editItemWebsite"'),'Online items must remain available in the unified Menu & Prices');
@@ -28,4 +32,4 @@ for(const tab of ['home','design']){
   context.window.CCCustomerChannelAdmin.setTab(tab);
   assert.equal(context.window.CCCustomerChannelAdmin.getTab(),'overview');
 }
-console.log('PASS customer design has one Staging editor shortcut; operational pages and legacy-tab fallback remain safe.');
+console.log('PASS both customer website editor shortcuts target Staging; operational pages and legacy-tab fallback remain safe.');

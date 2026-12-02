@@ -40,6 +40,7 @@ type BootstrapPayload = BootstrapData & {
   homeCardsManaged: boolean;
   theme: Record<string, unknown> | null;
   siteConfig: Record<string, unknown> | null;
+  notificationsAvailable: boolean;
 };
 
 let lastGoodPayload: BootstrapPayload | null = null;
@@ -95,7 +96,7 @@ async function fetchTheme() {
 
 async function fetchLocalizedChannelNames() {
   const [branchResponse, areaResponse] = await Promise.all([
-    rest(`cc_channel_branches?select=branch_id,name_en,name_ar&channel_code=eq.${CUSTOMER_CHANNEL}`),
+    rest(`cc_channel_branches?select=branch_id,name_en,name_ar,support_phone&channel_code=eq.${CUSTOMER_CHANNEL}`),
     rest(`cc_channel_delivery_areas?select=id,name_en,name_ar&channel_code=eq.${CUSTOMER_CHANNEL}`),
   ]);
   if (!branchResponse.ok || !areaResponse.ok) throw new Error("Localized channel names could not be loaded");
@@ -160,6 +161,7 @@ async function loadBootstrap() {
           siteConfig: theme?.published_config && typeof theme.published_config === "object"
             ? theme.published_config as Record<string, unknown>
             : null,
+          notificationsAvailable: Boolean(Deno.env.get("CUSTOMER_PUSH_PUBLIC_KEY")),
           ...data,
         };
         lastGoodPayload = payload;
@@ -177,14 +179,28 @@ Deno.serve(async (req) => {
   const parts = new URL(req.url).pathname.split("/").filter(Boolean);
   const path = parts[parts.length - 1] || "bootstrap";
   const action = path === "city-center-customer-public-api" ? "bootstrap" : path;
+  if (action === "site-config") {
+    if (req.method !== "GET") return json({ error: "Method not allowed" }, 405, noStore);
+    try {
+      const theme = await fetchTheme();
+      const publication = theme?.published_at || theme?.updated_at || "initial";
+      if (new URL(req.url).searchParams.get("revision") === publication) {
+        return new Response(null, { status: 204, headers: { ...cors, ...noStore } });
+      }
+      return json({ config: theme?.published_config ?? null, revision: publication }, 200, noStore);
+    } catch (error) {
+      console.error("Could not read published design", error);
+      return json({ error: "Published design is temporarily unavailable" }, 503, noStore);
+    }
+  }
   if (action === "ordering-status") {
     if (req.method !== "GET") return json({ error: "Method not allowed" }, 405, noStore);
     try {
-      const response = await rest(`cc_sales_channels?select=active&code=eq.${CUSTOMER_CHANNEL}&limit=1`);
+      const response = await rest("rpc/cc_customer_website_is_open_v1", { method: "POST", body: "{}" });
       if (!response.ok) throw new Error(`Ordering status read failed (${response.status})`);
-      const rows = await response.json();
-      if (!Array.isArray(rows) || typeof rows[0]?.active !== "boolean") throw new Error("Customer channel status is missing");
-      return json({ acceptingOrders: rows[0].active }, 200, noStore);
+      const acceptingOrders = await response.json();
+      if (typeof acceptingOrders !== "boolean") throw new Error("Customer channel status is missing");
+      return json({ acceptingOrders }, 200, noStore);
     } catch (error) {
       console.error("Customer ordering status read failed", error);
       return json({ error: "Ordering status is temporarily unavailable" }, 503, noStore);

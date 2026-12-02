@@ -44,10 +44,9 @@ export const adminGroups: AdminGroup[] = [
         help: L('يستخدم للأزرار الرئيسية والبوستر والشرائط.', 'Used for primary buttons, the poster and badges.') },
       { path: 'brand.currency', kind: 'l10n-text', label: L('رمز العملة', 'Currency symbol') },
       { path: 'assets["brand.logo"]', kind: 'asset', slot: 'brand.logo', label: L('الشعار', 'Logo') },
-      { path: 'locale.default', kind: 'select', label: L('اللغة الافتراضية', 'Default language'),
-        options: [{ value: 'ar', label: L('العربية', 'Arabic') }, { value: 'en', label: L('الإنجليزية', 'English') }] },
     ],
   },
+  { id: 'website-settings', label: L('إعدادات الموقع', 'Website settings'), page: L('كل الصفحات', 'All pages'), fields: [] },
   {
     id: 'theme', label: L('الألوان والخطوط', 'Colours & type'), page: L('كل الصفحات', 'All pages'),
     fields: [

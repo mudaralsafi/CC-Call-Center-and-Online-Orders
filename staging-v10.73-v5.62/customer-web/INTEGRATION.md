@@ -8,7 +8,7 @@ areas, routing, quotes, orders and status.
 
 1. `city-center-customer-public-api/bootstrap` supplies the normalized customer-web
    catalog plus the published presentation configuration.
-2. Supabase Auth signs in customers with email and password.
+2. Supabase Auth verifies the customer's phone number with a six-digit WhatsApp code.
 3. `city-center-customer-api/profile`, `addresses`, `quote`, `create-order`, `orders`
    and `track` handle the authenticated customer workflow.
 4. The secure quote calculates prices, delivery charge, promotion, ETA and branch.
@@ -19,18 +19,35 @@ areas, routing, quotes, orders and status.
 
 The browser never submits its own branch assignment or trusted total.
 
-## Admin split, one account
+## Website settings
 
-- `/admin` on the customer site manages presentation: every customer-facing translation,
-  brand/logo asset, colors, fonts, sizes, spacing, page sections, visibility switches,
-  ordering and customer product/category card images.
-- Menu names, SKUs, prices, availability, modifiers, branches, providers, delivery areas,
-  delivery charges and ETA stay in the existing Staging Customer Web administration page.
-- Both use the same existing Staging admin username and password.
+- `/admin/quick-settings` publishes valid changes automatically.
+- `/admin` stores drafts and renders them in an embedded copy of the storefront.
+  Publishing keeps unrelated changes from Quick Settings. The editor asks the owner
+  to resolve conflicting edits before publishing.
+- The Edge Function checks the current owner ID for both editors and for media uploads.
+  Both use the existing owner's staff username and password.
+- The main system still owns products, prices, modifiers, branches and delivery areas.
+  The website settings can publish web-specific hours, minimums, free delivery and promo codes.
 
-Draft presentation settings are stored in `draft_config`. Customers see only
-`published_config`. Image bytes are uploaded to the existing Staging asset service and
-only their public URLs are stored in the configuration.
+Draft settings keep their publication base in `draft_config`. Customers receive
+`published_config` through the public API. A published change reaches other visible
+customer tabs without a reload. The app refreshes on tab focus, reconnect and at
+five-second intervals. Image uploads store URLs in the configuration.
+
+### Staging configuration
+
+- Set `CUSTOMER_WEB_OWNER_ID` to the owner's existing staff UUID in Supabase Edge Function secrets.
+- Staging uses OpenStreetMap for the address picker. Leave
+  `VITE_GOOGLE_MAPS_BROWSER_KEY` unset in the Staging build environment.
+- Configure `CUSTOMER_PUSH_PUBLIC_KEY`, `CUSTOMER_PUSH_PRIVATE_KEY`,
+  `CUSTOMER_PUSH_SUBJECT`, and `CUSTOMER_PUSH_WORKER_KEY` in Supabase Edge Function secrets.
+  Vault entries `cc_customer_push_worker_url` and `cc_customer_push_worker_key` identify
+  and authorize the notification worker. The queue remains idle until the worker is configured.
+- Apply the website settings and notification migrations before deploying the corresponding
+  Edge Functions. Verify both editors and the customer site's phone, checkout, and delivery flows together.
+- The legal screens use the supplied draft copy. The owner must replace its bracketed
+  placeholders and approve the final text before a production release.
 
 ## Environment boundary
 

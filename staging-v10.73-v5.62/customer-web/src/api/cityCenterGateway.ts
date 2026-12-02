@@ -40,6 +40,9 @@ export interface CustomerProfile {
   lastName: string;
   vip: boolean;
   canOrder: boolean;
+  birthDate?: string | null;
+  contactEmail?: string | null;
+  gender?: 'male' | 'female' | null;
 }
 
 export interface CustomerAddress {
@@ -92,6 +95,9 @@ export interface CustomerOrder {
   stateUpdatedAt?: string | null;
   address?: OrderDeliveryAddress;
   finalTotal?: number;
+  subtotal?: number;
+  deliveryFee?: number;
+  discount?: number;
   total?: number;
   createdAt?: string;
   acceptedAt?: string | null;
@@ -195,7 +201,7 @@ function designOverrides(values: object, defaults: object): JsonObject {
 }
 
 function storedDesign(config: CCConfig) {
-  const { brand, theme, locale, copy, elements, ordering, features, sections, assets } = config;
+  const { brand, theme, locale, copy, elements, ordering, features, sections, assets, quickDesign } = config;
   return {
     schemaVersion: config.schemaVersion,
     version: config.version,
@@ -204,6 +210,7 @@ function storedDesign(config: CCConfig) {
     locale: designOverrides(locale, defaultConfig.locale),
     copy: designOverrides(copy, defaultConfig.copy),
     elements,
+    quickDesign,
     ordering: designOverrides({
       addonMax: ordering.addonMax,
       itemNoteMaxLength: ordering.itemNoteMaxLength,
@@ -337,6 +344,7 @@ function mapBackendContent(base: CCConfig, payload: JsonObject): CCConfig {
   config.areas = areaRows.filter((row) => row.active !== false).map((row, index) => ({
     key: String(row.id),
     routingKey: String(row.area || row.name_en || row.name_ar || ''),
+    primaryBranchId: row.primary_branch_id ? String(row.primary_branch_id) : undefined,
     hasPublishedBoundary: row.has_published_boundary === true,
     name: l10n(row),
     deliveryFee: Number(row.delivery_fee || 0),
@@ -352,21 +360,24 @@ function mapBackendContent(base: CCConfig, payload: JsonObject): CCConfig {
   const settings = payload.settings || {};
   // Business values always come from the channel. Presentation overrides survive reloads.
   if (!config.brand.name.ar && !config.brand.name.en) config.brand.name = l10n(settings);
-  config.ordering.minOrder = Number(settings.default_min_order ?? 0);
+  config.ordering.minOrder = Math.max(Number(settings.default_min_order ?? 0), config.quickDesign?.cart.minOrder ?? 0);
   config.features.delivery = config.features.delivery !== false && (Array.isArray(payload.services) ? payload.services.includes('delivery') : true);
   config.features.pickup = config.features.pickup === true && Array.isArray(payload.services) && payload.services.includes('pickup');
   config.features.scheduledOrders = Boolean(settings.allow_scheduled_orders);
   config.features.cardPayment = Array.isArray(payload.paymentMethods) && payload.paymentMethods.includes('card');
+  config.features.notificationsAvailable = payload.notificationsAvailable === true;
   const promotion = Array.isArray(payload.promotions) ? payload.promotions.find((row: JsonObject) => row.active !== false) : null;
   if (promotion) {
     config.payment.promo.enabled = config.payment.promo.enabled !== false;
     config.payment.promo.code = String(promotion.code || '');
     config.payment.promo.percent = Number(promotion.discount_value || promotion.percent || 0);
   } else {
-    config.payment.promo.enabled = false;
+    const hasWebsitePromo = Boolean(config.quickDesign?.promo.codes.some((code) => code.on) ||
+      (config.quickDesign?.coupon.code && config.quickDesign.coupon.percent > 0));
+    config.payment.promo.enabled = hasWebsitePromo;
   }
   // The appearance editor never publishes invented fees, promotions or prices.
-  config.ordering.freeDeliveryOver = 0;
+  config.ordering.freeDeliveryOver = config.quickDesign?.cart.freeDeliveryOver ?? 0;
   config.updatedAt = String(payload.generatedAt || new Date().toISOString());
 
   return config;
@@ -390,13 +401,25 @@ function applyLegacyTheme(config: CCConfig, theme: JsonObject | null | undefined
   return out;
 }
 
-export async function loadCustomerConfig(): Promise<CCConfig> {
+export async function loadCustomerConfig(theme?: { config: unknown }): Promise<CCConfig> {
   const payload = await getBootstrap();
-  const stored = payload.siteConfig || payload.theme?.published_config;
+  const stored = theme ? theme.config : payload.siteConfig || payload.theme?.published_config;
   const foundation = stored && typeof stored === 'object'
     ? mergeObjects(defaultConfig, stored)
     : applyLegacyTheme(defaultConfig, payload.theme);
   return mapBackendContent(foundation, payload);
+}
+
+export async function refreshPublishedDesign(revision: string, signal: AbortSignal) {
+  const url = runtime().publicApi.replace(/\/$/, '').replace(/\/bootstrap$/, '');
+  if (!url) return null;
+  const response = await fetch(`${url}/site-config?revision=${encodeURIComponent(revision)}`, {
+    headers: publicHeaders(), cache: 'no-store', signal,
+  });
+  if (response.status === 204) return null;
+  const body = await responseJson(response);
+  if (typeof body.revision !== 'string') return null;
+  return { revision: body.revision, config: await loadCustomerConfig({ config: body.config }) };
 }
 
 export function readCustomerSession(): CustomerSession | null {
@@ -534,26 +557,50 @@ export async function adminRequest<T = JsonObject>(action: string, init: { metho
   return responseJson(response) as Promise<T>;
 }
 
+export interface DesignRevision {
+  publishedAt: string | null;
+  draftUpdatedAt: string | null;
+}
+
+export async function loadDesignState(kind: 'published' | 'draft') {
+  const [body, bootstrap] = await Promise.all([
+    adminRequest<Partial<DesignRevision> & { config?: CCConfig | null; base?: CCConfig | null; published?: CCConfig | null }>(
+      kind === 'draft' ? 'site-config-draft' : 'site-config', { method: 'GET' }),
+    getBootstrap(),
+  ]);
+  const hydrate = (raw?: CCConfig | null) => mapBackendContent(
+    raw ? mergeObjects(defaultConfig, raw) : applyLegacyTheme(defaultConfig, bootstrap.theme), bootstrap,
+  );
+  return {
+    config: hydrate(body.config),
+    base: hydrate(body.base === undefined ? body.config : body.base),
+    published: hydrate(body.published === undefined ? body.config : body.published),
+    branches: Array.isArray(bootstrap.branches) ? bootstrap.branches : [],
+    revision: { publishedAt: body.publishedAt ?? null, draftUpdatedAt: body.draftUpdatedAt ?? null },
+  };
+}
+
 export async function loadAdminConfig(kind: 'published' | 'draft') {
-  const body = await adminRequest<{ config?: CCConfig | null }>(kind === 'draft' ? 'site-config-draft' : 'site-config', { method: 'GET' });
-  const bootstrap = await getBootstrap(true);
-  const foundation = body.config ? mergeObjects(defaultConfig, body.config) : applyLegacyTheme(defaultConfig, bootstrap.theme);
-  return mapBackendContent(foundation, bootstrap);
+  return (await loadDesignState(kind)).config;
 }
 
-export async function saveAdminDraft(config: CCConfig) {
-  await adminRequest('site-config-draft', { method: 'PUT', body: { config: storedDesign(config) } });
+export async function saveAdminDraft(config: CCConfig, revision?: DesignRevision) {
+  return adminRequest<DesignRevision>('site-config-draft', {
+    method: 'PUT', body: { config: storedDesign(config), ...(revision ?? (await loadDesignState('draft')).revision) },
+  });
 }
 
-export async function publishAdminConfig(config: CCConfig) {
-  await adminRequest('site-config-publish', { method: 'POST', body: { config: storedDesign(config) } });
+export async function publishAdminConfig(config: CCConfig, revision?: DesignRevision, quick = false) {
+  const saved = await adminRequest<DesignRevision>(quick ? 'site-config-quick' : 'site-config-publish', {
+    method: 'POST', body: { config: storedDesign(config), ...(revision ?? (await loadDesignState('draft')).revision) },
+  });
   bootstrapPromise = null;
-}
-
-export async function resetAdminConfig() {
-  await adminRequest('site-config-reset', { method: 'POST', body: {} });
-  bootstrapPromise = null;
-  return loadAdminConfig('draft');
+  if (typeof BroadcastChannel !== 'undefined') {
+    const channel = new BroadcastChannel('cc.published-design');
+    channel.postMessage('published');
+    channel.close();
+  }
+  return saved;
 }
 
 export async function uploadAdminAsset(file: File, slot: string) {

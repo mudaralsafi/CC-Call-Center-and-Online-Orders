@@ -5,14 +5,14 @@ import { createServer } from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { loadTS } from './support/load-ts.mjs';
 const require=createRequire(import.meta.url);
 const {chromium,expect}=require(process.env.CC_PLAYWRIGHT_MODULE || '@playwright/test');
 const root=path.resolve(import.meta.dirname,'..'),dist=path.join(root,'dist'),out=path.join(root,'test-results/settings');
 await fs.mkdir(out,{recursive:true});
-const {defaultConfig}=loadTS('src/config/defaultConfig.ts');
-const original=structuredClone(defaultConfig);
-let draft=structuredClone(original),published=structuredClone(original),failPublish=false,uploaded=0;
+let draft=null,draftBase=null,published=null,failPublish=false,uploaded=0;
+let draftUpdatedAt=null,publishedAt=null,writes=0;
+const stamp=()=>new Date(Date.UTC(2026,11,2,9,0,writes++)).toISOString();
+const revisions=()=>({draftUpdatedAt,publishedAt});
 const payload=()=>({siteConfig:published,categories:[
   {id:'qa-category',name_ar:'وجبات الاختبار',name_en:'Test meals'},
   {id:'qa-burger',name_ar:'بركر',name_en:'Burger'},
@@ -47,12 +47,23 @@ async function fixtures(context){
   let data={},status=200;
   if(action==='city-center-customer-public-api')data=payload();
   else if(action==='ordering-status')data={acceptingOrders:true};
+  else if(action==='site-config'&&url.pathname.includes('public-api'))data={config:published,revision:publishedAt||'initial'};
   else if(action==='site-config-draft'){
-   if(request.method()==='PUT')draft=JSON.parse(request.postData()).config;
-   data={config:draft};
+   if(request.method()==='PUT'){
+    const body=request.postDataJSON();
+    assert.equal(body.draftUpdatedAt,draftUpdatedAt);
+    assert.equal(body.publishedAt,publishedAt);
+    if(!draft)draftBase=published;
+    draft=body.config;
+    draftUpdatedAt=stamp();
+    data=revisions();
+   }else data={config:draft??published,base:draft?draftBase:published,published,...revisions()};
   }else if(action==='site-config-publish'){
+   const body=request.postDataJSON();
+   assert.equal(body.draftUpdatedAt,draftUpdatedAt);
+   assert.equal(body.publishedAt,publishedAt);
    if(failPublish){status=503;data={error:'QA unavailable'};}
-   else {published=JSON.parse(request.postData()).config;draft=structuredClone(published);data={config:published};}
+   else {published=body.config;draft=draftBase=null;publishedAt=stamp();draftUpdatedAt=publishedAt;data=revisions();}
   }else if(action==='theme-asset'){
    uploaded++;
    const asset=request.postDataBuffer()?.includes(Buffer.from('filename="hero-food.webp"'))?'hero-food.webp':'logo-tight.png';
@@ -117,46 +128,44 @@ try {
   assert.equal(await page.locator('.cc-item-hero').evaluate(el=>el.offsetHeight),290);
   const field=page.locator('[data-cc-element="item.textarea.048"]');await field.fill('اختبار');await field.focus();
   assert.ok(await field.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=16));assert.equal(await page.evaluate(()=>visualViewport.scale),1);
-  await page.goto(base+'/account?lang=en');await page.locator('[data-screen-label="Account"]').waitFor();assert.equal(await page.locator('html').getAttribute('dir'),'ltr');
+  await page.goto(base+'/account?lang=en');await page.locator('[data-screen-label="Account"]').waitFor();assert.equal(await page.locator('html').getAttribute('dir'),'rtl');
   if(width===390){
-   await page.locator('.cc-bottom-nav').getByRole('button',{name:'Home',exact:true}).tap();
-   await page.locator('.cc-home-category-grid').getByRole('button',{name:'Burger',exact:true}).tap();
+   await page.locator('.cc-bottom-nav').getByRole('button',{name:'الرئيسية',exact:true}).tap();
+   await page.locator('.cc-home-category-grid').getByRole('button',{name:'بركر',exact:true}).tap();
    assert.equal(new URL(page.url()).pathname,'/menu');
-   await page.locator('.cc-category-chip[aria-current][aria-label="Burger"]').waitFor();
+   await page.locator('.cc-category-chip[aria-current][aria-label="بركر"]').waitFor();
    const products=page.locator('[data-cc-element="menu.button.041"]');
-   await products.filter({hasText:'QA burger'}).waitFor();
+   await products.filter({hasText:'بركر اختبار'}).waitFor();
    assert.equal(await page.locator('[data-category-id]').count(),2,'catalog remains one continuous menu');
    assert.equal(await products.count(),14);
-   const illustration=page.locator('.cc-product-card').filter({hasText:'QA burger'}).locator('img');
+   const illustration=page.locator('.cc-product-card').filter({hasText:'بركر اختبار'}).locator('img');
    assert.match(await illustration.getAttribute('src'),/03-burger\.svg$/);
-   await products.filter({hasText:'QA platter'}).click();
+   await products.filter({hasText:'طبق اختبار'}).click();
    const size=page.locator('.cc-size-picker');
-   assert.equal(await size.getByRole('radio',{name:/Medium/}).isChecked(),true);
-   await size.getByText('Large',{exact:true}).click();
-   assert.equal(await size.getByRole('radio',{name:/Large/}).isChecked(),true);
+   assert.equal(await size.getByRole('radio',{name:/وسط/}).isChecked(),true);
+   await size.getByText('كبير',{exact:true}).click();
+   assert.equal(await size.getByRole('radio',{name:/كبير/}).isChecked(),true);
    assert.equal(new URL(page.url()).pathname,'/item/qa-size-l');
    await page.locator('[data-cc-element="item.button.059"]').click();
-   await products.filter({hasText:'QA platter'}).waitFor();
+   await products.filter({hasText:'طبق اختبار'}).waitFor();
    const guest=await page.evaluate(()=>JSON.parse(localStorage.getItem('cc.customer.cart.v1:guest')));
    assert.equal(guest.cart[0].itemKey,'qa-size-l');
-   const burgerAdd=page.locator('.cc-product-card').filter({hasText:'QA burger'}).getByRole('button',{name:'Add QA burger'});
+   const burgerAdd=page.locator('.cc-product-card').filter({hasText:'بركر اختبار'}).getByRole('button',{name:'أضف بركر اختبار'});
    await burgerAdd.click();
    await burgerAdd.click();
    assert.equal(await burgerAdd.innerText(),'×2');
-   assert.equal(await page.getByRole('searchbox').count(),0,'the catalog matches the approved header');
+   await page.getByRole('searchbox').fill('بركر اختبار');
+   assert.equal(await products.count(),1);
    await context.clearCookies();
    await page.evaluate(()=>localStorage.removeItem('cc.welcome.completed'));
    await page.goto(base+'/');
-   const language=page.locator('[data-screen-label="Language"]');
-   await language.getByRole('radio',{name:'English'}).check();
-   await language.getByRole('button',{name:/Continue|متابعة/}).click();
-   await page.locator('[data-screen-label="Welcome"]').getByRole('button',{name:'Continue as a guest'}).click();
+   await page.locator('[data-screen-label="Welcome"]').getByRole('button',{name:'تصفّح كضيف'}).click();
    await page.locator('[data-screen-label="Home"]').waitFor();
    await page.reload();
    await page.locator('[data-screen-label="Home"]').waitFor();
-   assert.equal(await page.locator('html').getAttribute('dir'),'ltr');
+   assert.equal(await page.locator('html').getAttribute('dir'),'rtl');
   }
-  results.push('PASS mobile '+width+': no overflow, zoom permitted, scroll, tap, focus >=16px, Arabic/English');await context.close();
+  results.push('PASS mobile '+width+': Arabic RTL, no overflow, zoom permitted, scroll, tap and focus >=16px');await context.close();
  }
  const context=await browser.newContext({viewport:{width:1600,height:1050}});await fixtures(context);
  await context.addInitScript((fixtureOrigin)=>{
@@ -165,21 +174,19 @@ try {
   }
  },base);
  const page=await context.newPage();await page.goto(base+'/admin');
- await page.getByRole('button',{name:'English UI',exact:true}).click();
- await page.getByRole('button',{name:'Publish',exact:true}).waitFor();
- await page.getByRole('button',{name:/Page elements/}).click();
+ await page.getByRole('button',{name:'نشر',exact:true}).waitFor();
+ await page.getByRole('button',{name:/عناصر الصفحة/}).click();
  await page.locator('[data-element-option="shared.span.013"]').click();
  const editor=page.locator('[data-selected-element="shared.span.013"]');
- await editor.locator('input').nth(0).fill('قائمتي الخاصة');await editor.locator('input').nth(1).fill('Custom menu');
- const fontLabel=editor.locator('label').filter({has:page.locator('div',{hasText:/^Font size$/})});
+ await editor.locator('input').nth(0).fill('قائمتي الخاصة');
+ const fontLabel=editor.locator('label').filter({has:page.locator('div',{hasText:/^حجم الخط$/})});
  await fontLabel.locator('input').fill('18px');
  const preview=page.frameLocator('iframe');
  await preview.locator('[data-cc-element="shared.span.013"]').filter({hasText:'قائمتي الخاصة'}).waitFor();
- await page.getByRole('button',{name:/Home page/}).click();
+ await page.getByRole('button',{name:/الصفحة الرئيسية/}).click();
  await page.locator('input[type="file"]').nth(1).setInputFiles(path.join(root,'public/assets/hero-food.webp'));
- async function appearance(surface,lang,width){
-  const text=({ar:'قائمتي الخاصة',en:'Custom menu'})[lang];
-  const label=surface.locator('[data-cc-element="shared.span.013"]').filter({hasText:text});
+ async function appearance(surface,width){
+  const label=surface.locator('[data-cc-element="shared.span.013"]').filter({hasText:'قائمتي الخاصة'});
   await label.waitFor();
   const image=surface.locator('.cc-feature-photo img');
   const filename=width===390?'hero-food.webp':'logo-tight.png';
@@ -191,12 +198,10 @@ try {
    image:new URL(document.querySelector('.cc-feature-photo img').currentSrc).pathname,
   }));
  }
- const expected=(lang,width)=>({text:lang==='ar'?'قائمتي الخاصة':'Custom menu',language:lang,direction:lang==='ar'?'rtl':'ltr',
+ const expected=width=>({text:'قائمتي الخاصة',language:'ar',direction:'rtl',
   viewport:width,font:'18px',image:width===390?'/assets/hero-food.webp':'/assets/logo-tight.png'});
- async function previewMode(lang,width){
-  const device=page.getByRole('button',{name:width===390?'Mobile 390':'Desktop',exact:true});
-  const language=page.getByRole('button',{name:lang.toUpperCase(),exact:true});
-  await device.click();await language.click();
+ async function previewMode(width){
+  await page.getByRole('button',{name:width===390?'موبايل 390':'سطح المكتب',exact:true}).click();
   await preview.locator('html').evaluate((html,width)=>new Promise((resolve,reject)=>{
    const window=html.ownerDocument.defaultView;
    if(window.innerWidth===width)return resolve();
@@ -205,40 +210,37 @@ try {
   }),width);
  }
  await preview.locator('.cc-feature-photo source[srcset$="/assets/hero-food.webp"]').waitFor({state:'attached'});
- assert.deepEqual(await appearance(preview,'ar',390),expected('ar',390));
- await page.getByRole('button',{name:'Save draft',exact:true}).click();await page.getByText('Draft saved',{exact:true}).waitFor();
- assert.equal(draft.elements['shared.span.013'].text.en,'Custom menu');
+ assert.deepEqual(await appearance(preview,390),expected(390));
+ await page.getByRole('button',{name:'حفظ المسودة',exact:true}).click();await page.getByText('المسودة محفوظة',{exact:true}).waitFor();
+ assert.equal(draft.elements['shared.span.013'].text.ar,'قائمتي الخاصة');
  assert.match(draft.assets['home.hero'].srcMobile,/\/assets\/hero-food\.webp$/);
  assert.deepEqual(draft.items,[],'design saves should exclude the runtime catalog');
- assert.equal(published.elements,undefined);
- await page.reload();await page.getByRole('button',{name:'English UI',exact:true}).click();
- assert.deepEqual(await appearance(preview,'ar',390),expected('ar',390));
- await page.getByRole('button',{name:'Publish',exact:true}).click();await page.getByText('Published',{exact:true}).waitFor();
+ assert.equal(published,null);
+ await page.reload();
+ assert.deepEqual(await appearance(preview,390),expected(390));
+ await page.getByRole('button',{name:'نشر',exact:true}).click();
+ await expect(page.getByText('تم النشر',{exact:true})).toBeVisible({timeout:8000});
  const customer=await context.newPage();
  for(const width of [390,1280]){
   await customer.setViewportSize({width,height:width===390?844:800});
-  for(const lang of ['ar','en']){
-   await previewMode(lang,width);
-   assert.deepEqual(await appearance(preview,lang,width),expected(lang,width));
-   await customer.goto(base+'/?lang='+lang);
-   assert.deepEqual(await appearance(customer,lang,width),expected(lang,width));
-  }
+  await previewMode(width);
+  assert.deepEqual(await appearance(preview,width),expected(width));
+  await customer.goto(base+'/?lang=en');
+  assert.deepEqual(await appearance(customer,width),expected(width));
  }
- assert.equal(await page.evaluate(()=>localStorage.getItem('cc.locale')),'en');
- await previewMode('ar',390);
- assert.equal(await page.evaluate(()=>localStorage.getItem('cc.locale')),'en','the preview should not change the public language');
+ await previewMode(390);
  await page.setViewportSize({width:820,height:1000});
- assert.deepEqual(await appearance(preview,'ar',390),expected('ar',390));
+ assert.deepEqual(await appearance(preview,390),expected(390));
  await page.setViewportSize({width:1600,height:1050});
- await page.getByRole('button',{name:'Select an element',exact:true}).click();await preview.locator('[data-cc-element="shared.svg.012"]').click();
+ await page.getByRole('button',{name:'اختر عنصراً',exact:true}).click();await preview.locator('[data-cc-element="shared.svg.012"]').click();
  await page.locator('[data-selected-element="shared.svg.012"]').waitFor();
- const icon=page.locator('[data-selected-element="shared.svg.012"]');await icon.getByText('Element image / replace icon',{exact:true}).click();
+ const icon=page.locator('[data-selected-element="shared.svg.012"]');await icon.getByText('صورة العنصر أو استبدال الرمز',{exact:true}).click();
  await icon.locator('input[type="file"]').first().setInputFiles(path.join(root,'public/assets/logo-tight.png'));
  await page.locator('[data-selected-element="shared.svg.012"] img[src$="/assets/logo-tight.png"]').waitFor();
  assert.equal(uploaded,2);await preview.locator('img[data-cc-element="shared.svg.012"]').waitFor();
- failPublish=true;await page.getByRole('button',{name:'Publish',exact:true}).click();await page.getByText(/Save failed/).waitFor();await page.getByRole('alert').filter({hasText:'QA unavailable'}).waitFor();assert.equal(published.elements['shared.svg.012'],undefined);failPublish=false;
+ failPublish=true;await page.getByRole('button',{name:'نشر',exact:true}).click();await page.getByText(/فشل الحفظ/).waitFor();await page.getByRole('alert').filter({hasText:'QA unavailable'}).waitFor();assert.equal(published.elements['shared.svg.012'],undefined);failPublish=false;
  await page.screenshot({path:path.join(out,'admin-element-editor.png'),fullPage:false});
- results.push('PASS admin live photo and text, mobile-only image, draft/reload/publish, Arabic and English at phone and desktop widths, locale isolation, uploaded icon and publish failure');
+ results.push('PASS admin photo and typography preview, mobile-only image, draft/reload/publish, Arabic phone and desktop layouts, uploaded icon and publish failure');
  await context.close();assert.deepEqual(errors,[],'browser runtime errors');
  await fs.writeFile(path.join(out,'results.json'),JSON.stringify({results,errors},null,2));console.log(results.join('\n'));
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

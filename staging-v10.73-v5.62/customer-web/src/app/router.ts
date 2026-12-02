@@ -14,6 +14,7 @@ export const routes: { screen: Screen; path: string }[] = [
   { screen: 'confirm', path: '/order-confirmed' },
   { screen: 'area', path: '/delivery-area' },
   { screen: 'address', path: '/address' },
+  { screen: 'addresses', path: '/account/addresses' },
   { screen: 'orders', path: '/orders' },
   { screen: 'account', path: '/account' },
   { screen: 'complaint', path: '/account/complaints' },
@@ -21,6 +22,8 @@ export const routes: { screen: Screen; path: string }[] = [
   { screen: 'language', path: '/account/language' },
   { screen: 'signin', path: '/sign-in' },
   { screen: 'phone-code', path: '/verify-phone' },
+  { screen: 'terms', path: '/terms' },
+  { screen: 'privacy', path: '/privacy' },
 ];
 
 export const ADMIN_PATH = '/admin';
@@ -45,6 +48,7 @@ export function pathFor(screen: Screen, key?: string): string {
 export function parsePath(pathname: string): { screen: Screen; itemKey?: string; orderNo?: string } {
   const clean = pathname.replace(/\/+$/, '') || '/';
   if (clean === '/password') return { screen: 'signin' };
+  if (clean === '/account/language') return { screen: 'account' };
   if (clean.startsWith('/item/')) return { screen: 'item', itemKey: decodeURIComponent(clean.slice(6)) };
   if (clean.startsWith('/orders/')) {
     const orderNo = validOrderNumber(clean.slice('/orders/'.length));
@@ -55,5 +59,6 @@ export function parsePath(pathname: string): { screen: Screen; itemKey?: string;
 }
 
 export function isAdminPath(pathname: string): boolean {
-  return pathname.replace(/\/+$/, '').startsWith(ADMIN_PATH);
+  const clean = pathname.replace(/\/+$/, '');
+  return clean === ADMIN_PATH || clean.startsWith(ADMIN_PATH + '/');
 }

@@ -120,9 +120,10 @@ test('customer authentication sends and verifies real phone codes through Supaba
   assert.match(gateway, /requestPhoneAuth\('otp', \{ phone, create_user: true \}\)/);
   assert.match(gateway, /requestPhoneAuth\('verify', \{ phone, token, type: 'sms' \}\)/);
   assert.match(ordering, /verifyCustomerWhatsAppCode\(sentPhone, code\)/);
-  assert.match(screens, /type="tel"/);
-  assert.match(screens, /autoComplete="one-time-code"/);
-  assert.doesNotMatch(screens, /type="email"|type="password"/);
+  const authScreens = screens.slice(screens.indexOf('{v.isSignin ?'), screens.indexOf('{v.error ?'));
+  assert.match(authScreens, /type="tel"/);
+  assert.match(authScreens, /autoComplete="one-time-code"/);
+  assert.doesNotMatch(authScreens, /type="email"|type="password"/);
   assert.doesNotMatch(ordering, /fakeOtp|demoOtp|Math\.random\(\).*otp/i);
 });
 
@@ -130,7 +131,8 @@ test('published customization and media are server-backed', () => {
   assert.match(publicApi, /published_config/);
   assert.match(adminApi, /site-config-draft/);
   assert.match(adminApi, /site-config-publish/);
-  assert.match(adminApi, /site-config-reset/);
+  assert.match(adminApi, /site-config-quick/);
+  assert.match(adminApi, /CUSTOMER_WEB_OWNER_ID/);
   assert.match(adminApi, /theme-asset/);
   assert.match(migration, /published_config jsonb/);
   assert.match(migration, /draft_config jsonb/);

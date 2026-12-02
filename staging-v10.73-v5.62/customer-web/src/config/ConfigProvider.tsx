@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useRef, useState 
 import type { CCConfig } from './schema';
 import { defaultConfig } from './defaultConfig';
 import { configAdapter } from './configAdapter';
+import { refreshPublishedDesign } from '../api/cityCenterGateway';
 
 interface Ctx {
   config: CCConfig;
@@ -31,6 +32,40 @@ export function ConfigProvider({ children, value }: { children: React.ReactNode;
       .catch((cause) => { if (alive && !preview.current) { setError(cause instanceof Error ? cause.message : String(cause)); setReady(true); } });
     return () => { alive = false; };
   }, [value, attempt]);
+
+  useEffect(() => {
+    if (value || !ready || configAdapter.kind !== 'http' || window.parent !== window) return;
+    const controller = new AbortController();
+    let revision = '';
+    let busy = false;
+    async function refresh() {
+      if (document.hidden || busy || preview.current || !navigator.onLine) return;
+      busy = true;
+      try {
+        const next = await refreshPublishedDesign(revision, controller.signal);
+        if (next && !controller.signal.aborted && !preview.current) {
+          revision = next.revision;
+          setConfig(next.config);
+        }
+      } catch {
+        // Keep the last confirmed design during short network interruptions.
+      } finally {
+        busy = false;
+      }
+    }
+    const timer = window.setInterval(refresh, 5000);
+    const changes = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('cc.published-design');
+    changes?.addEventListener('message', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('online', refresh);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      changes?.close();
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('online', refresh);
+    };
+  }, [value, ready]);
 
   // The admin preview posts a draft config into the iframe.
   useEffect(() => {
