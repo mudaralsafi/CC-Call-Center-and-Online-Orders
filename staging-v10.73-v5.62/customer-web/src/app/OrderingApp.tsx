@@ -5,7 +5,7 @@ import { OrderFailureSheet } from '../screens/OrderFailureSheet';
 import { animateCartAddition } from './cartMotion';
 import { disableOrderNotifications, enableOrderNotifications, notificationsOn } from './orderNotifications';
 import { customizeTree } from '../config/appearance';
-import { money, fill, formatIraqiPhone, normalizeIraqiMobile, westernDigits, PHONE_CODE_LENGTH } from '../lib/format';
+import { money, fill, formatIraqiPhone, normalizeIraqiMobile, profileBirthDate, westernDigits, PHONE_CODE_LENGTH } from '../lib/format';
 import { pathFor, parsePath, returnOrderNumber, validOrderNumber } from './router';
 import { categoryIllustration } from './categoryIllustration';
 import { groupCatalogProducts, type CatalogProduct } from './catalogProducts';
@@ -1121,12 +1121,15 @@ export class OrderingApp extends React.Component<Props, State> {
     const firstName = (profileDetails.firstName ?? profile?.firstName ?? '').trim();
     const lastName = (profileDetails.lastName ?? profile?.lastName ?? '').trim();
     if (!firstName || !lastName || firstName.length > 80 || lastName.length > 80) return;
+    const birthDraft = this.cfg.quickDesign?.account.askDob === false ? undefined : profileDetails.birthDate;
+    const birthDate = birthDraft ? profileBirthDate(birthDraft) : birthDraft;
+    if (birthDraft && !birthDate) return;
     const scope = this.scope;
     this.setState({ busy: true, error: '' });
     try {
       const response = await customerRequest<{ customer: CustomerProfile }>('profile-update', {
         firstName, lastName,
-        ...(this.cfg.quickDesign?.account.askDob !== false ? { birthDate: profileDetails.birthDate } : {}),
+        birthDate,
         ...(this.cfg.quickDesign?.account.askSex !== false ? { gender: profileDetails.gender } : {}),
       });
       if (scope !== this.scope) return;
@@ -2680,7 +2683,8 @@ export class OrderingApp extends React.Component<Props, State> {
       closeProfile: () => this.go('account'),
       changeProfileName: (field, value) => this.setState(state => ({ profileDetails: { ...state.profileDetails, [field]: value } })),
       saveProfile: this.saveProfile,
-      canSaveProfile: !s.busy && Boolean(s.profile && firstName.trim() && lastName.trim() && Object.keys(s.profileDetails).length),
+      canSaveProfile: !s.busy && Boolean(s.profile && firstName.trim() && lastName.trim() && Object.keys(s.profileDetails).length) &&
+        (this.cfg.quickDesign?.account.askDob === false || !s.profileDetails.birthDate || Boolean(profileBirthDate(s.profileDetails.birthDate))),
       otpSendBg: normalizeIraqiMobile(s.phoneInput) ? red : 'var(--color-neutral-300)',
       otpSendFg: normalizeIraqiMobile(s.phoneInput) ? '#fff' : 'var(--color-neutral-600)',
       sendOtp: this.sendPhoneCode,

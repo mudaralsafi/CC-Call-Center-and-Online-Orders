@@ -1,6 +1,6 @@
 import React from 'react';
 import { sx } from '../lib/sx';
-import { fill, formatIraqiPhone, PHONE_CODE_LENGTH } from '../lib/format';
+import { fill, formatIraqiPhone, profileBirthDate, westernDigits, PHONE_CODE_LENGTH } from '../lib/format';
 import { orderProgress } from '../app/orderStatus';
 import { ImageArea } from '../components/ImageArea';
 import { DeliveryNotice, Storefront } from './Storefront';
@@ -16,6 +16,37 @@ import type { ViewModel } from '../app/types';
 import { version } from '../../package.json';
 
 const AddressPinMap = React.lazy(() => import('./AddressPinMap'));
+function IraqDialCode() {
+  return <span className="cc-iraq-dial" dir="ltr">
+    <svg aria-hidden="true" width="24" height="16" viewBox="0 0 30 20"><path fill="#fff" d="M0 0h30v20H0z" />
+      <path fill="#ce1126" d="M0 0h30v6.67H0z" /><path fill="#000" d="M0 13.33h30V20H0z" />
+      <text x="15" y="12.3" textAnchor="middle" fontSize="4.6" fontWeight="700" fill="#007a3d" fontFamily="sans-serif">الله أكبر</text>
+    </svg><b>+964</b>
+  </span>;
+}
+
+function ProfileBirthday({ value, change }: NonNullable<ViewModel['profileBirth']>) {
+  const [year = '', month = '', day = ''] = value.split('-');
+  const incomplete = Boolean(value) && (!day || !month || year.length < 4);
+  const invalid = Boolean(value) && !incomplete && !profileBirthDate(value);
+  function update(year: string, month: string, day: string) {
+    change(year || month || day ? [year, month, day].join('-') : '');
+  }
+  const digits = (input: string) => westernDigits(input).replace(/[^0-9]/g, '');
+  return <fieldset className="cc-profile-choice">
+    <legend>تاريخ الميلاد <span>(اختياري)</span></legend>
+    <div className="cc-date-parts" aria-describedby={invalid ? 'profile-date-error' : undefined}>
+      <input aria-label="يوم" placeholder="يوم" inputMode="numeric" autoComplete="bday-day" maxLength={2} value={day} aria-invalid={invalid}
+        onChange={event => update(year, month, digits(event.target.value))} />
+      <input aria-label="شهر" placeholder="شهر" inputMode="numeric" autoComplete="bday-month" maxLength={2} value={month} aria-invalid={invalid}
+        onChange={event => update(year, digits(event.target.value), day)} />
+      <input aria-label="سنة" placeholder="سنة" inputMode="numeric" autoComplete="bday-year" maxLength={4} value={year} aria-invalid={invalid}
+        onChange={event => update(digits(event.target.value), month, day)} />
+    </div>
+    {incomplete && <small>أكمل اليوم والشهر والسنة أو اتركها فارغة.</small>}
+    {invalid && <small role="alert" id="profile-date-error">أدخل تاريخ ميلاد صحيحاً أو اترك الحقول فارغة.</small>}
+  </fieldset>;
+}
 function DeliveryRecovery({ recovery, t }: { recovery: NonNullable<ViewModel['deliveryRecovery']>; t: ViewModel['t'] }) {
   return <>
     <p role="alert">{recovery.message}</p>
@@ -31,6 +62,7 @@ function DeliveryRecovery({ recovery, t }: { recovery: NonNullable<ViewModel['de
 /** Keep element and section keys stable. Published appearance settings use them. */
 export function AppScreens(v: ViewModel) {
   const T = v.t;
+  const profilePhone = v.addrPhone;
   return (
     <div data-cc-element="shared.div.001" data-navigation={v.navigation} data-offline={v.offline ? '1' : undefined} dir={v.dir} lang={v.lang} className="cc-root" style={sx("margin:0 auto;min-height:100vh;display:flex;flex-direction:column;position:relative")}>
     {v.offline && <div className="cc-network-notice" role="status">
@@ -597,16 +629,25 @@ export function AppScreens(v: ViewModel) {
           <label>الاسم الأول<input value={v.firstName} onChange={e => v.changeProfileName('firstName', e.target.value)} placeholder="مثال: علي" autoComplete="given-name" maxLength={80} required /></label>
           <label>الاسم الأخير<input value={v.lastName} onChange={e => v.changeProfileName('lastName', e.target.value)} placeholder="مثال: حسن" autoComplete="family-name" maxLength={80} required /></label>
         </div>
-        <label>{T['common.phoneLabel']}<input type="tel" value={formatIraqiPhone(v.addrPhone)} dir="ltr" readOnly aria-describedby="profile-phone-hint" /></label>
+        <label><span id="profile-phone-label">{T['common.phoneLabel']}</span><span className="cc-profile-phone" dir="ltr">
+          {profilePhone.startsWith('+964 ') && <IraqDialCode />}
+          <input type="tel" value={profilePhone.replace(/^\+964 /,'')} dir="ltr" readOnly aria-labelledby="profile-phone-label" aria-describedby="profile-phone-hint" />
+        </span></label>
         <small id="profile-phone-hint">{T['profile.phoneHint']}</small>
-        {v.profileBirth && <label>تاريخ الميلاد (اختياري)<input type="date" autoComplete="bday" dir="ltr"
-          min="1900-01-01" max={new Date().toISOString().slice(0, 10)} value={v.profileBirth.value}
-          onChange={(event) => v.profileBirth?.change(event.target.value)} /></label>}
-        {v.profileGender && <label>الجنس (اختياري)<select value={v.profileGender.value}
-          onChange={(event) => v.profileGender?.change(event.target.value as 'male' | 'female' | '')}>
-          <option value="">أفضل عدم التحديد</option><option value="male">ذكر</option><option value="female">أنثى</option>
-        </select></label>}
-        <button className="cc-handoff-primary" type="submit" disabled={!v.canSaveProfile}>{T[v.accountSetup ? 'auth.finishAccount' : 'profile.save']}</button>
+        {v.profileBirth && <ProfileBirthday {...v.profileBirth} />}
+        {v.profileGender && <fieldset className="cc-profile-choice">
+          <legend>الجنس <span>(اختياري)</span></legend>
+          <div className="cc-gender-options">
+            {(['male', 'female'] as const).map(gender => <button key={gender} type="button" aria-pressed={v.profileGender?.value === gender}
+              onClick={() => v.profileGender?.change(v.profileGender.value === gender ? '' : gender)}>
+              {gender === 'male' ? 'ذكر' : 'أنثى'}
+            </button>)}
+          </div>
+        </fieldset>}
+        <div className="cc-profile-save"><button className="cc-handoff-primary" type="submit" disabled={!v.canSaveProfile}>
+          {T[v.accountSetup ? 'auth.finishAccount' : 'profile.save']}
+          {!v.accountSetup && <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>}
+        </button></div>
       </form>}
       {!v.accountSetup && v.isSignedIn && <DeleteAccount confirm={v.deleteMyAccount} />}
     </main>}
@@ -663,7 +704,7 @@ export function AppScreens(v: ViewModel) {
     <div data-cc-element="sign-in.div.007" className="cc-signin-form">
     <h6 data-cc-element="sign-in.h6.008" id="customer-sign-in-phone-label">{T['common.phoneLabel']}</h6>
     <div className="cc-signin-phone" dir="ltr">
-      <span aria-hidden="true">🇮🇶 <b>+964</b></span>
+      <IraqDialCode />
       <input data-cc-element="sign-in.input.009" type="tel" inputMode="tel" autoComplete="tel-national" aria-labelledby="customer-sign-in-phone-label" dir="ltr"
         value={v.phoneInput} onChange={v.onPhone} placeholder="770 123 4567" maxLength={28} disabled={v.busy} />
     </div>
