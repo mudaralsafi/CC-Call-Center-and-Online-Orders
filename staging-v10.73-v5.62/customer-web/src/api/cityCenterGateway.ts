@@ -94,6 +94,9 @@ export interface CustomerOrder {
   stateUpdatedAt?: string | null;
   address?: OrderDeliveryAddress;
   finalTotal?: number;
+  subtotal?: number;
+  deliveryFee?: number;
+  discount?: number;
   total?: number;
   createdAt?: string;
   acceptedAt?: string | null;

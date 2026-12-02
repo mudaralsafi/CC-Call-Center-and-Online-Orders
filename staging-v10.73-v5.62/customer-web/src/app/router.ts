@@ -14,6 +14,7 @@ export const routes: { screen: Screen; path: string }[] = [
   { screen: 'confirm', path: '/order-confirmed' },
   { screen: 'area', path: '/delivery-area' },
   { screen: 'address', path: '/address' },
+  { screen: 'addresses', path: '/account/addresses' },
   { screen: 'orders', path: '/orders' },
   { screen: 'account', path: '/account' },
   { screen: 'complaint', path: '/account/complaints' },

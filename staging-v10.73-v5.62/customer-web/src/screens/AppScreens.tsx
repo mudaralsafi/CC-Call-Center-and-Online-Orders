@@ -7,6 +7,9 @@ import { DeliveryNotice, Storefront } from './Storefront';
 import { AddressPicker, AddressRemovalDialog } from './AddressPicker';
 import { AccountHelp } from './AccountHelp';
 import { ComplaintScreen } from './ComplaintScreen';
+import { OrderDetailScreen } from './OrderDetailScreen';
+import { AddressListScreen } from './AddressListScreen';
+import { DeleteAccount } from './DeleteAccount';
 import { LegalScreen } from './LegalScreen';
 import { WebsiteCoupon } from './WebsiteCoupon';
 import type { ViewModel } from '../app/types';
@@ -46,6 +49,7 @@ export function AppScreens(v: ViewModel) {
     {v.addressRemoval && <AddressRemovalDialog removal={v.addressRemoval} t={T} />}
     {v.legal && <LegalScreen key={v.legal.page} {...v.legal} phone={v.contactPhone} />}
     {v.complaintOpen && <ComplaintScreen key={v.complaintOrderNo ?? 'general'} v={v} />}
+    {v.isAddressList && <AddressListScreen v={v} />}
 
     {v.isItem ? (<>
     <div data-cc-element="item.div.001" data-cc-section="item.page" data-screen-label="Item" className="cc-item-sheet">
@@ -379,7 +383,7 @@ export function AppScreens(v: ViewModel) {
     </div>
     </>) : null}
     
-    {v.isConfirm ? (<>
+    {v.isConfirm && v.orderDetail ? <OrderDetailScreen v={v} detail={v.orderDetail} /> : v.isConfirm ? (<>
     <div data-cc-element="confirmation.div.001" data-cc-section="confirm.page" data-screen-label="Confirmation" style={sx("flex:1")}>
     {v.orderLoaded ? <>
     <div data-cc-element="confirmation.div.002" className="cc-confirmation-hero" data-needs-support={v.orderNeedsSupport}>
@@ -583,12 +587,14 @@ export function AppScreens(v: ViewModel) {
         <button type="button" className="cc-round-back" onClick={v.closeProfile} aria-label={T['common.back']}><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="m12 19 7-7-7-7M5 12h14" /></svg></button>
         <h1>{T[v.accountSetup ? 'auth.completeAccount' : 'profile.edit']}</h1>
       </header>
-      <span className="cc-profile-edit-avatar" aria-hidden="true">{v.profileName.slice(0, 1)}</span>
       {v.accountSetup && !v.addrPhone ? <div className="cc-account-setup-status">
         {v.loadingAccountSetup ? <p role="status">{T['auth.loadingAccount']}</p> :
           <button type="button" className="cc-handoff-primary" onClick={v.retryAccountSetup}>{T['auth.retryAccount']}</button>}
       </div> : <form onSubmit={(event) => { event.preventDefault(); v.saveProfile(); }}>
-        <label>{T['profile.name']}<input value={v.profileEditName} onChange={v.onProfileName} autoComplete="name" maxLength={160} /></label>
+        <div className="cc-profile-names">
+          <label>الاسم الأول<input value={v.firstName} onChange={e => v.changeProfileName('firstName', e.target.value)} placeholder="مثال: علي" autoComplete="given-name" maxLength={80} required /></label>
+          <label>الاسم الأخير<input value={v.lastName} onChange={e => v.changeProfileName('lastName', e.target.value)} placeholder="مثال: حسن" autoComplete="family-name" maxLength={80} required /></label>
+        </div>
         <label>{T['common.phoneLabel']}<input value={formatIraqiPhone(v.addrPhone)} dir="ltr" readOnly /> <small>{T['profile.phoneHint']}</small></label>
         {v.profileBirth && <label>تاريخ الميلاد (اختياري)<input type="date" autoComplete="bday" dir="ltr"
           min="1900-01-01" max={new Date().toISOString().slice(0, 10)} value={v.profileBirth.value}
@@ -599,6 +605,7 @@ export function AppScreens(v: ViewModel) {
         </select></label>}
         <button className="cc-handoff-primary" type="submit" disabled={!v.canSaveProfile}>{T[v.accountSetup ? 'auth.finishAccount' : 'profile.save']}</button>
       </form>}
+      {!v.accountSetup && v.isSignedIn && <DeleteAccount confirm={v.deleteMyAccount} />}
     </main>}
 
     {v.isAccount ? (<>
@@ -614,7 +621,7 @@ export function AppScreens(v: ViewModel) {
         <span className="cc-account-shortcut-glyph"><svg data-cc-element="account.svg.014" aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 7v5l3 2" /><circle cx="12" cy="12" r="9" /></svg></span>
         <span data-cc-element="account.span.011"><strong data-cc-element="account.span.012">{T['nav.orders']}</strong><small data-cc-element="account.span.013">{v.historyCount}</small></span>
       </button>
-      <button data-cc-element="account.button.005" onClick={v.goAddress}>
+      <button data-cc-element="account.button.005" onClick={v.manageAddresses}>
         <span className="cc-account-shortcut-glyph"><svg data-cc-element="account.svg.009" aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="3" /></svg></span>
         <span data-cc-element="account.span.006"><strong data-cc-element="account.span.007">{T['account.addresses']}</strong><small data-cc-element="account.span.008">{v.savedList.length} {T['account.savedAddressCount']}</small></span>
       </button>
@@ -718,14 +725,19 @@ export function AppScreens(v: ViewModel) {
     </button>
     </>) : null}
     {v.showNav ? (<>
-    <nav data-cc-element="shared.div.009" data-cc-section="bottomNav" className="cc-bottom-nav">
+    <nav data-cc-element="shared.div.009" data-cc-section="bottomNav" className="cc-bottom-nav" aria-label="التنقل">
+    <span className="cc-nav-surface" aria-hidden="true"><i/><svg width="112" height="100%" viewBox="0 0 112 80" preserveAspectRatio="none"><path d="M0,0 C16,0 14,40 56,40 C98,40 96,0 112,0 V80 H0 Z" fill="white"/></svg><i/></span>
     <button type="button" onClick={v.goHome} aria-current={v.isLanding ? 'page' : undefined} className="cc-bottom-tab"><span className="cc-tab-icon">
-      <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Zm6 11v-8h6v8"/></svg>
+      <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 10.5 12 3l9 7.5M5 9v11h14V9M10 20v-6h4v6"/></svg>
       </span><span>{T['nav.home']}</span>
     </button>
-    <button data-cc-element="shared.button.010" onClick={v.goMenu} aria-current={v.menuCurrent ? 'page' : undefined} className="cc-bottom-tab">
-    <span data-cc-element="shared.span.011" className="cc-tab-icon"><svg data-cc-element="shared.svg.012" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={v.tabMenuSw} strokeLinecap="round" strokeLinejoin="round"><path d="M4 14a8 8 0 0 1 16 0"></path><path d="M2 14h20"></path><path d="M6 18h12"></path></svg></span>
-    <span data-cc-element="shared.span.013" style={sx(`font-family:var(--font-heading);font-size:10.5px;font-weight:${v.tabMenuW}`)}>{T['nav.menu']}</span>
+    <button data-cc-element="shared.button.020" onClick={v.goOrders} aria-current={v.isOrders || v.orderDetail ? 'page' : undefined} className="cc-bottom-tab">
+    <span data-cc-element="shared.span.021" className="cc-tab-icon"><svg data-cc-element="shared.svg.022" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={v.tabOrdersSw} strokeLinecap="round" strokeLinejoin="round"><path d="M12 7v5l3 2"></path><circle cx="12" cy="12" r="9"></circle></svg></span>
+    <span data-cc-element="shared.span.023" style={sx(`font-family:var(--font-heading);font-size:11px;font-weight:${v.tabOrdersW}`)}>{T['nav.orders']}</span>
+    </button>
+    <button data-cc-element="shared.button.010" onClick={v.goMenu} aria-current={v.menuCurrent ? 'page' : undefined} aria-label={T['nav.menu']} className="cc-bottom-tab cc-menu-tab">
+    <span data-cc-element="shared.span.011" className="cc-tab-icon"><svg data-cc-element="shared.svg.012" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 14a8 8 0 0 1 16 0"></path><path d="M2 14h20"></path><path d="M6 18h12"></path></svg></span>
+    <span data-cc-element="shared.span.013" style={sx(`font-family:var(--font-heading);font-size:11px;font-weight:${v.tabMenuW}`)}>{T['nav.menu']}</span>
     </button>
     <button data-cc-element="shared.button.014" onClick={v.goCart} aria-current={v.isCart ? 'page' : undefined} className="cc-bottom-tab">
     <span data-cc-element="shared.span.015" className="cc-tab-icon"><span data-cc-element="shared.span.016" className="cc-tab-cart-glyph">
@@ -733,15 +745,11 @@ export function AppScreens(v: ViewModel) {
     {v.hasCart ? (<><span data-cc-element="shared.span.018" style={sx("position:absolute;top:-6px;inset-inline-end:-9px;min-width:17px;height:17px;padding:0 3px;box-sizing:border-box;background:var(--color-accent);color:#fff;font:800 10px var(--font-heading);display:flex;align-items:center;justify-content:center")}>{v.cartQty}</span></>) : null}
     </span>
     </span>
-    <span data-cc-element="shared.span.019" style={sx(`font-family:var(--font-heading);font-size:10.5px;font-weight:${v.tabCartW}`)}>{T['nav.cart']}</span>
-    </button>
-    <button data-cc-element="shared.button.020" onClick={v.goOrders} aria-current={v.isOrders ? 'page' : undefined} className="cc-bottom-tab">
-    <span data-cc-element="shared.span.021" className="cc-tab-icon"><svg data-cc-element="shared.svg.022" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={v.tabOrdersSw} strokeLinecap="round" strokeLinejoin="round"><path d="M12 7v5l3 2"></path><circle cx="12" cy="12" r="9"></circle></svg></span>
-    <span data-cc-element="shared.span.023" style={sx(`font-family:var(--font-heading);font-size:10.5px;font-weight:${v.tabOrdersW}`)}>{T['nav.orders']}</span>
+    <span data-cc-element="shared.span.019" style={sx(`font-family:var(--font-heading);font-size:11px;font-weight:${v.tabCartW}`)}>{T['nav.cart']}</span>
     </button>
     <button data-cc-element="shared.button.024" onClick={v.goAccount} aria-current={v.isAccount || v.complaintOpen || v.profileEdit ? 'page' : undefined} className="cc-bottom-tab">
     <span data-cc-element="shared.span.025" className="cc-tab-icon"><svg data-cc-element="shared.svg.026" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={v.tabAccountSw} strokeLinecap="round" strokeLinejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg></span>
-    <span data-cc-element="shared.span.027" style={sx(`font-family:var(--font-heading);font-size:10.5px;font-weight:${v.tabAccountW}`)}>{T['nav.account']}</span>
+    <span data-cc-element="shared.span.027" style={sx(`font-family:var(--font-heading);font-size:11px;font-weight:${v.tabAccountW}`)}>{T['nav.account']}</span>
     </button>
     </nav>
     </>) : null}

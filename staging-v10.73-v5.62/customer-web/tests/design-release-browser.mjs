@@ -36,6 +36,8 @@ let writes = 0;
 let verifications = 0;
 const otpRequests = [];
 const orderAttempts = [];
+let deletionRequests = 0;
+let fixtureCustomer = { id: 'fixture-customer', firstName: 'طلب', lastName: 'اختبار', phone: '+9647701234567', canOrder: true };
 const checkedPoints = [];
 const mapRequests = [];
 const stamp = () => new Date(Date.UTC(2026, 11, 2, 9, 0, writes++)).toISOString();
@@ -86,11 +88,22 @@ async function context(options) {
     }
     if (action === 'login') return fulfill({ user: { role: 'Admin' }, token: body().username === 'owner' ? 'fixture-owner' : 'fixture-admin' });
     if (request.headers().authorization === 'Bearer fixture-customer') {
+      if (action === 'account-delete') {
+        assert.deepEqual(body(), { confirm: true, expectedAccount: 'fixture-customer' });
+        deletionRequests++;
+        return deletionRequests === 1 ? fulfill({ error: 'temporary failure' }, 503) : fulfill({ deleted: true });
+      }
       const order = { orderNo: '20001', status: 'waiting', finalTotal: 6000, subtotal: 5000, eta: 30, items: [] };
       if (action === 'profile') return fulfill({
-        customer: { id: 'fixture-customer', firstName: 'طلب', lastName: 'اختبار', phone: '+9647701234567', canOrder: true },
+        customer: fixtureCustomer,
         addresses: [{ id: 'fixture-address', label: 'البيت', city: 'بغداد', area: 'Fixture area', street: 'عنوان اختباري', details: '' }],
       });
+      if (action === 'profile-update') {
+        assert.equal(body().firstName,'عبد الرحمن');
+        assert.equal(body().lastName,'آل اختبار');
+        fixtureCustomer = { ...fixtureCustomer, ...body() };
+        return fulfill({ customer: fixtureCustomer });
+      }
       if (action === 'orders') return fulfill({ orders: [], nextCursor: null });
       if (action === 'track') return fulfill({ order });
       if (action === 'delivery-location') {
@@ -250,7 +263,8 @@ try {
   const orderContext = await context({ viewport: { width: 430, height: 900 },
     geolocation: { latitude: 33.33, longitude: 44.40 }, permissions: ['geolocation'] });
   await orderContext.addInitScript((origin) => {
-    if (location.origin !== origin) return;
+    if (location.origin !== origin || sessionStorage.getItem('fixtureAccountInitialized')) return;
+    sessionStorage.setItem('fixtureAccountInitialized', '1');
     localStorage.setItem('cc.customer.session.v1', JSON.stringify({
       access_token: 'fixture-customer', expires_at: Date.now() / 1000 + 3600, user: { id: 'fixture-customer' },
     }));
@@ -284,6 +298,49 @@ try {
   await expect(ordering.locator('[data-screen-label="Confirmation"]')).toBeVisible();
   assert.equal(orderAttempts.length, 2);
   assert.deepEqual(orderAttempts[0], orderAttempts[1]);
+  await ordering.goto(base + '/account/complaints');
+  const photoInput = ordering.locator('#cc-complaint-photo');
+  await photoInput.setInputFiles({ name: 'sample.png', mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aU1sAAAAASUVORK5CYII=', 'base64') });
+  const attached = ordering.getByRole('img', {name:'الصورة المرفقة'});
+  await expect(attached).toBeVisible();
+  await expect.poll(() => attached.evaluate(img => img.naturalWidth)).toBe(1);
+  await ordering.getByRole('button', {name:'إزالة الصورة'}).click();
+  await expect(attached).toHaveCount(0);
+  assert.equal(await photoInput.inputValue(),'');
+  console.log('PASS complaint photo selection, image preview and removal');
+  await ordering.goto(base + '/account');
+  await ordering.locator('[data-cc-element="account.button.005"]').click();
+  await expect(ordering).toHaveURL(base + '/account/addresses');
+  await expect(ordering.getByRole('heading', { name: 'عناوين التوصيل' })).toBeVisible();
+  await ordering.getByRole('button', { name: /عنوان اختباري/ }).click();
+  await expect(ordering.locator('input[value="عنوان اختباري"]')).toBeVisible();
+  await ordering.goBack();
+  await expect(ordering.getByRole('button', { name: /عنوان اختباري/ })).toBeVisible();
+  await ordering.getByRole('button', { name: 'رجوع' }).click();
+  await ordering.locator('.cc-account-profile button').click();
+  await ordering.getByLabel('الاسم الأول').fill('عبد الرحمن');
+  await ordering.getByLabel('الاسم الأخير').fill('آل اختبار');
+  await ordering.getByRole('button',{name:'احفظ التغييرات'}).click();
+  await ordering.locator('.cc-account-profile button').click();
+  await expect(ordering.getByLabel('الاسم الأول')).toHaveValue('عبد الرحمن');
+  await expect(ordering.getByLabel('الاسم الأخير')).toHaveValue('آل اختبار');
+  console.log('PASS profile saves multiword first and last names independently');
+  const remove = ordering.getByRole('button', { name: 'حذف الحساب', exact: true });
+  await remove.click();
+  const dialog = ordering.getByRole('alertdialog', { name: 'حذف الحساب؟' });
+  await expect(dialog).toContainText('المطعم يحتفظ بسجلات الطلبات');
+  await dialog.getByRole('button', { name: 'إلغاء' }).click();
+  assert.equal(deletionRequests, 0);
+  await remove.click();
+  await dialog.getByRole('button', { name: 'نعم، احذف حسابي' }).click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  assert.ok(await ordering.evaluate(() => localStorage.getItem('cc.customer.session.v1')));
+  await dialog.getByRole('button', { name: 'نعم، احذف حسابي' }).click();
+  await expect(ordering.locator('[data-screen-label="Welcome"]')).toBeVisible();
+  assert.equal(await ordering.evaluate(() => localStorage.getItem('cc.customer.session.v1')), null);
+  assert.equal(deletionRequests, 2);
+  console.log('PASS account address list, editing and return, deletion confirmation, cancellation, failed deletion retry, session cleanup and return to Welcome');
   assert.deepEqual(errors, []);
   console.log('PASS Arabic-only welcome, legal routes, drawer, search, categories, offline recovery, owner permission, drafts, autosave, conflict preservation, code lock and valid sign-in, OpenStreetMap pin coverage, and duplicate-safe order recovery');
 } finally {

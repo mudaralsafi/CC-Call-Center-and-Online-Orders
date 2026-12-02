@@ -50,7 +50,7 @@ export function StoreDrawer({ v, onClose }: { v: ViewModel; onClose: () => void 
         {entry('الرئيسية', 'home', v.goHome, v.isLanding)}
         {entry('قائمة الطعام', 'menu', v.goMenu, v.menuCurrent)}
         {entry('طلباتي', 'orders', v.goOrders)}
-        {entry('عناوين التوصيل', 'addresses', v.goAddress)}
+        {entry('عناوين التوصيل', 'addresses', v.manageAddresses)}
         <hr />
         {entry('حسابي', 'account', v.goAccount)}
         {entry('الشكاوى والمقترحات', 'complaint', v.goComplaint)}

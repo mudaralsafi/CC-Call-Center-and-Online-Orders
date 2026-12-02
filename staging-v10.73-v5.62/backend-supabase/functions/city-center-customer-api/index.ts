@@ -495,10 +495,11 @@ class CustomerOrderNotFound extends Error {
   constructor() { super("Order not found"); }
 }
 
-async function trackedOrder(customerId: string, orderNoRaw: unknown) {
+async function trackedOrder(customerId: string, orderNoRaw: unknown, historyAfter?: string | null) {
   const orderNo = cleanText(orderNoRaw, 40);
   if (!orderNo) throw new Error("Order number is required");
-  const channelRows = await readRows(`cc_orders?select=order_id,order_no,status,snapshot,created_at,updated_at&customer_id=eq.${encodeURIComponent(customerId)}&source_code=eq.customer_web&order_no=eq.${encodeURIComponent(orderNo)}&limit=1`);
+  const range = historyAfter ? `&created_at=gt.${encodeURIComponent(historyAfter)}` : "";
+  const channelRows = await readRows(`cc_orders?select=order_id,order_no,status,snapshot,created_at,updated_at&customer_id=eq.${encodeURIComponent(customerId)}&source_code=eq.customer_web&order_no=eq.${encodeURIComponent(orderNo)}${range}&limit=1`);
   if (channelRows.length) {
     const current = channelRows[0];
     const snapshot = current.snapshot || {};
@@ -528,7 +529,7 @@ async function trackedOrder(customerId: string, orderNoRaw: unknown) {
       events,
     };
   }
-  const orders = await readRows(`cc_orders_core?select=*&customer_id=eq.${encodeURIComponent(customerId)}&order_no=eq.${encodeURIComponent(orderNo)}&limit=1`);
+  const orders = await readRows(`cc_orders_core?select=*&customer_id=eq.${encodeURIComponent(customerId)}&order_no=eq.${encodeURIComponent(orderNo)}${range}&limit=1`);
   if (!orders.length) throw new CustomerOrderNotFound();
   const o = orders[0];
   const [items, legacyEvents, currentRows] = await Promise.all([
@@ -587,6 +588,16 @@ Deno.serve(async (req) => {
     if (action === "complaint-submit" && Number(req.headers.get("content-length")) > 3 * 1024 * 1024)
       return json({ error: "Photo exceeds 2 MB." }, 413);
     const body = await req.json().catch(() => ({}));
+    if (action === "account-delete") {
+      if (body.confirm !== true || body.expectedAccount !== auth.uid) return json({ error: "تأكد من الحساب وأعد المحاولة." }, 400);
+      // Run as the customer. PostgREST verifies the JWT and the RPC derives both IDs from it.
+      const result = await fetch(`${SUPABASE_URL}/rest/v1/rpc/cc_delete_my_website_account_v1`, {
+        method: "POST", headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${auth.token}`, "Content-Type": "application/json" },
+        body: "{}",
+      });
+      if (!result.ok || await result.json() !== true) return json({ error: "تعذّر حذف الحساب." }, result.status === 401 || result.status === 403 ? 401 : 409);
+      return json({ deleted: true });
+    }
     if (action === "push-public-key") {
       const publicKey = Deno.env.get("CUSTOMER_PUSH_PUBLIC_KEY");
       return json({ publicKey: publicKey || null });
@@ -760,9 +771,9 @@ Deno.serve(async (req) => {
       if (body.cursor != null && !cursor) return json({ error: "Invalid order history cursor" }, 400);
       return json(await orderHistory(customer.id, cursor, body.refreshOrderNos));
     }
-    if (action === "track") return json({ order: await trackedOrder(customer.id, body.orderNo) });
+    if (action === "track") return json({ order: await trackedOrder(customer.id, body.orderNo, customer.website_history_after) });
     if (action === "complaint-submit")
-      return json(await submitComplaint(rest, customer, body, (orderNo) => trackedOrder(customer.id, orderNo), async () => {
+      return json(await submitComplaint(rest, customer, body, (orderNo) => trackedOrder(customer.id, orderNo, customer.website_history_after), async () => {
         const [theme] = await readRows(`cc_customer_web_theme?select=published_config&channel_code=eq.${CUSTOMER_CHANNEL}&limit=1`);
         const labels = theme?.published_config?.quickDesign?.complaints?.types;
         return Array.isArray(labels) ? labels.filter((label) => typeof label === "string") : [];

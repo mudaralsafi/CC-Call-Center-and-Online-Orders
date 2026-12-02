@@ -27,6 +27,7 @@ import {
   CustomerRequestError,
   getOrderingAvailability,
   readCustomerSession,
+  saveCustomerSession,
   sendCustomerWhatsAppCode,
   verifyCustomerWhatsAppCode,
   signOutCustomer,
@@ -99,6 +100,7 @@ interface OrderTracking {
 type HistoryLine = Text | ConfirmedOrderLine;
 interface HistoryOrder extends OrderTracking {
   when: Text; total: number; lines: HistoryLine[]; address?: OrderDeliveryAddress; historyPosition?: CustomerHistoryCursor;
+  detail?: Pick<CustomerOrder, 'branch' | 'createdAt' | 'acceptedAt' | 'dispatchedAt' | 'deliveredAt' | 'subtotal' | 'deliveryFee' | 'discount'>;
 }
 type HistoryPage = { orders: HistoryOrder[]; nextCursor: CustomerHistoryCursor | null; updates: HistoryOrder[] };
 type CheckoutAmounts = { subtotal: number; finalTotal: number };
@@ -167,6 +169,14 @@ function isOrderLine(line: HistoryLine): line is ConfirmedOrderLine {
   return Boolean(line && typeof line === 'object' && 'title' in line);
 }
 
+function formatOrderTime(value?: string | null, includeDate = false): string {
+  if (!value || !Number.isFinite(Date.parse(value))) return '';
+  return new Intl.DateTimeFormat('ar-IQ', {
+    timeZone: 'Asia/Baghdad', numberingSystem: 'latn', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    ...(includeDate ? { day: 'numeric', month: 'long' } as const : {}),
+  }).format(new Date(value));
+}
+
 function trackingDetails(order: CustomerOrder, previousEta?: number | null): OrderTracking {
   const deliveryDelayed = orderStatus(order.status) === 'waiting' && order.deliveryDelayed === true;
   let eta = previousEta;
@@ -200,8 +210,7 @@ interface State {
   signedIn: boolean;
   accountLoading: boolean;
   profile: CustomerProfile | null;
-  profileEditName: string | null;
-  profileDetails: { birthDate?: string | null; gender?: CustomerProfile['gender'] };
+  profileDetails: Partial<Pick<CustomerProfile, 'firstName' | 'lastName' | 'birthDate' | 'gender'>>;
   addresses: CustomerAddress[];
   selectedAddressId: string | null;
   addressAvailability: AddressAvailability | null;
@@ -297,7 +306,6 @@ export class OrderingApp extends React.Component<Props, State> {
     signedIn: !this.props.editorPreview && Boolean(readCustomerSession()),
     accountLoading: !this.props.editorPreview && Boolean(readCustomerSession()),
     profile: null,
-    profileEditName: null,
     profileDetails: {},
     addresses: [],
     selectedAddressId: null,
@@ -550,7 +558,7 @@ export class OrderingApp extends React.Component<Props, State> {
   }
   private updateOnline = () => this.setState({ offline: !navigator.onLine });
   private onStorage = (event: StorageEvent) => {
-    if ((this.state.screen === 'checkout' || this.state.screen === 'confirm' || this.state.screen === 'orders' ||
+    if ((event.key === 'cc.customer.session.v1' || this.state.screen === 'checkout' || this.state.screen === 'confirm' || this.state.screen === 'orders' ||
         this.state.addressRemoval || this.itemEdit || this.state.reorderReview.length > 0) &&
         (readCustomerSession()?.user?.id ?? 'guest') !== this.scope) {
       window.location.reload();
@@ -947,6 +955,11 @@ export class OrderingApp extends React.Component<Props, State> {
           const confirmedItems = order.confirmedItems ?? order.items;
           const latest: HistoryOrder = {
             ...tracking,
+            detail: {
+              branch: order.branch, createdAt: order.createdAt, acceptedAt: order.acceptedAt,
+              dispatchedAt: order.dispatchedAt, deliveredAt: order.deliveredAt,
+              subtotal: order.subtotal, deliveryFee: order.deliveryFee, discount: order.discount,
+            },
             when: previous?.when ?? this.t['orders.today'],
             total: Number(order.finalTotal ?? order.total ?? previous?.total ?? 0),
             address: order.address ?? previous?.address,
@@ -1096,16 +1109,15 @@ export class OrderingApp extends React.Component<Props, State> {
 
   private openProfile = () => {
     if (!this.state.signedIn) return;
-    this.setState({ profileEditName: null, profileDetails: {}, error: '' });
+    this.setState({ profileDetails: {}, error: '' });
     this.go('profile');
   };
 
   private saveProfile = async () => {
     if (this.state.busy || !this.state.signedIn) return;
-    const { profile, profileEditName, profileDetails } = this.state;
-    const name = profileEditName ?? [profile?.firstName, profile?.lastName].filter(Boolean).join(' ');
-    const [firstName, ...familyName] = name.trim().split(/\s+/);
-    const lastName = familyName.join(' ');
+    const { profile, profileDetails } = this.state;
+    const firstName = (profileDetails.firstName ?? profile?.firstName ?? '').trim();
+    const lastName = (profileDetails.lastName ?? profile?.lastName ?? '').trim();
     if (!firstName || !lastName || firstName.length > 80 || lastName.length > 80) return;
     const scope = this.scope;
     this.setState({ busy: true, error: '' });
@@ -1116,7 +1128,7 @@ export class OrderingApp extends React.Component<Props, State> {
         ...(this.cfg.quickDesign?.account.askSex !== false ? { gender: profileDetails.gender } : {}),
       });
       if (scope !== this.scope) return;
-      this.setState({ profile: response.customer, profileEditName: null, profileDetails: {}, busy: false }, () => {
+      this.setState({ profile: response.customer, profileDetails: {}, busy: false }, () => {
         const destination = this.accountDestination();
         if (destination && profileComplete(response.customer)) this.resumeAccount(destination);
         else if (this.state.screen === 'profile') this.go('account');
@@ -1419,7 +1431,7 @@ export class OrderingApp extends React.Component<Props, State> {
 
   private backFromAddress = () => {
     this.push(this.addressReturn);
-    this.setState({ screen: this.addressReturn, addressPickerOpen: true, editingAddressId: null, addressRemoval: null, addressAreaIdx: null,
+    this.setState({ screen: this.addressReturn, addressPickerOpen: this.addressReturn !== 'addresses', editingAddressId: null, addressRemoval: null, addressAreaIdx: null,
       addressMapOpen: false, addressPin: null });
   };
 
@@ -1463,7 +1475,7 @@ export class OrderingApp extends React.Component<Props, State> {
         deliveryRecovery: selectionRemoved ? null : state.deliveryRecovery,
         priceReview: selectionRemoved ? null : state.priceReview,
         promoIssue: selectionRemoved ? null : state.promoIssue,
-        screen: target, addressPickerOpen: showPicker || state.addressPickerOpen,
+        screen: target, addressPickerOpen: target !== 'addresses' && (showPicker || state.addressPickerOpen),
         editingAddressId: editing ? null : state.editingAddressId,
         addressAreaIdx: editing ? null : state.addressAreaIdx,
         addressRemoval: null,
@@ -1822,7 +1834,7 @@ export class OrderingApp extends React.Component<Props, State> {
 
   private showAccountSetup(destination: AccountDestination) {
     window.history.replaceState({ screen: 'profile', accountDestination: destination }, '', pathFor('profile'));
-    this.setState({ screen: 'profile', signedIn: true, busy: false, profileEditName: null, profileDetails: {}, error: '' });
+    this.setState({ screen: 'profile', signedIn: true, busy: false, profileDetails: {}, error: '' });
   }
 
   private retryAccountSetup = async () => {
@@ -1896,6 +1908,25 @@ export class OrderingApp extends React.Component<Props, State> {
     }
   };
 
+  private deleteMyAccount = async () => {
+    const scope = this.scope;
+    if (this.props.editorPreview || this.submitting || this.changingNotifications || scope !== readCustomerSession()?.user?.id) {
+      throw new Error('تعذّر حذف الحساب الآن.');
+    }
+    const result = await customerRequest<{ deleted: boolean }>('account-delete', { confirm: true, expectedAccount: scope });
+    if (result.deleted !== true) throw new Error('تعذّر حذف الحساب.');
+    localStorage.removeItem(draftKey(scope));
+    localStorage.removeItem(addressChoiceKey(scope));
+    localStorage.removeItem('cc.order-notifications.' + scope);
+    localStorage.removeItem('cc.order-notification-asked.' + scope);
+    const pending = await window.CustomerSubmission.peek(scope).catch(() => undefined);
+    if (pending) await window.CustomerSubmission.finish(scope, pending.payload.clientRequestId).catch(() => undefined);
+    if (readCustomerSession()?.user?.id !== scope) return;
+    saveCustomerSession(null);
+    localStorage.removeItem('cc.welcome.completed');
+    window.location.replace('/');
+  };
+
   private accountAction = async () => {
     if (this.submitting || this.changingNotifications) return;
     if (!this.state.signedIn) {
@@ -1945,6 +1976,8 @@ export class OrderingApp extends React.Component<Props, State> {
 
   buildViewModel(): ViewModel {
     const s = this.state;
+    const firstName = s.profileDetails.firstName ?? s.profile?.firstName ?? '';
+    const lastName = s.profileDetails.lastName ?? s.profile?.lastName ?? '';
     const address = this.currentAddress();
     const availability = address && s.addressAvailability?.address === address ? s.addressAvailability : null;
     const deliveryStatus = availability?.status ?? (address ? 'checking' : null);
@@ -2143,7 +2176,8 @@ export class OrderingApp extends React.Component<Props, State> {
     const tabOn = (k: string) =>
       (!isLanding && s.screen === k)
       || (k === 'menu' && (s.screen === 'catalog' || s.screen === 'cats' || s.screen === 'item'))
-      || (k === 'cart' && (s.screen === 'checkout' || s.screen === 'confirm'));
+      || (k === 'orders' && s.screen === 'confirm' && Boolean(s.viewedOrderNo))
+      || (k === 'cart' && (s.screen === 'checkout' || (s.screen === 'confirm' && !s.viewedOrderNo)));
 
     const savedOn = this.flag('savedAddresses', true) && s.addresses.length > 0;
     const upsellTabs = this.cfg.upsellTabs;
@@ -2475,6 +2509,16 @@ export class OrderingApp extends React.Component<Props, State> {
       orderUnavailable: s.orderUnavailable || (s.screen === 'confirm' && !confirmationNo),
       retryTracking: this.refreshTracking,
       orderNo: confirmationNo || '',
+      orderDetail: s.viewedOrderNo && confirmation ? {
+        status: confirmationStatus,
+        branch: confirmation.detail?.branch || '',
+        date: formatOrderTime(confirmation.detail?.createdAt, true),
+        times: [confirmation.detail?.createdAt, confirmation.detail?.acceptedAt, confirmation.detail?.dispatchedAt, confirmation.detail?.deliveredAt]
+          .map(stamp => formatOrderTime(stamp)),
+        subtotal: confirmation.detail?.subtotal, deliveryFee: confirmation.detail?.deliveryFee, discount: confirmation.detail?.discount,
+        cashLabel: this.cfg.quickDesign?.payment.cashLabel || 'نقداً عند التوصيل',
+        reorder: () => { void this.reorder(confirmation.no); },
+      } : null,
       orderTotal: confirmation ? money(confirmation.total) : '0',
       orderDelayed: confirmationDelayed,
       orderOverdue: confirmationEstimate.overdue,
@@ -2489,6 +2533,9 @@ export class OrderingApp extends React.Component<Props, State> {
       trackingInterrupted: s.trackingInterrupted,
 
       /* address */
+      deleteMyAccount: this.deleteMyAccount,
+      isAddressList: s.screen === 'addresses',
+      manageAddresses: () => this.go('addresses'),
       addrBack: this.backFromAddress,
       saveAddress: this.saveAddress,
       askToRemoveAddress: addressBeingEdited ? this.askToRemoveAddress : undefined,
@@ -2607,7 +2654,7 @@ export class OrderingApp extends React.Component<Props, State> {
         typeof complaintOrder.no === 'string' ? complaintOrder.no : null,
       goComplaint: () => this.openComplaint(),
       goOrderComplaint: (orderNo) => this.openComplaint(orderNo),
-      profileEditName: s.profileEditName ?? [s.profile?.firstName, s.profile?.lastName].filter(Boolean).join(' '),
+      firstName, lastName,
       profileBirth: this.cfg.quickDesign?.account.askDob !== false ? {
         value: (s.profileDetails.birthDate === undefined ? s.profile?.birthDate : s.profileDetails.birthDate) ?? '',
         change: (birthDate) => this.setState((state) => ({ profileDetails: { ...state.profileDetails, birthDate: birthDate || null } })),
@@ -2618,11 +2665,9 @@ export class OrderingApp extends React.Component<Props, State> {
       } : null,
       openProfile: this.openProfile,
       closeProfile: () => this.go('account'),
-      onProfileName: (e: React.ChangeEvent<HTMLInputElement>) => this.setState({ profileEditName: e.target.value }),
+      changeProfileName: (field, value) => this.setState(state => ({ profileDetails: { ...state.profileDetails, [field]: value } })),
       saveProfile: this.saveProfile,
-      canSaveProfile: !s.busy && Boolean(s.profile &&
-        (s.profileEditName ?? [s.profile.firstName, s.profile.lastName].join(' ')).trim().match(/^\S+\s+\S/) &&
-        (s.profileEditName !== null || Object.keys(s.profileDetails).length)),
+      canSaveProfile: !s.busy && Boolean(s.profile && firstName.trim() && lastName.trim() && Object.keys(s.profileDetails).length),
       otpSendBg: normalizeIraqiMobile(s.phoneInput) ? red : 'var(--color-neutral-300)',
       otpSendFg: normalizeIraqiMobile(s.phoneInput) ? '#fff' : 'var(--color-neutral-600)',
       sendOtp: this.sendPhoneCode,
@@ -2636,7 +2681,9 @@ export class OrderingApp extends React.Component<Props, State> {
       toggleLanguage: () => this.go('language'),
 
       /* shell */
-      showNav: sectionVisible(this.cfg, 'bottomNav') && !['signin', 'phone-code', 'item', 'language', 'address', 'terms', 'privacy'].includes(s.screen) && !this.accountDestination(),
+      showNav: sectionVisible(this.cfg, 'bottomNav') &&
+        !['signin', 'phone-code', 'item', 'language', 'address', 'addresses', 'terms', 'privacy', 'checkout', 'complaint'].includes(s.screen) &&
+        !(s.screen === 'confirm' && !s.viewedOrderNo) && !(s.screen === 'cart' && s.cart.length > 0) && !this.accountDestination(),
       tabMenuW: tabOn('menu') ? 800 : 600,
       tabMenuSw: tabOn('menu') ? 2.4 : 1.9,
       tabCartW: tabOn('cart') ? 800 : 600,

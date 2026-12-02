@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CustomerRequestError, customerRequest } from '../api/cityCenterGateway';
 import type { ViewModel } from '../app/types';
 import { formatIraqiPhone } from '../lib/format';
@@ -23,6 +23,14 @@ export function ComplaintScreen({ v }: { v: ViewModel }) {
   const [order, setOrder] = useState('');
   const [details, setDetails] = useState('');
   const [photo, setPhoto] = useState<File | null>(null);
+  const [preview, setPreview] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!photo) { setPreview(''); return; }
+    const url = URL.createObjectURL(photo);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo]);
   const [reference, setReference] = useState('');
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(false);
@@ -105,11 +113,14 @@ export function ComplaintScreen({ v }: { v: ViewModel }) {
         </div>
         <div className="cc-complaint-field">
           <label htmlFor="cc-complaint-photo">{t['complaint.photo']} <small>{t['complaint.optional']}</small></label>
-          <label className="cc-complaint-upload" htmlFor="cc-complaint-photo">
+          {photo && preview ? <div className="cc-complaint-photo-preview">
+            <img src={preview} alt="الصورة المرفقة" />
+            <button type="button" onClick={() => { setPhoto(null); if (fileInput.current) fileInput.current.value = ''; }}>{t['complaint.removePhoto']}</button>
+          </div> : <label className="cc-complaint-upload" htmlFor="cc-complaint-photo">
             <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="15" cy="8" r="1"/></svg>
-            <span>{photo?.name || t['complaint.addPhoto']}</span>
-          </label>
-          <input className="cc-visually-hidden" id="cc-complaint-photo" type="file" accept={photoTypes.join(',')} onChange={(event) => {
+            <span>{t['complaint.addPhoto']}</span>
+          </label>}
+          <input ref={fileInput} className="cc-visually-hidden" id="cc-complaint-photo" type="file" hidden={Boolean(photo)} accept={photoTypes.join(',')} onChange={(event) => {
             const selection = event.currentTarget.files?.[0];
             if (!selection) return;
             if (!photoTypes.includes(selection.type) || selection.size > maxPhoto) {
@@ -118,7 +129,6 @@ export function ComplaintScreen({ v }: { v: ViewModel }) {
               setError(t['complaint.photoError']);
             } else { setPhoto(selection); setError(''); }
           }} />
-          {photo && <button className="cc-complaint-remove" type="button" onClick={() => { setPhoto(null); const input = document.getElementById('cc-complaint-photo') as HTMLInputElement; input.value = ''; }}>{t['complaint.removePhoto']}</button>}
         </div>
         <div className="cc-complaint-field">
           <h2>{t['complaint.contact']}</h2><p className="cc-complaint-phone">

@@ -96,7 +96,7 @@ async function fetchTheme() {
 
 async function fetchLocalizedChannelNames() {
   const [branchResponse, areaResponse] = await Promise.all([
-    rest(`cc_channel_branches?select=branch_id,name_en,name_ar&channel_code=eq.${CUSTOMER_CHANNEL}`),
+    rest(`cc_channel_branches?select=branch_id,name_en,name_ar,support_phone&channel_code=eq.${CUSTOMER_CHANNEL}`),
     rest(`cc_channel_delivery_areas?select=id,name_en,name_ar&channel_code=eq.${CUSTOMER_CHANNEL}`),
   ]);
   if (!branchResponse.ok || !areaResponse.ok) throw new Error("Localized channel names could not be loaded");

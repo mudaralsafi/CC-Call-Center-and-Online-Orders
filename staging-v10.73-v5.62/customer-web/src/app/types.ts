@@ -229,12 +229,25 @@ export interface ViewModel {
   placeOrderDisabled: boolean; placeOrder: Handler;
 
   /* confirmation */
+  orderDetail: {
+    status: import('./orderStatus').OrderStatus;
+    branch: string;
+    date: string;
+    times: string[];
+    subtotal?: number;
+    deliveryFee?: number;
+    discount?: number;
+    cashLabel: string;
+    reorder: Handler;
+  } | null;
   orderLoaded: boolean; orderUnavailable: boolean; retryTracking: Handler;
   orderNo: string; orderTotal: string; orderEta: number | null; orderLines: ConfirmedOrderLine[]; orderStage: number;
   orderDelayed: boolean; orderOverdue: boolean;
   orderAddress: { street: string; area: string; phone: string } | null;
 
   /* address */
+  deleteMyAccount: () => Promise<void>;
+  isAddressList: boolean; manageAddresses: Handler;
   addrBack: Handler; saveAddress: Handler; addressSaveLabel: string; canSaveAddress: boolean;
   addressMap: { open: boolean; pin: DeliveryPin | null; show: Handler; close: Handler; confirm: (pin: ConfirmedDeliveryPin) => void } | null;
   addressPinned: boolean;
@@ -258,7 +271,7 @@ export interface ViewModel {
   changeSignInPhone: Handler;
   pressCodeKey: (digit: string) => void;
   authError: string; accountActionLabel: string; isSignedIn: boolean; profileName: string;
-  profileEdit: boolean; profileEditName: string;
+  profileEdit: boolean; firstName: string; lastName: string;
   profileBirth: { value: string; change: (value: string) => void } | null;
   profileGender: { value: 'male' | 'female' | ''; change: (value: 'male' | 'female' | '') => void } | null;
   accountLanguage: boolean;
@@ -271,7 +284,7 @@ export interface ViewModel {
   couponSlide: boolean;
   complaintOpen: boolean; complaintOrderNo: string | null; goComplaint: Handler;
   goOrderComplaint: (orderNo: string) => void;
-  openProfile: Handler; closeProfile: Handler; onProfileName: InputHandler; saveProfile: Handler; canSaveProfile: boolean;
+  openProfile: Handler; closeProfile: Handler; changeProfileName: (field: 'firstName' | 'lastName', value: string) => void; saveProfile: Handler; canSaveProfile: boolean;
   otpSendBg: string; otpSendFg: string; sendOtp: Handler;
   verifyBg: string; verifyFg: string; verifyOtp: Handler;
 

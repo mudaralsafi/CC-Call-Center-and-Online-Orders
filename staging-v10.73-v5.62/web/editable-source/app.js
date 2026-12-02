@@ -3407,7 +3407,7 @@ document.querySelectorAll('[data-admin-shortcut]').forEach(button=>{
   if(heading){heading.tabIndex=-1;heading.focus()}
  };
 });
-if($('adminContinueStorefront'))$('adminContinueStorefront').onclick=openStorefrontEditor;
+if($('adminContinueStorefront'))$('adminContinueStorefront').onclick=()=>openStorefrontEditor();
 adminSidebarMedia?.addEventListener?.('change',()=>{
  if(!$('adminApp').classList.contains('hidden'))setAdminSidebarCollapsed(true);
 });

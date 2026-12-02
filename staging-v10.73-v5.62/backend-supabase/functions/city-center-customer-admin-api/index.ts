@@ -936,10 +936,16 @@ Deno.serve(async (req) => {
       if (!branchId) return json(req, { error: "Branch is required" }, 400);
       const before = (await readRows(`cc_channel_branches?select=*&channel_code=eq.${CHANNEL}&branch_id=eq.${branchId}&limit=1`))[0] || null;
       if (!before) return json(req, { error: "Customer-web branch was not found" }, 404);
+      const phone = body.supportPhone === undefined ? undefined : String(body.supportPhone ?? "").trim()
+        .replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 0x660))
+        .replace(/[۰-۹]/g, digit => String(digit.charCodeAt(0) - 0x6f0))
+        .replace(/[\s()-]/g, "");
+      if (phone && !/^\+?[0-9]{7,15}$/.test(phone)) return json(req, { code: "invalid_branch_phone", error: "رقم هاتف الفرع غير صالح. أدخل من 7 إلى 15 رقماً." }, 400);
       const nameEn = text(body.nameEn || before.name_en, 160);
       const nameAr = text(body.nameAr || before.name_ar, 160);
       if (!nameEn || !hasArabicText(nameAr)) return json(req, { error: "English name and a valid Arabic branch name are required" }, 400);
       const rows = await patchRows("cc_channel_branches", `channel_code=eq.${CHANNEL}&branch_id=eq.${branchId}`, {
+        ...(phone === undefined ? {} : { support_phone: phone || null }),
         name_en: nameEn,
         name_ar: nameAr,
         provider_id: optionalUuid(body.providerId),

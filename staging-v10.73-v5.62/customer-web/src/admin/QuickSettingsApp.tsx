@@ -6,7 +6,7 @@ import { reconcileSettings } from './lib/reconcile';
 import { mountQuickSettings } from './quick-settings-view.js';
 import type { CCConfig } from '../config/schema';
 
-type BranchReference = { id?: string; branch_id?: string; name_ar?: string; name_en?: string; name?: string; phone?: string };
+type BranchReference = { id?: string; branch_id?: string; name_ar?: string; name_en?: string; name?: string; support_phone?: string };
 
 function catalogReference(config: CCConfig, branches: BranchReference[]) {
   return {
@@ -16,7 +16,7 @@ function catalogReference(config: CCConfig, branches: BranchReference[]) {
     items: config.items.map((item) => ({
       n: item.name.ar, p: item.price, c: config.categories.findIndex((category) => category.key === item.category),
     })),
-    branches: branches.map((branch) => ({ n: branch.name_ar || branch.name || branch.name_en || '', phone: branch.phone || '' })),
+    branches: branches.map((branch) => ({ n: branch.name_ar || branch.name || branch.name_en || '', phone: branch.support_phone || '' })),
     areas: config.areas.map((area) => ({
       n: area.name.ar, fee: area.deliveryFee, mins: area.deliveryMinutes,
       b: area.primaryBranchId ? branches.findIndex((branch) => String(branch.branch_id ?? branch.id) === area.primaryBranchId) : -1,

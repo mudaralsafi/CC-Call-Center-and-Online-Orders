@@ -162,7 +162,7 @@ async function main() {
       const req = route.request();
       const url = new URL(req.url());
       if (url.origin === host && req.method() === 'GET') return route.continue();
-      if (url.toString() === editorUrl) return route.fulfill({ contentType: 'text/html', body: '<title>Test editor destination</title>' });
+      if ([editorUrl,editorUrl+'/quick-settings'].includes(url.toString())) return route.fulfill({ contentType: 'text/html', body: '<title>Test editor destination</title>' });
       if (url.hostname !== 'crtaidddnnybksaupidx.supabase.co') return route.abort();
 
       const endpoint = url.pathname.split('/').at(-1);
@@ -252,10 +252,11 @@ async function main() {
         assert.equal(token, 'qa-admin');
         const body = req.postDataJSON();
         assert.equal(body.branchId, onlineBranch.id);
+        if (body.supportPhone === 'abc') return route.fulfill({status:400,json:{code:'invalid_branch_phone',error:'Invalid phone'}});
         assert.equal(body.deliveryEnabled, true);
         assert.equal('extraDelayMinutes' in body,false);
         websiteBranchWrites.push([body.active,body.acceptingOrders,body.pickupEnabled]);
-        onlineBranch = { ...onlineBranch, active:body.active,accepting_orders:body.acceptingOrders,pickup_enabled:body.pickupEnabled };
+        onlineBranch = { ...onlineBranch, active:body.active,accepting_orders:body.acceptingOrders,pickup_enabled:body.pickupEnabled,support_phone:body.supportPhone || null };
         return route.fulfill({ json: { branch: onlineBranch } });
       }
       if (url.pathname.replace(/\/$/,'').endsWith('/city-center-branch-ops-api')) {
@@ -957,6 +958,13 @@ async function main() {
     const pickup = branchWebsite.getByRole('switch', {name:'Pickup'});
     const websiteStatus=branchWebsite.getByLabel('Website Status');
     const saveWebsite=branchWebsite.getByRole('button',{name:'Save Website Settings'});
+    const publicPhone=branchWebsite.getByRole('textbox',{name:'Public branch support number'});
+    assert.equal(await publicPhone.inputValue(),'');
+    await publicPhone.fill('abc');
+    await saveWebsite.click();
+    await branchWebsite.getByText('Enter a branch phone number with 7 to 15 digits.').waitFor();
+    assert.equal(await publicPhone.getAttribute('aria-invalid'),'true');
+    await publicPhone.fill('+12025550101');
     assert(await delivery.isChecked());
     assert.equal(await delivery.evaluate(input=>input.getBoundingClientRect().width),42);
     assert.equal(await branchWebsite.locator('[data-field="extraDelayMinutes"]').count(),0);
@@ -971,6 +979,7 @@ async function main() {
     await saveWebsite.click();
     await branchWebsite.getByText('Website settings saved.').waitFor();
     assert.deepEqual(websiteBranchWrites.at(-1),[true,false,false]);
+    assert.equal(onlineBranch.support_phone,'+12025550101');
     await websiteStatus.selectOption('hidden');
     await saveWebsite.click();
     await branchWebsite.getByText('Website settings saved.').waitFor();
@@ -985,6 +994,12 @@ async function main() {
     await page.locator('[data-bmstep="website"]').click();
     assert.equal(await pickup.isChecked(), false);
     assert(await delivery.isChecked());
+    assert.equal(await publicPhone.inputValue(),'+12025550101');
+    await publicPhone.fill('');
+    await saveWebsite.click();
+    await branchWebsite.getByText('Website settings saved.').waitFor();
+    assert.equal(onlineBranch.support_phone,null);
+    console.log('PASS branch admin rejects an invalid support number, saves a valid number and clears it');
     await page.setViewportSize({width:390,height:844});
     await page.evaluate(()=>CCI18N.setLanguage('ar'));
     await branchWebsite.getByLabel('حالة الفرع على الموقع').waitFor();
@@ -1353,7 +1368,13 @@ async function main() {
     await popup.waitForLoadState();
     assert.equal(popup.url(), editorUrl);
     await popup.close();
-    console.log('PASS Admin lands in the Sidebar Home, sees the draft, and opens the existing editor');
+    const quickLink=page.locator('#adminNavigation [data-customer-admin-url$="/quick-settings"]');
+    if(!(await quickLink.isVisible()))await quickLink.locator('xpath=ancestor::details[1]/summary').click();
+    const [quickPopup]=await Promise.all([page.waitForEvent('popup'),quickLink.click()]);
+    await quickPopup.waitForLoadState();
+    assert.equal(quickPopup.url(),editorUrl+'/quick-settings');
+    await quickPopup.close();
+    console.log('PASS Admin opens the draft editor from Home and the quick editor from the sidebar');
 
     onlineActive = false;
     hasDraft = false;

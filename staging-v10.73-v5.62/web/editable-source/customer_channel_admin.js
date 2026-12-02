@@ -250,6 +250,7 @@
       </div>
       ${recordField(L('English branch name','اسم الفرع بالإنجليزية'),`<input data-field="nameEn" dir="ltr" required value="${esc(branch.name_en||branch.legacy_name)}">`)}
       ${recordField(L('Arabic branch name','اسم الفرع بالعربية'),`<input data-field="nameAr" dir="rtl" required value="${esc(branch.name_ar||'')}">`)}
+      ${recordField(L('Public branch support number','رقم الفرع للاتصال من تتبّع الطلب'),`<input data-field="supportPhone" type="tel" dir="ltr" maxlength="32" value="${esc(branch.support_phone||'')}">`)}
       ${recordField(L('Provider','شركة التوصيل'),`<select data-field="providerId">${providerOptions(branch.provider_id)}</select>`)}
       <div class="cc-website-pickup-estimate">
         ${recordField(L('Base Pickup Time (minutes)','وقت الاستلام الأساسي بالدقائق'),`<input data-field="pickupEtaMinutes" type="number" min="1" max="1440" required value="${Number(branch.pickup_eta_minutes||30)}">`)}
@@ -333,9 +334,10 @@
         search?.focus();
       });
     }
-    form.addEventListener('input', () => {
+    form.addEventListener('input', event => {
       host.dataset.dirty = 'true';
       if(action==='branch'){
+        if(event.target.dataset.field==='supportPhone')event.target.removeAttribute('aria-invalid');
         updateBranchPickupEstimate(form,record);
         form.querySelector('.cc-website-record-message').textContent=L('Unsaved changes.','تغييرات غير محفوظة.');
       }
@@ -344,7 +346,7 @@
       event.preventDefault();
       const shared = Boolean(route || record?.source_route_id);
       const fields = action === 'branch'
-        ? ['deliveryEnabled','pickupEnabled','nameEn','nameAr','providerId','pickupEtaMinutes']
+        ? ['deliveryEnabled','pickupEnabled','nameEn','nameAr','supportPhone','providerId','pickupEtaMinutes']
         : ['active','nameEn','nameAr','providerId','minimumOrder',...(shared ? [] : ['area','primaryBranchId','deliveryFee','baseEtaMinutes'])];
       const values = Object.fromEntries(fields.map(name => [name,value(form,name)]));
       const statusValue = action==='branch'?value(form,'websiteStatus'):null;
@@ -378,7 +380,10 @@
         }
         document.dispatchEvent(new Event('cc:delivery-list-changed'));
       } catch (error) {
-        status.textContent = error.status === 409
+        if (action === 'branch' && error.details?.code === 'invalid_branch_phone') {
+          status.textContent = L('Enter a branch phone number with 7 to 15 digits.','أدخل رقم هاتف للفرع من 7 إلى 15 رقماً.');
+          field(form,'supportPhone')?.setAttribute('aria-invalid','true');
+        } else status.textContent = error.status === 409
           ? L('Settings changed elsewhere. Reopen this area to review the latest settings.','تغيرت الإعدادات. أعد فتح المنطقة لمراجعة الإعدادات الحديثة.')
           : L('Could not save website settings. Your changes are still here.','تعذّر حفظ إعدادات الموقع. تبقى تغييراتك في الصفحة.');
         if (error.status === 409) void load(true);

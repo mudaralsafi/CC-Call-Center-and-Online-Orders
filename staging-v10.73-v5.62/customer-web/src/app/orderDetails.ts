@@ -1,5 +1,8 @@
 export interface ConfirmedOrderLine {
   title: string;
+  name?: string;
+  quantity?: number;
+  amount?: number;
   modifiers: { name: string; quantity: number }[];
   note: string;
 }
@@ -41,8 +44,14 @@ export function snapshotOrderLines(
         else modifiers.set(key, { name: label, quantity: count });
       }
     }
+    const unitPrice = item.unitPrice ?? item.unit_price;
+    const lineTotal = item.lineTotal ?? item.line_total;
+    const amount = typeof lineTotal === 'number' && Number.isFinite(lineTotal) ? lineTotal
+      : typeof unitPrice === 'number' && Number.isFinite(unitPrice) && Number.isSafeInteger(quantity) && quantity > 0 ? unitPrice * quantity : undefined;
     return [{
       title: Number.isSafeInteger(quantity) && quantity > 1 ? `${quantity}× ${name}` : name,
+      name, quantity: Number.isSafeInteger(quantity) && quantity > 0 ? quantity : undefined,
+      amount,
       modifiers: [...modifiers.values()],
       note: text(item.note ?? item.itemNote ?? item.item_note),
     }];
